@@ -57,6 +57,6 @@
 - [x] Run `npm run typecheck` and `npm run build` with zero errors.
 
 ## Phase 6: End-to-End Verification & Packaging
-- [ ] Run full stack via `docker compose up --build`.
-- [ ] Execute E2E smoke test using real family household business invoices (`2C26MYY_00000913/914/915` XML + PDF) + tampered copy test (edit PDF/XML amount → verify red `INVALID` alert) + Excel export verification.
-- [ ] Verify `audit_logs` records all actions and confirm no hard-delete path exists.
+- [x] Run full stack via `docker compose up --build`.
+- [x] Execute E2E smoke test using real family household business invoices (`2C26MYY_00000913/914/915` XML + PDF) + tampered copy test (edit PDF/XML amount → verify red `INVALID` alert) + Excel export verification.
+- [x] Verify `audit_logs` records all actions and confirm no hard-delete path exists.

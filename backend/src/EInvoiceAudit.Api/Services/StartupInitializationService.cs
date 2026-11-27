@@ -1,5 +1,6 @@
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace EInvoiceAudit.Api.Services;
 
@@ -32,12 +33,15 @@ public sealed class StartupInitializationService : IHostedService
         try
         {
             using var scope = _scopeFactory.CreateScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await dbContext.Database.MigrateAsync(cancellationToken);
+
             var seeder = scope.ServiceProvider.GetRequiredService<DbSeeder>();
             await seeder.SeedAsync(cancellationToken);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Database seeding skipped or failed during startup initialization.");
+            _logger.LogWarning(ex, "Database migration or seeding skipped/failed during startup initialization.");
         }
 
         try
