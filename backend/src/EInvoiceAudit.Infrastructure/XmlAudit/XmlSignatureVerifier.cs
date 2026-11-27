@@ -1,0 +1,345 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Security.Cryptography.Xml;
+using System.Text.RegularExpressions;
+using System.Xml;
+using EInvoiceAudit.Application.Common.Interfaces;
+using EInvoiceAudit.Application.Common.Models;
+using EInvoiceAudit.Domain.Enums;
+using EInvoiceAudit.Domain.Exceptions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace EInvoiceAudit.Infrastructure.XmlAudit;
+
+/// <summary>
+/// XMLDSig verification for Vietnamese e-invoices:
+/// <list type="bullet">
+/// <item><c>&lt;DSCKS&gt;&lt;NBan&gt;&lt;Signature&gt;</c> via <c>SignedXml.CheckSignature(cert, verifySignatureOnly: true)</c> on a document loaded with <c>PreserveWhitespace = true</c>.</item>
+/// <item><c>&lt;DSCKS&gt;&lt;CQT&gt;&lt;Signature&gt;</c> when present (never required for cash-register invoices).</item>
+/// <item><c>SigningTime</c> located by <c>LocalName</c> (handles <c>xmlns=""</c> reset).</item>
+/// <item>Signer identity (incl. <c>MST_12_TO_10_MAPPED</c>) and <c>X509Chain</c> trust.</item>
+/// </list>
+/// </summary>
+public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
+{
+    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
+    private static readonly string[] LocalDateTimeFormats =
+    {
+        "yyyy-MM-ddTHH:mm:ss",
+        "yyyy-MM-ddTHH:mm:ss.FFFFFFF",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd HH:mm:ss.FFFFFFF"
+    };
+
+    private readonly ICertificateChainValidator _chainValidator;
+    private readonly SignatureVerifierOptions _options;
+    private readonly ILogger<XmlSignatureVerifier> _logger;
+
+    public XmlSignatureVerifier(
+        ICertificateChainValidator chainValidator,
+        IOptions<SignatureVerifierOptions> options,
+        ILogger<XmlSignatureVerifier> logger)
+    {
+        _chainValidator = chainValidator;
+        _options = options.Value;
+        _logger = logger;
+    }
+
+    [GeneratedRegex(@"(Z|[+-]\d{2}:?\d{2})$", RegexOptions.CultureInvariant)]
+    private static partial Regex ExplicitOffsetRegex();
+
+    public SignatureVerificationResult Verify(byte[] xmlContent, ParsedInvoice invoice, SignatureVerificationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(invoice);
+        context ??= SignatureVerificationContext.Empty;
+
+        // PreserveWhitespace = true is enforced by SecureXmlLoader (required for C14N digest integrity).
+        var document = SecureXmlLoader.Load(xmlContent);
+        var hdon = XmlNodeHelpers.FindInvoiceRoot(document)
+            ?? throw new DomainException("INVALID_INVOICE_XML", "Invoice root element <HDon> was not found.", 400);
+
+        var dscks = XmlNodeHelpers.Child(hdon, "DSCKS");
+        var sellerSignature = XmlNodeHelpers.FindSignature(XmlNodeHelpers.Child(dscks, "NBan"));
+        var cqtSignature = XmlNodeHelpers.FindSignature(XmlNodeHelpers.Child(dscks, "CQT"));
+        var notes = new List<string>();
+
+        if (sellerSignature is null)
+        {
+            return new SignatureVerificationResult(
+                AuditCheckResult.Fail(AuditCheckCode.SIGNATURE,
+                    "Seller digital signature <DSCKS><NBan><Signature> is missing.",
+                    AuditDetails.Of(("errorCode", "SELLER_SIGNATURE_MISSING"))),
+                AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                    "SigningTime cannot be evaluated because the seller signature is missing.",
+                    AuditDetails.Of(("errorCode", "SIGNING_TIME_MISSING"))),
+                _chainValidator.Validate(null, Array.Empty<X509Certificate2>(), null),
+                null, null, notes);
+        }
+
+        var seller = VerifySignatureElement(document, sellerSignature);
+        var signingTimeRaw = XmlNodeHelpers.FindDescendant(sellerSignature, "SigningTime")?.InnerText?.Trim();
+        var signingTimeUtc = ParseSigningTime(signingTimeRaw);
+
+        SignatureElementResult? cqt = null;
+        if (cqtSignature is not null)
+        {
+            cqt = VerifySignatureElement(document, cqtSignature);
+        }
+        else if (invoice.IsCashRegisterInvoice)
+        {
+            notes.Add("CQT_SIGNATURE_NOT_REQUIRED_CASH_REGISTER");
+        }
+        else
+        {
+            notes.Add("CQT_SIGNATURE_NOT_PRESENT");
+        }
+
+        var signatureCheck = BuildSignatureCheck(invoice, context, seller, cqt, notes);
+        var signingTimeCheck = BuildSigningTimeCheck(invoice, signingTimeRaw, signingTimeUtc, seller.Certificate);
+        var caChainCheck = _chainValidator.Validate(seller.Certificate, seller.EmbeddedCertificates, signingTimeUtc);
+
+        return new SignatureVerificationResult(
+            signatureCheck,
+            signingTimeCheck,
+            caChainCheck,
+            signingTimeUtc,
+            seller.Certificate is null ? null : BuildCertificateInfo(seller.Certificate),
+            notes);
+    }
+
+    public static DateTimeOffset? ParseSigningTime(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var value = raw.Trim();
+        if (ExplicitOffsetRegex().IsMatch(value) &&
+            DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var withOffset))
+        {
+            return withOffset.ToUniversalTime();
+        }
+
+        // Vietnamese vendors emit local time without offset → interpret as Asia/Ho_Chi_Minh (UTC+7).
+        if (DateTime.TryParseExact(value, LocalDateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        {
+            return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), VietnamOffset).ToUniversalTime();
+        }
+
+        return null;
+    }
+
+    private SignatureElementResult VerifySignatureElement(XmlDocument document, XmlElement signatureElement)
+    {
+        var certificates = new List<X509Certificate2>();
+        try
+        {
+            var signedXml = new SignedXml(document);
+            signedXml.LoadXml(signatureElement);
+            certificates.AddRange(ExtractCertificates(signedXml.KeyInfo));
+
+            var signer = certificates.FirstOrDefault(c => !IsCertificateAuthority(c)) ?? certificates.FirstOrDefault();
+            if (signer is null)
+            {
+                return new SignatureElementResult(false, null, certificates, "SIGNER_CERTIFICATE_MISSING",
+                    "No X509Certificate found in <KeyInfo><X509Data>.");
+            }
+
+            var isValid = signedXml.CheckSignature(signer, verifySignatureOnly: true);
+            return new SignatureElementResult(
+                isValid,
+                signer,
+                certificates,
+                isValid ? null : "SIGNATURE_INVALID",
+                isValid ? null : "SignedXml.CheckSignature returned false (digest or signature value mismatch).");
+        }
+        catch (CryptographicException ex)
+        {
+            _logger.LogWarning(ex, "Malformed XML signature encountered.");
+            return new SignatureElementResult(false, certificates.FirstOrDefault(), certificates, "SIGNATURE_MALFORMED", ex.Message);
+        }
+    }
+
+    private static IEnumerable<X509Certificate2> ExtractCertificates(KeyInfo? keyInfo)
+    {
+        if (keyInfo is null)
+        {
+            yield break;
+        }
+
+        foreach (var clause in keyInfo)
+        {
+            if (clause is not KeyInfoX509Data x509Data || x509Data.Certificates is null)
+            {
+                continue;
+            }
+
+            foreach (var item in x509Data.Certificates)
+            {
+                if (item is X509Certificate2 certificate2)
+                {
+                    yield return certificate2;
+                }
+                else if (item is X509Certificate certificate)
+                {
+                    yield return new X509Certificate2(certificate);
+                }
+            }
+        }
+    }
+
+    private static bool IsCertificateAuthority(X509Certificate2 certificate) =>
+        certificate.Extensions.OfType<X509BasicConstraintsExtension>().FirstOrDefault()?.CertificateAuthority == true;
+
+    private static AuditCheckResult BuildSignatureCheck(
+        ParsedInvoice invoice,
+        SignatureVerificationContext context,
+        SignatureElementResult seller,
+        SignatureElementResult? cqt,
+        List<string> notes)
+    {
+        var details = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["sellerSignature"] = seller.IsValid ? "VALID" : "INVALID",
+            ["cqtSignature"] = cqt is null
+                ? (invoice.IsCashRegisterInvoice ? "NOT_REQUIRED_CASH_REGISTER" : "NOT_PRESENT")
+                : (cqt.IsValid ? "VALID" : "INVALID"),
+            ["isCashRegister"] = invoice.IsCashRegisterInvoice ? "true" : "false",
+            ["signerSubject"] = seller.Certificate?.Subject
+        };
+
+        if (!seller.IsValid)
+        {
+            details["errorCode"] = seller.ErrorCode ?? "SIGNATURE_INVALID";
+            details["error"] = seller.ErrorDetail;
+            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE,
+                "Seller XML digital signature is INVALID: the invoice content or SigningTime was modified after signing.",
+                details);
+        }
+
+        if (cqt is { IsValid: false })
+        {
+            details["errorCode"] = "CQT_SIGNATURE_INVALID";
+            details["error"] = cqt.ErrorDetail;
+            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE,
+                "Tax authority (CQT) XML digital signature is INVALID.",
+                details);
+        }
+
+        var identity = SellerIdentityMatcher.Match(invoice.Seller.TaxCode, invoice.Seller.Name, seller.Certificate!, context);
+        details["identityCode"] = identity.Code;
+        details["certificateTaxCode"] = identity.CertificateTaxCode;
+        details["certificateCommonName"] = identity.CertificateCommonName;
+        if (identity.Note is not null)
+        {
+            notes.Add(identity.Note);
+            details["note"] = identity.Note;
+        }
+
+        return identity.Status switch
+        {
+            AuditCheckStatus.FAIL => AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, identity.Message,
+                WithErrorCode(details, identity.Code)),
+            AuditCheckStatus.WARNING => AuditCheckResult.Warning(AuditCheckCode.SIGNATURE, identity.Message,
+                WithErrorCode(details, identity.Code)),
+            _ => AuditCheckResult.Pass(AuditCheckCode.SIGNATURE,
+                cqt is null
+                    ? "Seller XML digital signature is valid."
+                    : "Seller and tax authority (CQT) XML digital signatures are valid.",
+                details)
+        };
+    }
+
+    private AuditCheckResult BuildSigningTimeCheck(
+        ParsedInvoice invoice,
+        string? signingTimeRaw,
+        DateTimeOffset? signingTimeUtc,
+        X509Certificate2? certificate)
+    {
+        if (signingTimeUtc is null)
+        {
+            return AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                signingTimeRaw is null
+                    ? "SigningTime was not found in the seller signature."
+                    : $"SigningTime value '{signingTimeRaw}' could not be parsed.",
+                AuditDetails.Of(("errorCode", signingTimeRaw is null ? "SIGNING_TIME_MISSING" : "SIGNING_TIME_UNPARSEABLE")));
+        }
+
+        var signingTime = signingTimeUtc.Value;
+        var localDate = DateOnly.FromDateTime(signingTime.ToOffset(VietnamOffset).DateTime);
+        var details = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["signingTimeUtc"] = signingTime.ToString("O", CultureInfo.InvariantCulture),
+            ["signingTimeLocal"] = signingTime.ToOffset(VietnamOffset).ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture),
+            ["issueDate"] = invoice.IssueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        };
+
+        if (certificate is null)
+        {
+            details["errorCode"] = "SIGNER_CERTIFICATE_MISSING";
+            return AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                "SigningTime found but certificate validity cannot be checked (certificate missing).", details);
+        }
+
+        var notBefore = new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero);
+        var notAfter = new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero);
+        details["certNotBeforeUtc"] = notBefore.ToString("O", CultureInfo.InvariantCulture);
+        details["certNotAfterUtc"] = notAfter.ToString("O", CultureInfo.InvariantCulture);
+
+        if (signingTime < notBefore || signingTime > notAfter)
+        {
+            details["errorCode"] = "SIGNING_TIME_OUTSIDE_CERT_VALIDITY";
+            return AuditCheckResult.Fail(AuditCheckCode.SIGNING_TIME,
+                "Invoice was signed outside the certificate validity period (NotBefore ≤ SigningTime ≤ NotAfter violated).",
+                details);
+        }
+
+        if (localDate < invoice.IssueDate)
+        {
+            details["errorCode"] = "SIGNED_BEFORE_ISSUE_DATE";
+            return AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                $"Invoice was signed on {localDate:yyyy-MM-dd}, before its issue date {invoice.IssueDate:yyyy-MM-dd}.",
+                details);
+        }
+
+        var delayDays = localDate.DayNumber - invoice.IssueDate.DayNumber;
+        if (delayDays > _options.MaxSigningDelayDays)
+        {
+            details["errorCode"] = "SIGNING_DELAYED";
+            details["delayDays"] = delayDays.ToString(CultureInfo.InvariantCulture);
+            return AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                $"Invoice was signed {delayDays} day(s) after its issue date (abnormal delay).",
+                details);
+        }
+
+        return AuditCheckResult.Pass(AuditCheckCode.SIGNING_TIME,
+            "SigningTime is within the certificate validity period and consistent with the issue date.",
+            details);
+    }
+
+    private static SignerCertificateInfo BuildCertificateInfo(X509Certificate2 certificate) => new(
+        Subject: certificate.Subject,
+        Issuer: certificate.Issuer,
+        SerialNumber: certificate.SerialNumber,
+        Thumbprint: certificate.Thumbprint,
+        NotBeforeUtc: new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero),
+        NotAfterUtc: new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero),
+        CommonName: SellerIdentityMatcher.ExtractCommonName(certificate),
+        TaxCodeInCertificate: SellerIdentityMatcher.ExtractTaxCode(certificate));
+
+    private static Dictionary<string, string?> WithErrorCode(Dictionary<string, string?> details, string errorCode)
+    {
+        details["errorCode"] = errorCode;
+        return details;
+    }
+
+    private sealed record SignatureElementResult(
+        bool IsValid,
+        X509Certificate2? Certificate,
+        IReadOnlyCollection<X509Certificate2> EmbeddedCertificates,
+        string? ErrorCode,
+        string? ErrorDetail);
+}

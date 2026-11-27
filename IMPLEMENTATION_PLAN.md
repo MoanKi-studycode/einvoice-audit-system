@@ -20,22 +20,22 @@
 - [x] Implement `MinioFileStorageService` with `SHA-256` hashing and authenticated stream download.
 
 ## Phase 3: Core XML Audit Engine & PDF Cross-Check (Highest Priority)
-- [ ] Implement `FileSecurityGuard` (Magic Bytes validation, ZIP Bomb size/entry limits, Zip Slip path traversal check).
-- [ ] Implement `XmlInvoiceParser` with `XmlResolver = null` & `DtdProcessing.Prohibit`, supporting both direct `<HDon>` and `<TDiep><DLieu><HDon>`, extracting `TTChung`, `NBan`, `NMua`, `DSHHDVu`, `TToan`, `MCCQT`, `TTHDLQuan`.
-- [ ] Implement `XmlSignatureVerifier`:
-  - [ ] Load XML with `PreserveWhitespace = true` and verify `<NBan>` (and `<CQT>` if non-cash-register) via `SignedXml.CheckSignature()`.
-  - [ ] Extract `SigningTime` using `LocalName == "SigningTime"` (namespace-safe).
-  - [ ] Verify `cert.NotBefore <= SigningTime <= cert.NotAfter` and `CN` / `MST` matching (including 12-digit CCCD ↔ 10-digit legacy MST mapping rule).
-  - [ ] Verify `X509Chain` with `CustomRootTrust` from `VN_CA_CERTS_PATH` and graceful `WARNING` (`CA_UNVERIFIED_OFFLINE`) fallback.
-- [ ] Implement `MathRuleEngine` (line-item math, VAT/total check with configurable rounding tolerance, buyer tax code check, replacement/adjustment `<TTHDLQuan>` lifecycle update).
-- [ ] Implement `VietQrTaxCodeClient` with 30-day `partner_tax_cache`, 5s timeout, tax-code-only payload, and `UNVERIFIED_EXTERNAL` fallback.
-- [ ] Implement `PdfPigInvoiceExtractor` + Regex parser + `PdfXmlCrossChecker` (with `MANUAL_REVIEW` fallback for scanned PDFs).
-- [ ] Write Unit Tests in `EInvoiceAudit.UnitTests` covering:
-  - [ ] Real MISA cash-register XML parsing & valid `SignedXml` verification.
-  - [ ] Tampered XML test (modify 1 digit in `<TgTTTBSo>` → MUST return `SIGNATURE` = `FAIL`).
-  - [ ] 12-digit CCCD vs 10-digit Cert MST mapping test.
-  - [ ] XXE payload injection test & Zip Slip path traversal test (MUST reject).
-  - [ ] Math discrepancy & PDF↔XML amount mismatch tests.
+- [x] Implement `FileSecurityGuard` (Magic Bytes validation, ZIP Bomb size/entry limits, Zip Slip path traversal check).
+- [x] Implement `XmlInvoiceParser` with `XmlResolver = null` & `DtdProcessing.Prohibit`, supporting both direct `<HDon>` and `<TDiep><DLieu><HDon>`, extracting `TTChung`, `NBan`, `NMua`, `DSHHDVu`, `TToan`, `MCCQT`, `TTHDLQuan`.
+- [x] Implement `XmlSignatureVerifier`:
+  - [x] Load XML with `PreserveWhitespace = true` and verify `<NBan>` (and `<CQT>` if non-cash-register) via `SignedXml.CheckSignature()`.
+  - [x] Extract `SigningTime` using `LocalName == "SigningTime"` (namespace-safe).
+  - [x] Verify `cert.NotBefore <= SigningTime <= cert.NotAfter` and `CN` / `MST` matching (including 12-digit CCCD ↔ 10-digit legacy MST mapping rule).
+  - [x] Verify `X509Chain` with `CustomRootTrust` from `VN_CA_CERTS_PATH` and graceful `WARNING` (`CA_UNVERIFIED_OFFLINE`) fallback.
+- [x] Implement `MathRuleEngine` (line-item math, VAT/total check with configurable rounding tolerance, buyer tax code check, replacement/adjustment `<TTHDLQuan>` lifecycle update).
+- [x] Implement `VietQrTaxCodeClient` with 30-day `partner_tax_cache`, 5s timeout, tax-code-only payload, and `UNVERIFIED_EXTERNAL` fallback.
+- [x] Implement `PdfPigInvoiceExtractor` + Regex parser + `PdfXmlCrossChecker` (with `MANUAL_REVIEW` fallback for scanned PDFs).
+- [x] Write Unit Tests in `EInvoiceAudit.UnitTests` covering:
+  - [x] Real MISA cash-register XML parsing & valid `SignedXml` verification.
+  - [x] Tampered XML test (modify 1 digit in `<TgTTTBSo>` → MUST return `SIGNATURE` = `FAIL`).
+  - [x] 12-digit CCCD vs 10-digit Cert MST mapping test.
+  - [x] XXE payload injection test & Zip Slip path traversal test (MUST reject).
+  - [x] Math discrepancy & PDF↔XML amount mismatch tests.
 
 ## Phase 4: Ingestion, Reconciliation & Reporting APIs
 - [ ] Implement `POST /api/v1/invoices/upload` (single/batch `.xml`, `.pdf`, `.zip`, SHA-256 idempotency, automatic PDF↔XML pairing).

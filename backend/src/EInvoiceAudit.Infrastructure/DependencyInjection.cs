@@ -1,7 +1,10 @@
 using EInvoiceAudit.Application.Common.Interfaces;
+using EInvoiceAudit.Infrastructure.External;
+using EInvoiceAudit.Infrastructure.Pdf;
 using EInvoiceAudit.Infrastructure.Persistence;
 using EInvoiceAudit.Infrastructure.Security;
 using EInvoiceAudit.Infrastructure.Storage;
+using EInvoiceAudit.Infrastructure.XmlAudit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
         services.AddScoped<DbSeeder>();
         services.AddScoped<IAuditLogService, AuditLogService>();
+        services.AddScoped<IPartnerTaxCacheRepository, PartnerTaxCacheRepository>();
 
         services.Configure<JwtOptions>(options =>
         {
@@ -47,6 +51,39 @@ public static class DependencyInjection
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
+
+        services.Configure<UploadLimitsOptions>(options =>
+        {
+            var maxFileMb = long.TryParse(configuration["UPLOAD_MAX_FILE_MB"], out var fileMb) ? fileMb : 10L;
+            var maxZipMb = long.TryParse(configuration["UPLOAD_MAX_ZIP_UNCOMPRESSED_MB"], out var zipMb) ? zipMb : 50L;
+            var maxEntries = int.TryParse(configuration["UPLOAD_MAX_ZIP_ENTRIES"], out var entries) ? entries : 200;
+
+            options.MaxFileBytes = maxFileMb * 1024L * 1024L;
+            options.MaxZipUncompressedBytes = maxZipMb * 1024L * 1024L;
+            options.MaxZipEntries = maxEntries;
+        });
+        services.AddSingleton<IFileSecurityGuard, FileSecurityGuard>();
+
+        services.Configure<SignatureVerifierOptions>(options =>
+        {
+            options.VnCaCertsPath = configuration["VN_CA_CERTS_PATH"] ?? "/app/certs/vn-ca";
+        });
+        services.AddSingleton<ITrustedCaStore, FileSystemTrustedCaStore>();
+        services.AddSingleton<ICertificateChainValidator, CertificateChainValidator>();
+        services.AddSingleton<IXmlInvoiceParser, XmlInvoiceParser>();
+        services.AddSingleton<IXmlSignatureVerifier, XmlSignatureVerifier>();
+        services.AddSingleton<IMathRuleEngine, MathRuleEngine>();
+
+        services.Configure<VietQrOptions>(options =>
+        {
+            options.BaseUrl = configuration["VIETQR_API_BASE_URL"] ?? "https://api.vietqr.io/v2/business";
+            options.TimeoutSeconds = int.TryParse(configuration["VIETQR_TIMEOUT_SECONDS"], out var timeout) ? timeout : 5;
+        });
+        services.AddHttpClient<IVietQrClient, VietQrTaxCodeClient>();
+
+        services.AddSingleton<IPdfParser, PdfPigInvoiceExtractor>();
+        services.AddSingleton<IPdfXmlCrossChecker, PdfXmlCrossChecker>();
+        services.AddScoped<IXmlAuditEngine, XmlAuditEngine>();
 
         services.Configure<MinioOptions>(options =>
         {

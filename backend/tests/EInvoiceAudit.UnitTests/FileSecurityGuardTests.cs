@@ -1,0 +1,144 @@
+using System.IO.Compression;
+using System.Text;
+using EInvoiceAudit.Application.Common.Models;
+using EInvoiceAudit.Domain.Exceptions;
+using EInvoiceAudit.Infrastructure.Security;
+using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace EInvoiceAudit.UnitTests;
+
+public class FileSecurityGuardTests
+{
+    private static FileSecurityGuard CreateGuard(
+        long maxFileBytes = 10 * 1024 * 1024,
+        long maxZipBytes = 50 * 1024 * 1024,
+        int maxZipEntries = 200) =>
+        new(
+            Options.Create(new UploadLimitsOptions
+            {
+                MaxFileBytes = maxFileBytes,
+                MaxZipUncompressedBytes = maxZipBytes,
+                MaxZipEntries = maxZipEntries
+            }),
+            NullLogger<FileSecurityGuard>.Instance);
+
+    [Fact]
+    public void ValidateFile_Should_Accept_Valid_Xml_With_Bom_And_Pdf()
+    {
+        var guard = CreateGuard();
+
+        var xmlBytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("<HDon></HDon>")).ToArray();
+        var validatedXml = guard.ValidateFile("invoice.xml", xmlBytes);
+        validatedXml.Kind.Should().Be(DetectedFileKind.Xml);
+
+        var pdfBytes = "%PDF-1.4\n..."u8.ToArray();
+        var validatedPdf = guard.ValidateFile("invoice.pdf", pdfBytes);
+        validatedPdf.Kind.Should().Be(DetectedFileKind.Pdf);
+    }
+
+    [Fact]
+    public void ValidateFile_Should_Reject_Spoofed_Extension_And_Invalid_Magic_Bytes()
+    {
+        var guard = CreateGuard();
+
+        var pdfBytes = "%PDF-1.4\n..."u8.ToArray();
+        var spoofedAct = () => guard.ValidateFile("fake.xml", pdfBytes);
+        spoofedAct.Should().Throw<SecurityValidationException>()
+            .Which.ErrorCode.Should().Be("INVALID_MAGIC_BYTES");
+
+        var exeBytes = new byte[] { 0x4D, 0x5A, 0x90, 0x00, 0x03 };
+        var exeAct = () => guard.ValidateFile("malware.pdf", exeBytes);
+        exeAct.Should().Throw<SecurityValidationException>()
+            .Which.ErrorCode.Should().Be("INVALID_MAGIC_BYTES");
+    }
+
+    [Fact]
+    public void ValidateFile_Should_Reject_File_Exceeding_Size_Limit()
+    {
+        var guard = CreateGuard(maxFileBytes: 16);
+        var xmlBytes = Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><HDon>too long payload</HDon>");
+
+        var act = () => guard.ValidateFile("big.xml", xmlBytes);
+        act.Should().Throw<SecurityValidationException>()
+            .Which.ErrorCode.Should().Be("FILE_TOO_LARGE");
+    }
+
+    [Theory]
+    [InlineData("../../evil.xml")]
+    [InlineData("sub/../../escape.xml")]
+    [InlineData("/etc/passwd")]
+    [InlineData(@"C:\Windows\evil.xml")]
+    public async Task ExtractZipAsync_Should_Abort_Immediately_On_ZipSlip_Path_Traversal(string maliciousEntryName)
+    {
+        var guard = CreateGuard();
+        using var zipStream = CreateZip((maliciousEntryName, Encoding.UTF8.GetBytes("<HDon/>")));
+
+        var act = () => guard.ExtractZipAsync(zipStream);
+        var ex = await act.Should().ThrowAsync<SecurityValidationException>();
+        ex.Which.ErrorCode.Should().Be("ZIP_SLIP_DETECTED");
+        ex.Which.StatusCode.Should().Be(400);
+    }
+
+    [Fact]
+    public async Task ExtractZipAsync_Should_Reject_Zip_Exceeding_Max_Entry_Count()
+    {
+        var guard = CreateGuard(maxZipEntries: 2);
+        using var zipStream = CreateZip(
+            ("a.xml", "<HDon/>"u8.ToArray()),
+            ("b.xml", "<HDon/>"u8.ToArray()),
+            ("c.xml", "<HDon/>"u8.ToArray()));
+
+        var act = () => guard.ExtractZipAsync(zipStream);
+        var ex = await act.Should().ThrowAsync<SecurityValidationException>();
+        ex.Which.ErrorCode.Should().Be("ZIP_TOO_MANY_ENTRIES");
+    }
+
+    [Fact]
+    public async Task ExtractZipAsync_Should_Reject_ZipBomb_Exceeding_Uncompressed_Limit()
+    {
+        var guard = CreateGuard(maxFileBytes: 1024 * 1024, maxZipBytes: 1024);
+        var repetitiveXml = Encoding.UTF8.GetBytes("<HDon>" + new string('A', 2048) + "</HDon>");
+        using var zipStream = CreateZip(("bomb.xml", repetitiveXml));
+
+        var act = () => guard.ExtractZipAsync(zipStream);
+        var ex = await act.Should().ThrowAsync<SecurityValidationException>();
+        ex.Which.ErrorCode.Should().Be("ZIP_BOMB_DETECTED");
+    }
+
+    [Fact]
+    public async Task ExtractZipAsync_Should_Extract_Valid_Xml_And_Pdf_And_Reject_Nested_Zip()
+    {
+        var guard = CreateGuard();
+        using var innerZip = CreateZip(("inner.xml", "<HDon/>"u8.ToArray()));
+        using var zipStream = CreateZip(
+            ("folder/inv1.xml", "<?xml version=\"1.0\"?><HDon/>"u8.ToArray()),
+            ("folder/inv1.pdf", "%PDF-1.4\nbody"u8.ToArray()),
+            ("nested.zip", innerZip.ToArray()),
+            ("__MACOSX/._inv1.xml", new byte[] { 0x00, 0x05 }));
+
+        var result = await guard.ExtractZipAsync(zipStream);
+
+        result.Files.Should().HaveCount(2);
+        result.Files.Select(f => f.FileName).Should().BeEquivalentTo(new[] { "inv1.xml", "inv1.pdf" });
+        result.Rejected.Should().ContainSingle(r => r.EntryName == "nested.zip" && r.ErrorCode == "NESTED_ZIP_NOT_ALLOWED");
+    }
+
+    private static MemoryStream CreateZip(params (string Name, byte[] Data)[] entries)
+    {
+        var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, data) in entries)
+            {
+                var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+                using var stream = entry.Open();
+                stream.Write(data, 0, data.Length);
+            }
+        }
+
+        ms.Position = 0;
+        return ms;
+    }
+}
