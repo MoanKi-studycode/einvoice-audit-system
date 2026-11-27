@@ -1,0 +1,93 @@
+import { apiClient } from '../client';
+import { extractFilenameFromContentDisposition } from '../../utils/format';
+import type {
+  BatchUploadResponse,
+  ExportZipRequest,
+  InvoiceDetailDto,
+  InvoiceDirection,
+  InvoiceListQuery,
+  InvoiceListResponse,
+  ManualKeyRequest,
+  SoftDeleteInvoiceRequest,
+  SoftDeleteInvoiceResponse,
+} from '../../types';
+
+export interface DownloadedBlobFile {
+  blob: Blob;
+  filename: string;
+}
+
+export const invoicesApi = {
+  async uploadBatch(files: File[], direction: InvoiceDirection): Promise<BatchUploadResponse> {
+    const formData = new FormData();
+    formData.append('direction', direction);
+    for (const file of files) {
+      formData.append('files', file);
+    }
+
+    const { data } = await apiClient.post<BatchUploadResponse>('/invoices/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120_000,
+    });
+    return data;
+  },
+
+  async list(query: InvoiceListQuery): Promise<InvoiceListResponse> {
+    const { data } = await apiClient.get<InvoiceListResponse>('/invoices', { params: query });
+    return data;
+  },
+
+  async getById(id: string): Promise<InvoiceDetailDto> {
+    const { data } = await apiClient.get<InvoiceDetailDto>(`/invoices/${id}`);
+    return data;
+  },
+
+  async attachXml(id: string, file: File): Promise<InvoiceDetailDto> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await apiClient.post<InvoiceDetailDto>(`/invoices/${id}/attach-xml`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+
+  async updateManualKey(id: string, request: ManualKeyRequest): Promise<InvoiceDetailDto> {
+    const { data } = await apiClient.patch<InvoiceDetailDto>(`/invoices/${id}/manual-key`, request);
+    return data;
+  },
+
+  async retryChecks(id: string): Promise<InvoiceDetailDto> {
+    const { data } = await apiClient.post<InvoiceDetailDto>(`/invoices/${id}/retry-checks`);
+    return data;
+  },
+
+  async softDelete(id: string, request: SoftDeleteInvoiceRequest): Promise<SoftDeleteInvoiceResponse> {
+    const { data } = await apiClient.delete<SoftDeleteInvoiceResponse>(`/invoices/${id}`, {
+      data: request,
+    });
+    return data;
+  },
+
+  async downloadFile(invoiceId: string, fileId: string, fallbackName: string): Promise<DownloadedBlobFile> {
+    const response = await apiClient.get<Blob>(`/invoices/${invoiceId}/files/${fileId}/download`, {
+      responseType: 'blob',
+    });
+    const filename = extractFilenameFromContentDisposition(
+      response.headers['content-disposition'] as string | undefined,
+      fallbackName,
+    );
+    return { blob: response.data, filename };
+  },
+
+  async exportZip(request: ExportZipRequest): Promise<DownloadedBlobFile> {
+    const response = await apiClient.post<Blob>('/invoices/export-zip', request, {
+      responseType: 'blob',
+      timeout: 120_000,
+    });
+    const filename = extractFilenameFromContentDisposition(
+      response.headers['content-disposition'] as string | undefined,
+      'einvoices_export.zip',
+    );
+    return { blob: response.data, filename };
+  },
+};

@@ -1,0 +1,467 @@
+// Strictly synchronized with Backend C# DTOs (camelCase JSON) — ZERO `any` types
+
+export type UserRole = 'ADMIN' | 'ACCOUNTANT' | 'OWNER';
+
+export type InvoiceDirection = 'INPUT' | 'OUTPUT';
+
+export type LifecycleStatus = 'ORIGINAL' | 'REPLACED' | 'ADJUSTED' | 'CANCELLED';
+
+export type AuditStatus = 'VERIFIED' | 'PENDING_XML' | 'WARNING' | 'INVALID' | 'MANUAL_REVIEW';
+
+export type AuditCheckCode =
+  | 'SIGNATURE'
+  | 'SIGNING_TIME'
+  | 'CA_CHAIN'
+  | 'MATH'
+  | 'TAX_CODE'
+  | 'PDF_CROSSCHECK';
+
+export type AuditCheckStatus = 'PASS' | 'WARNING' | 'FAIL' | 'UNVERIFIED_EXTERNAL';
+
+export type InvoiceFileType = 'XML' | 'PDF';
+
+export type ReconciliationSourceFormat = 'GDT_EXCEL' | 'GDT_ZIP_XML';
+
+export type CertExpirySeverity = 'EXPIRED' | 'CRITICAL' | 'HIGH' | 'MEDIUM';
+
+// RFC 7807 ProblemDetails returned by GlobalExceptionMiddleware
+export interface ProblemDetails {
+  type: string;
+  title: string;
+  status: number;
+  detail: string;
+  errorCode: string;
+  errors?: Record<string, string[]>;
+}
+
+// ---------------- Auth ----------------
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthenticatedUserDto {
+  id: string;
+  fullName: string;
+  role: UserRole;
+}
+
+export interface LoginResponse {
+  accessToken: string;
+  expiresIn: number;
+  user: AuthenticatedUserDto;
+}
+
+export interface RefreshResponse {
+  accessToken: string;
+  expiresIn: number;
+}
+
+export interface CurrentUserMeDto {
+  userId: string;
+  companyId: string;
+  email: string;
+  role: UserRole;
+}
+
+// ---------------- Upload & Invoices ----------------
+
+export interface ProcessedFileItemDto {
+  filename: string;
+  outcome: string;
+  invoiceId: string;
+  auditStatus: AuditStatus;
+  warnings: string[];
+}
+
+export interface SkippedDuplicateItemDto {
+  filename: string;
+  outcome: string;
+  invoiceId: string;
+  sha256Hash: string;
+}
+
+export interface RejectedFileItemDto {
+  filename: string;
+  errorCode: string;
+  reason: string;
+}
+
+export interface BatchUploadResponse {
+  totalFilesReceived: number;
+  processed: ProcessedFileItemDto[];
+  skippedDuplicates: SkippedDuplicateItemDto[];
+  rejected: RejectedFileItemDto[];
+}
+
+export interface InvoiceListQuery {
+  direction?: InvoiceDirection;
+  status?: AuditStatus;
+  fromDate?: string;
+  toDate?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface InvoiceListItemDto {
+  id: string;
+  direction: InvoiceDirection;
+  invoiceType: string | null;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string;
+  signingTime: string | null;
+  mccqt: string | null;
+  lookupCode: string | null;
+  sellerTaxCode: string;
+  sellerName: string;
+  buyerTaxCode: string | null;
+  buyerName: string | null;
+  currencyCode: string;
+  totalBeforeTax: number;
+  totalDiscount: number;
+  totalVat: number;
+  totalAmount: number;
+  lifecycleStatus: LifecycleStatus;
+  auditStatus: AuditStatus;
+  hasXml: boolean;
+  hasPdf: boolean;
+  createdAt: string;
+}
+
+export interface InvoiceListResponse {
+  items: InvoiceListItemDto[];
+  totalCount: number;
+  totalAmountSum: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface InvoiceItemDto {
+  id: string;
+  lineNo: number;
+  itemCode: string | null;
+  itemName: string;
+  unit: string | null;
+  quantity: number;
+  unitPrice: number;
+  discountAmount: number;
+  vatRate: string | null;
+  vatAmount: number;
+  lineTotal: number;
+}
+
+export interface InvoiceFileDto {
+  id: string;
+  fileType: InvoiceFileType;
+  originalFilename: string;
+  sha256Hash: string;
+  fileSizeBytes: number;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export interface AuditCheckDto {
+  id: string;
+  checkCode: AuditCheckCode;
+  status: AuditCheckStatus;
+  message: string;
+  detailsJson: string | null;
+  checkedAt: string;
+}
+
+export interface InvoiceDetailDto {
+  id: string;
+  companyId: string;
+  direction: InvoiceDirection;
+  invoiceType: string | null;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string;
+  signingTime: string | null;
+  mccqt: string | null;
+  lookupCode: string | null;
+  sellerTaxCode: string;
+  sellerName: string;
+  sellerAddress: string | null;
+  sellerBankAccount: string | null;
+  buyerTaxCode: string | null;
+  buyerName: string | null;
+  buyerAddress: string | null;
+  currencyCode: string;
+  exchangeRate: number;
+  totalBeforeTax: number;
+  totalDiscount: number;
+  totalVat: number;
+  totalAmount: number;
+  lifecycleStatus: LifecycleStatus;
+  relatedInvoiceRef: string | null;
+  auditStatus: AuditStatus;
+  lookupPortalHint: string | null;
+  createdAt: string;
+  updatedAt: string;
+  items: InvoiceItemDto[];
+  files: InvoiceFileDto[];
+  auditChecks: AuditCheckDto[];
+}
+
+export interface ManualKeyRequest {
+  sellerTaxCode: string;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string;
+  totalAmount: number;
+  sellerName?: string | null;
+  lookupCode?: string | null;
+}
+
+export interface SoftDeleteInvoiceRequest {
+  reason: string;
+}
+
+export interface SoftDeleteInvoiceResponse {
+  id: string;
+  isDeleted: boolean;
+  deletedReason: string;
+  deletedAt: string;
+}
+
+export interface ExportZipRequest {
+  invoiceIds: string[];
+}
+
+// ---------------- Reconciliation ----------------
+
+export interface ReconciliationSummaryDto {
+  gdtTotalCount: number;
+  internalTotalCount: number;
+  matchedCount: number;
+  missingInInternalCount: number;
+  missingOrMismatchInGdtCount: number;
+}
+
+export interface ReconciliationMatchedItemDto {
+  internalInvoiceId: string;
+  sellerTaxCode: string;
+  sellerName: string;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string;
+  internalTotalAmount: number;
+  gdtTotalAmount: number;
+  auditStatus: AuditStatus;
+}
+
+export interface ReconciliationMissingInternalItemDto {
+  sellerTaxCode: string;
+  sellerName: string | null;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string | null;
+  gdtTotalBeforeTax: number;
+  gdtTotalVat: number;
+  gdtTotalAmount: number;
+  gdtStatus: string | null;
+  mccqt: string | null;
+}
+
+export interface ReconciliationMismatchItemDto {
+  internalInvoiceId: string;
+  sellerTaxCode: string;
+  sellerName: string;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string;
+  internalTotalAmount: number;
+  gdtTotalAmount: number | null;
+  reasonCode: string;
+  reasonMessage: string;
+  auditStatus: AuditStatus;
+}
+
+export interface ReconciliationRunResponse {
+  sessionId: string;
+  sourceFormat: ReconciliationSourceFormat;
+  direction: InvoiceDirection;
+  periodFrom: string;
+  periodTo: string;
+  createdAt: string;
+  summary: ReconciliationSummaryDto;
+  matched: ReconciliationMatchedItemDto[];
+  missingInInternal: ReconciliationMissingInternalItemDto[];
+  missingOrMismatchInGdt: ReconciliationMismatchItemDto[];
+}
+
+export interface ReconciliationSessionListItemDto {
+  id: string;
+  sourceFormat: ReconciliationSourceFormat;
+  direction: InvoiceDirection;
+  periodFrom: string;
+  periodTo: string;
+  summary: ReconciliationSummaryDto;
+  createdAt: string;
+}
+
+// ---------------- Reports ----------------
+
+export interface ReportSummaryQuery {
+  direction?: InvoiceDirection;
+  fromDate?: string;
+  toDate?: string;
+}
+
+export interface ReportExportQuery {
+  direction?: InvoiceDirection;
+  fromDate?: string;
+  toDate?: string;
+  onlyVerified?: boolean;
+}
+
+export interface StatusBreakdownDto {
+  status: AuditStatus;
+  count: number;
+  totalAmount: number;
+}
+
+export interface MonthlyTrendPointDto {
+  month: string;
+  invoiceCount: number;
+  totalBeforeTax: number;
+  totalVat: number;
+  totalAmount: number;
+}
+
+export interface TopPartnerDto {
+  partnerTaxCode: string;
+  partnerName: string;
+  invoiceCount: number;
+  totalAmount: number;
+}
+
+export interface PriceAnomalyDto {
+  invoiceId: string;
+  invoiceNumber: string;
+  serialCode: string;
+  issueDate: string;
+  sellerTaxCode: string;
+  sellerName: string;
+  itemName: string;
+  currentUnitPrice: number;
+  baselineAveragePrice: number;
+  spikePercent: number;
+}
+
+export interface ExpiringCertAlertDto {
+  certificateThumbprint: string;
+  certificateSerialNumber: string;
+  subject: string;
+  commonName: string | null;
+  notAfterUtc: string;
+  daysRemaining: number;
+  alertThresholdDays: number;
+  severity: CertExpirySeverity;
+}
+
+export interface ReportSummaryResponse {
+  fromDate: string;
+  toDate: string;
+  direction: InvoiceDirection | null;
+  totalInvoices: number;
+  totalBeforeTax: number;
+  totalVat: number;
+  totalAmount: number;
+  totalsByStatus: StatusBreakdownDto[];
+  monthlyTrend: MonthlyTrendPointDto[];
+  topPartners: TopPartnerDto[];
+  priceAnomalies: PriceAnomalyDto[];
+  expiringCertAlerts: ExpiringCertAlertDto[];
+}
+
+// ---------------- Admin ----------------
+
+export interface CompanySettingsDto {
+  roundingTolerance: number;
+  priceSpikeThresholdPct: number;
+  certExpiryAlertDays: number[];
+  maskSensitiveFieldsForOwner: boolean;
+}
+
+export interface CompanyProfileDto {
+  id: string;
+  name: string;
+  taxCode: string;
+  legacyTaxCode: string | null;
+  address: string | null;
+  settings: CompanySettingsDto;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpdateCompanyRequest {
+  name: string;
+  taxCode: string;
+  legacyTaxCode: string | null;
+  address: string | null;
+  settings: CompanySettingsDto;
+}
+
+export interface UserDto {
+  id: string;
+  companyId: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CreateUserRequest {
+  email: string;
+  password: string;
+  fullName: string;
+  role: UserRole;
+}
+
+export interface UpdateUserRequest {
+  fullName?: string | null;
+  role?: UserRole | null;
+  isActive?: boolean | null;
+  password?: string | null;
+}
+
+export interface AuditLogDto {
+  id: number;
+  companyId: string;
+  userId: string | null;
+  userEmail: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  payloadJson: string | null;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogListQuery {
+  action?: string;
+  userId?: string;
+  fromDate?: string;
+  toDate?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AuditLogListResponse {
+  items: AuditLogDto[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}

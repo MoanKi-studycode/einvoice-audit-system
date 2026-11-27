@@ -1,0 +1,42 @@
+import { apiClient } from '../client';
+import type {
+  AuditLogListQuery,
+  AuditLogListResponse,
+  CompanyProfileDto,
+  CreateUserRequest,
+  UpdateCompanyRequest,
+  UpdateUserRequest,
+  UserDto,
+} from '../../types';
+
+export const adminApi = {
+  async getCompany(): Promise<CompanyProfileDto> {
+    const { data } = await apiClient.get<CompanyProfileDto>('/admin/company');
+    return data;
+  },
+
+  async updateCompany(payload: UpdateCompanyRequest): Promise<CompanyProfileDto> {
+    const { data } = await apiClient.put<CompanyProfileDto>('/admin/company', payload);
+    return data;
+  },
+
+  async listUsers(): Promise<UserDto[]> {
+    const { data } = await apiClient.get<UserDto[]>('/admin/users');
+    return data;
+  },
+
+  async createUser(payload: CreateUserRequest): Promise<UserDto> {
+    const { data } = await apiClient.post<UserDto>('/admin/users', payload);
+    return data;
+  },
+
+  async updateUser(id: string, payload: UpdateUserRequest): Promise<UserDto> {
+    const { data } = await apiClient.patch<UserDto>(`/admin/users/${id}`, payload);
+    return data;
+  },
+
+  async listAuditLogs(query: AuditLogListQuery): Promise<AuditLogListResponse> {
+    const { data } = await apiClient.get<AuditLogListResponse>('/admin/audit-logs', { params: query });
+    return data;
+  },
+};

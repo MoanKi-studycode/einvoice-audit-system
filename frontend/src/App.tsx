@@ -1,33 +1,83 @@
-import { SafetyCertificateOutlined } from '@ant-design/icons';
-import { Card, Layout, Space, Tag, Typography } from 'antd';
-
-const { Header, Content } = Layout;
-const { Title, Paragraph } = Typography;
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from './components/AppLayout';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { AuthProvider } from './context/AuthContext';
+import { AuditLogsPage } from './features/admin/AuditLogsPage';
+import { CompanySettingsPage } from './features/admin/CompanySettingsPage';
+import { UsersPage } from './features/admin/UsersPage';
+import { LoginPage } from './features/auth/LoginPage';
+import { InvoiceDetailPage } from './features/invoices/InvoiceDetailPage';
+import { InvoiceListPage } from './features/invoices/InvoiceListPage';
+import { ReconciliationPage } from './features/reconciliation/ReconciliationPage';
+import { DashboardReportPage } from './features/reports/DashboardReportPage';
+import { UploadDropzonePage } from './features/upload/UploadDropzonePage';
 
 export function App() {
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Header style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <SafetyCertificateOutlined style={{ color: '#fff', fontSize: 22 }} />
-        <Title level={4} style={{ color: '#fff', margin: 0 }}>
-          E-Invoice Audit & Reconciliation Portal
-        </Title>
-      </Header>
-      <Content style={{ padding: 24, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <Card style={{ maxWidth: 640, width: '100%' }}>
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Tag color="blue">Phase 1 MVP — Bootstrap Ready</Tag>
-            <Title level={3} style={{ margin: 0 }}>
-              Hệ thống Kiểm tra, Đối chiếu & Lưu trữ Hóa đơn Điện tử
-            </Title>
-            <Paragraph type="secondary" style={{ margin: 0 }}>
-              Workspace Frontend (React 18 + TypeScript strict + Vite + Ant Design v5 + TanStack Query + Recharts) đã
-              sẵn sàng cho các phase triển khai tiếp theo.
-            </Paragraph>
-          </Space>
-        </Card>
-      </Content>
-    </Layout>
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+
+          <Route
+            element={
+              <ProtectedRoute>
+                <AppLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/" element={<Navigate to="/reports" replace />} />
+            <Route path="/reports" element={<DashboardReportPage />} />
+            <Route path="/invoices" element={<InvoiceListPage />} />
+            <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
+
+            <Route
+              path="/upload"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT']}>
+                  <UploadDropzonePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reconciliation"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT']}>
+                  <ReconciliationPage />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/admin/company"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN']}>
+                  <CompanySettingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/users"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN']}>
+                  <UsersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/audit-logs"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN']}>
+                  <AuditLogsPage />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
+
+          <Route path="*" element={<Navigate to="/reports" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
 

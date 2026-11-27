@@ -46,15 +46,15 @@
 - [x] Run `dotnet test` (unit + integration tests) and verify Swagger OpenAPI spec at `/swagger`.
 
 ## Phase 5: Frontend Web Portal (React 18 + Ant Design v5)
-- [ ] Setup Axios client (`api/client.ts`) with JWT Bearer injection, automatic `401` refresh retry, and global Ant Design `notification` error handler for `ProblemDetails`.
-- [ ] Build `LoginPage` and protected `AppLayout` (Sidebar navigation scoped by user role).
-- [ ] Build `UploadDropzonePage` (Ant Design `Upload.Dragger` supporting `.xml/.pdf/.zip`, direction selector `INPUT`/`OUTPUT`, batch result summary table).
-- [ ] Build `InvoiceListPage` (filters by direction, status badges, date range, search; bulk ZIP download; soft-delete modal with mandatory reason).
-- [ ] Build `InvoiceDetailPage` (invoice header & line items table, 5-layer audit check cards with Retry button for `UNVERIFIED_EXTERNAL`, inline XML attachment for `PENDING_XML`, manual key form for `MANUAL_REVIEW`, authenticated PDF/XML download).
-- [ ] Build `ReconciliationPage` (upload GDT `.xlsx` or `.zip`, 3 tabbed result tables: Matched / Missing Internal / Mismatch GDT).
-- [ ] Build `DashboardReportPage` (KPI cards, Recharts monthly chart, certificate expiry banner, price spike table, Export Excel button).
-- [ ] Build Admin pages (`CompanySettingsPage`, `UsersPage`, `AuditLogsPage`).
-- [ ] Run `npm run typecheck` and `npm run build` with zero errors.
+- [x] Setup Axios client (`api/client.ts`) with JWT Bearer injection, automatic `401` refresh retry, and global Ant Design `notification` error handler for `ProblemDetails`.
+- [x] Build `LoginPage` and protected `AppLayout` (Sidebar navigation scoped by user role).
+- [x] Build `UploadDropzonePage` (Ant Design `Upload.Dragger` supporting `.xml/.pdf/.zip`, direction selector `INPUT`/`OUTPUT`, batch result summary table).
+- [x] Build `InvoiceListPage` (filters by direction, status badges, date range, search; bulk ZIP download; soft-delete modal with mandatory reason).
+- [x] Build `InvoiceDetailPage` (invoice header & line items table, 5-layer audit check cards with Retry button for `UNVERIFIED_EXTERNAL`, inline XML attachment for `PENDING_XML`, manual key form for `MANUAL_REVIEW`, authenticated PDF/XML download).
+- [x] Build `ReconciliationPage` (upload GDT `.xlsx` or `.zip`, 3 tabbed result tables: Matched / Missing Internal / Mismatch GDT).
+- [x] Build `DashboardReportPage` (KPI cards, Recharts monthly chart, certificate expiry banner, price spike table, Export Excel button).
+- [x] Build Admin pages (`CompanySettingsPage`, `UsersPage`, `AuditLogsPage`).
+- [x] Run `npm run typecheck` and `npm run build` with zero errors.
 
 ## Phase 6: End-to-End Verification & Packaging
 - [ ] Run full stack via `docker compose up --build`.

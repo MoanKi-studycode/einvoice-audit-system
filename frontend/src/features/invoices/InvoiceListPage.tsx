@@ -1,0 +1,408 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CloudUploadOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  EyeOutlined,
+  FilePdfOutlined,
+  FileTextOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import {
+  Button,
+  Card,
+  Col,
+  DatePicker,
+  Form,
+  Input,
+  Modal,
+  Row,
+  Select,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+  message,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import type { Dayjs } from 'dayjs';
+import { invoicesApi } from '../../api/endpoints/invoices';
+import { MaskedField } from '../../components/MaskedField';
+import { AuditStatusBadge, DirectionBadge, LifecycleStatusBadge } from '../../components/StatusBadge';
+import { useAuth } from '../../context/AuthContext';
+import type { AuditStatus, InvoiceDirection, InvoiceListItemDto, InvoiceListQuery } from '../../types';
+import { formatCurrency, formatDate, triggerBlobDownload } from '../../utils/format';
+
+const { RangePicker } = DatePicker;
+
+interface SoftDeleteFormValues {
+  reason: string;
+}
+
+export function InvoiceListPage() {
+  const { canWrite } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [direction, setDirection] = useState<InvoiceDirection | undefined>(undefined);
+  const [status, setStatus] = useState<AuditStatus | undefined>(undefined);
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
+
+  const [deleteTarget, setDeleteTarget] = useState<InvoiceListItemDto | null>(null);
+  const [deleteForm] = Form.useForm<SoftDeleteFormValues>();
+
+  const queryParams: InvoiceListQuery = {
+    direction,
+    status,
+    fromDate: dateRange?.[0] ? dateRange[0].format('YYYY-MM-DD') : undefined,
+    toDate: dateRange?.[1] ? dateRange[1].format('YYYY-MM-DD') : undefined,
+    search: appliedSearch || undefined,
+    page,
+    pageSize,
+  };
+
+  const { data, isLoading, isFetching, refetch } = useQuery({
+    queryKey: ['invoices', queryParams],
+    queryFn: () => invoicesApi.list(queryParams),
+  });
+
+  const exportZipMutation = useMutation({
+    mutationFn: (invoiceIds: string[]) => invoicesApi.exportZip({ invoiceIds }),
+    onSuccess: ({ blob, filename }) => {
+      triggerBlobDownload(blob, filename);
+      message.success(`Đã xuất gói lưu trữ ZIP (${filename}).`);
+    },
+  });
+
+  const softDeleteMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      invoicesApi.softDelete(id, { reason }),
+    onSuccess: () => {
+      message.success('Đã xóa mềm hóa đơn và ghi nhận vào nhật ký kiểm toán.');
+      setDeleteTarget(null);
+      deleteForm.resetFields();
+      setSelectedRowKeys([]);
+      void queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      void queryClient.invalidateQueries({ queryKey: ['reports-summary'] });
+    },
+  });
+
+  const handleConfirmSoftDelete = async () => {
+    if (!deleteTarget) {
+      return;
+    }
+    const values = await deleteForm.validateFields();
+    softDeleteMutation.mutate({ id: deleteTarget.id, reason: values.reason.trim() });
+  };
+
+  const columns: ColumnsType<InvoiceListItemDto> = [
+    {
+      title: 'Chiều',
+      dataIndex: 'direction',
+      key: 'direction',
+      width: 96,
+      render: (dir: InvoiceDirection) => <DirectionBadge direction={dir} />,
+    },
+    {
+      title: 'Ký hiệu / Số HĐ',
+      key: 'number',
+      width: 170,
+      render: (_, record) => (
+        <Space direction="vertical" size={0}>
+          <Link to={`/invoices/${record.id}`}>
+            <Typography.Text strong style={{ color: '#1677ff' }}>
+              {record.templateCode}
+              {record.serialCode} — {record.invoiceNumber}
+            </Typography.Text>
+          </Link>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Ngày lập: {formatDate(record.issueDate)}
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: 'Người bán',
+      key: 'seller',
+      render: (_, record) => (
+        <Space direction="vertical" size={0}>
+          <Typography.Text strong>{record.sellerName}</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            MST: <MaskedField value={record.sellerTaxCode} />
+          </Typography.Text>
+        </Space>
+      ),
+    },
+    {
+      title: 'Người mua',
+      key: 'buyer',
+      render: (_, record) => (
+        <Space direction="vertical" size={0}>
+          <Typography.Text>{record.buyerName || '—'}</Typography.Text>
+          {record.buyerTaxCode && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              MST: <MaskedField value={record.buyerTaxCode} />
+            </Typography.Text>
+          )}
+        </Space>
+      ),
+    },
+    {
+      title: 'Tổng thanh toán',
+      dataIndex: 'totalAmount',
+      key: 'totalAmount',
+      align: 'right',
+      width: 150,
+      render: (amount: number, record) => (
+        <Typography.Text strong>{formatCurrency(amount, record.currencyCode)}</Typography.Text>
+      ),
+    },
+    {
+      title: 'Tệp gốc',
+      key: 'files',
+      width: 105,
+      render: (_, record) => (
+        <Space size={4}>
+          <Tooltip title={record.hasXml ? 'Đã có XML gốc' : 'Thiếu XML gốc'}>
+            <Tag color={record.hasXml ? 'blue' : 'default'} icon={<FileTextOutlined />}>
+              XML
+            </Tag>
+          </Tooltip>
+          <Tooltip title={record.hasPdf ? 'Đã có bản thể hiện PDF' : 'Chưa có PDF'}>
+            <Tag color={record.hasPdf ? 'volcano' : 'default'} icon={<FilePdfOutlined />}>
+              PDF
+            </Tag>
+          </Tooltip>
+        </Space>
+      ),
+    },
+    {
+      title: 'Trạng thái',
+      key: 'status',
+      width: 175,
+      render: (_, record) => (
+        <Space direction="vertical" size={4}>
+          <AuditStatusBadge status={record.auditStatus} />
+          {record.lifecycleStatus !== 'ORIGINAL' && (
+            <LifecycleStatusBadge status={record.lifecycleStatus} />
+          )}
+        </Space>
+      ),
+    },
+    {
+      title: 'Thao tác',
+      key: 'actions',
+      width: 120,
+      fixed: 'right',
+      render: (_, record) => (
+        <Space size="small">
+          <Link to={`/invoices/${record.id}`}>
+            <Tooltip title="Xem chi tiết">
+              <Button type="link" size="small" icon={<EyeOutlined />} />
+            </Tooltip>
+          </Link>
+          {canWrite && (
+            <Tooltip title="Xóa mềm hóa đơn">
+              <Button
+                type="link"
+                danger
+                size="small"
+                icon={<DeleteOutlined />}
+                onClick={() => {
+                  setDeleteTarget(record);
+                  deleteForm.resetFields();
+                }}
+              />
+            </Tooltip>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <Card>
+        <Row gutter={[12, 12]} align="middle">
+          <Col xs={24} sm={12} md={5}>
+            <Select<InvoiceDirection>
+              allowClear
+              style={{ width: '100%' }}
+              placeholder="Tất cả chiều hóa đơn"
+              value={direction}
+              onChange={(val) => {
+                setDirection(val);
+                setPage(1);
+              }}
+              options={[
+                { value: 'INPUT', label: 'Hóa đơn Đầu vào' },
+                { value: 'OUTPUT', label: 'Hóa đơn Đầu ra' },
+              ]}
+            />
+          </Col>
+
+          <Col xs={24} sm={12} md={5}>
+            <Select<AuditStatus>
+              allowClear
+              style={{ width: '100%' }}
+              placeholder="Trạng thái kiểm toán"
+              value={status}
+              onChange={(val) => {
+                setStatus(val);
+                setPage(1);
+              }}
+              options={[
+                { value: 'VERIFIED', label: 'Đã xác thực' },
+                { value: 'WARNING', label: 'Cảnh báo' },
+                { value: 'INVALID', label: 'Không hợp lệ' },
+                { value: 'PENDING_XML', label: 'Chờ XML gốc' },
+                { value: 'MANUAL_REVIEW', label: 'Cần nhập thủ công' },
+              ]}
+            />
+          </Col>
+
+          <Col xs={24} sm={12} md={6}>
+            <RangePicker
+              style={{ width: '100%' }}
+              format="DD/MM/YYYY"
+              placeholder={['Từ ngày', 'Đến ngày']}
+              value={dateRange}
+              onChange={(range) => {
+                setDateRange(range);
+                setPage(1);
+              }}
+            />
+          </Col>
+
+          <Col xs={24} sm={12} md={8}>
+            <Input.Search
+              allowClear
+              placeholder="Tìm MST, tên đối tác, số HĐ, ký hiệu, mã CQT..."
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                if (!e.target.value) {
+                  setAppliedSearch('');
+                  setPage(1);
+                }
+              }}
+              onSearch={(value) => {
+                setAppliedSearch(value.trim());
+                setPage(1);
+              }}
+              enterButton={<SearchOutlined />}
+            />
+          </Col>
+        </Row>
+      </Card>
+
+      <Card
+        title={
+          <Space size="large" wrap>
+            <Statistic title="Tổng hóa đơn (theo bộ lọc)" value={data?.totalCount ?? 0} />
+            <Statistic
+              title="Tổng giá trị thanh toán"
+              value={formatCurrency(data?.totalAmountSum ?? 0)}
+              valueStyle={{ color: '#1677ff' }}
+            />
+          </Space>
+        }
+        extra={
+          <Space wrap>
+            <Button
+              icon={<DownloadOutlined />}
+              disabled={selectedRowKeys.length === 0}
+              loading={exportZipMutation.isPending}
+              onClick={() => exportZipMutation.mutate(selectedRowKeys.map(String))}
+            >
+              Tải ZIP đã chọn ({selectedRowKeys.length})
+            </Button>
+            {canWrite && (
+              <Link to="/upload">
+                <Button type="primary" icon={<CloudUploadOutlined />}>
+                  Tải lên hóa đơn
+                </Button>
+              </Link>
+            )}
+            <Button icon={<ReloadOutlined />} loading={isFetching} onClick={() => void refetch()}>
+              Làm mới
+            </Button>
+          </Space>
+        }
+      >
+        <Table<InvoiceListItemDto>
+          rowKey="id"
+          loading={isLoading}
+          columns={columns}
+          dataSource={data?.items ?? []}
+          scroll={{ x: 1100 }}
+          rowSelection={{
+            selectedRowKeys,
+            onChange: setSelectedRowKeys,
+          }}
+          pagination={{
+            current: page,
+            pageSize,
+            total: data?.totalCount ?? 0,
+            showSizeChanger: true,
+            pageSizeOptions: [10, 20, 50, 100],
+            showTotal: (total, range) => `${range[0]}–${range[1]} / ${total} hóa đơn`,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextPage);
+              setPageSize(nextSize);
+            },
+          }}
+        />
+      </Card>
+
+      <Modal
+        title="Xác nhận xóa mềm hóa đơn"
+        open={deleteTarget !== null}
+        okText="Xác nhận xóa mềm"
+        okButtonProps={{ danger: true, loading: softDeleteMutation.isPending }}
+        cancelText="Hủy"
+        onOk={() => void handleConfirmSoftDelete()}
+        onCancel={() => {
+          setDeleteTarget(null);
+          deleteForm.resetFields();
+        }}
+      >
+        {deleteTarget && (
+          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+            <Typography.Paragraph style={{ marginBottom: 0 }}>
+              Hóa đơn{' '}
+              <Typography.Text strong>
+                {deleteTarget.templateCode}
+                {deleteTarget.serialCode} — {deleteTarget.invoiceNumber}
+              </Typography.Text>{' '}
+              ({deleteTarget.sellerName}) sẽ được đánh dấu xóa mềm (<code>is_deleted = true</code>). Tệp gốc trên
+              MinIO và nhật ký kiểm toán vẫn được lưu trữ bất biến.
+            </Typography.Paragraph>
+            <Form<SoftDeleteFormValues> form={deleteForm} layout="vertical">
+              <Form.Item
+                label="Lý do xóa mềm (bắt buộc)"
+                name="reason"
+                rules={[
+                  { required: true, message: 'Vui lòng nhập lý do xóa mềm hóa đơn' },
+                  { whitespace: true, message: 'Lý do không được để trống' },
+                  { max: 1000, message: 'Tối đa 1000 ký tự' },
+                ]}
+              >
+                <Input.TextArea rows={3} placeholder="Ví dụ: Hóa đơn nhập nhầm kỳ kế toán tháng 11/2026" />
+              </Form.Item>
+            </Form>
+          </Space>
+        )}
+      </Modal>
+    </Space>
+  );
+}
