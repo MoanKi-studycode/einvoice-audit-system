@@ -1,0 +1,122 @@
+# PRD.md — Product Requirements & Business Logic (Phase 1 MVP)
+
+## 1. Core Objective & Scope Boundary
+
+* **Objective:** Provide an automated post-issuance **E-Invoice Audit, Cross-Checking, and Archival Web Portal** for small businesses and household businesses in Vietnam. The workflow starts immediately after an invoice is accepted by the General Department of Taxation (GDT) and exported as `.xml`, `.pdf`, or `.zip`.
+* **In-Scope (Phase 1 MVP):**
+  * Single-tenant Web Portal (schema pre-structured with `company_id` for future expansion).
+  * Batch upload of `.xml`, `.pdf`, `.zip` with automatic PDF↔XML pairing.
+  * Multi-vendor XML parsing (MISA, VNPT, Viettel, EVN — supporting both direct `<HDon>` and `<TDiep><DLieu><HDon>`).
+  * 5-layer audit engine: XMLDSig cryptographic verification (`SignedXml`), `SigningTime` + `X509Chain` (Custom Trust Store + offline warning fallback), math/VAT + anti-duplicate rules, VietQR tax code lookup, and `PdfPig` PDF↔XML cross-check.
+  * End-of-period reconciliation against GDT exports (`.xlsx` or `.zip` XML).
+  * Period analytics, unit-price spike detection, certificate expiry alerts, Excel statement export (`ClosedXML`), RBAC, and immutable Audit Log.
+* **Strictly Out-of-Scope (Do NOT Implement in Phase 1):**
+  * Issuing/signing outgoing e-invoices (creating XML or calling USB Token/HSM to sign).
+  * Email IMAP auto-sync background worker.
+  * Zalo Mini App / Zalo OA / ZNS notifications.
+  * AI Vision / OCR for scanned image PDFs or bank transfer screenshots.
+
+## 2. Functional Requirements, Acceptance Criteria & Edge Cases
+
+### Module I — Ingestion & Pairing
+
+#### UC-01: Single & Batch Upload (`.xml`, `.pdf`, `.zip`)
+* **Actors:** Accountant, Owner, Admin.
+* **Acceptance Criteria:**
+  * Accepts multiple `.xml`, `.pdf`, or `.zip` files in one request (`max 10MB/file`, `max 50MB uncompressed/zip`, `max 200 entries/zip`).
+  * Validates Magic Bytes before processing; rejects spoofed extensions with `400`.
+  * Computes `SHA-256` hash per raw file and stores immutable originals in MinIO under `{companyId}/{yyyy}/{MM}/{sha256}.{ext}`.
+* **Edge Cases:**
+  * **Zip Slip (`../` in entry path):** Immediately abort ZIP processing, return `400` (`ZIP_SLIP_DETECTED`), log security event.
+  * **Duplicate raw file (`sha256_hash` already exists):** Skip re-creation, return `DUPLICATE_FILE_SKIPPED` (idempotent).
+
+#### UC-02: Automatic PDF ↔ XML Pairing
+* **Actor:** System.
+* **Acceptance Criteria:**
+  * Pairs PDF and XML sharing identical `(seller_tax_code, template_code, serial_code, invoice_number)` or matching `lookup_code` (`DLHDon/@Id`).
+  * If only PDF is uploaded: creates invoice record with `audit_status = PENDING_XML` and displays lookup portal hint.
+  * When XML is uploaded later for an existing `PENDING_XML` record: attaches XML, runs full 5-layer audit, and updates `audit_status`.
+* **Edge Cases:**
+  * **Scanned/Image-only PDF (`PdfPig` returns empty text or Regex fails):** Do NOT crash or reject; store PDF in MinIO, create invoice with `audit_status = MANUAL_REVIEW`, and allow accountant to manually input the pairing key (`PATCH /invoices/{id}/manual-key`).
+
+---
+
+### Module II — 5-Layer XML Audit Engine
+
+#### UC-03: Multi-Vendor XML Parser (Circular 78 / Decision 1450 & 1510)
+* **Acceptance Criteria:**
+  * Safely parses XML with `DtdProcessing.Prohibit` and `XmlResolver = null`.
+  * Locates `<HDon>` node whether it is document root or nested under `<TDiep><DLieu><HDon>`.
+  * Extracts `TTChung` (`PBan`, `THDon`, `KHMSHDon`, `KHHDon`, `SHDon`, `NLap`, `DVTTe`, `TGia`, `TTHDLQuan`), `NBan`, `NMua`, `DSHHDVu`, `TToan`, `MCCQT`, `DLQRCode`.
+  * Parses all monetary numbers as `decimal` (`CultureInfo.InvariantCulture`).
+
+#### UC-04: XML Digital Signature Verification (`SignedXml`)
+* **Acceptance Criteria:**
+  * Verifies `<DSCKS><NBan><Signature>` using `SignedXml.CheckSignature(cert, verifySignatureOnly: true)` with `PreserveWhitespace = true`.
+  * Verifies `<DSCKS><CQT><Signature>` if present.
+  * Changing even 1 byte in `<DLHDon>` or `<SigningTime>` MUST produce `check_code = SIGNATURE`, `status = FAIL`, and overall `audit_status = INVALID`.
+* **Edge Cases:**
+  * **Cash-Register E-Invoice (`KHMSHDon = 2` or `MCCQT` starts with `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error.
+
+#### UC-05: Signing Time & X.509 Certificate Chain Validation
+* **Acceptance Criteria:**
+  * Extracts `SigningTime` via `LocalName == "SigningTime"` (handling `xmlns=""` reset inside `<SignatureProperties>`).
+  * Verifies `cert.NotBefore <= SigningTime <= cert.NotAfter` (in UTC).
+  * Verifies `SigningTime.Date >= NLap` (flags `WARNING` if signed before issue date or delayed abnormally).
+  * Verifies `X509Chain` against `/app/certs/vn-ca` (`CustomRootTrust`) with `VerificationTime = SigningTime`.
+* **Edge Cases:**
+  * **Household Business 12-digit CCCD vs 10-digit Legacy Tax Code on Cert:** If `NBan/MST` (12 digits) differs from `UID=MST:...` (10 digits) in `cert.Subject`, compare normalized `CN` against `NBan/Ten` (or match `companies.legacy_tax_code`). If matched → `PASS` with informational note `MST_12_TO_10_MAPPED`; otherwise → `FAIL`.
+  * **Missing Root CA in `/certs/vn-ca` or OCSP/CRL Offline/Timeout:** If `SignedXml` passed mathematically, set `CA_CHAIN` check to `WARNING` (`CA_UNVERIFIED_OFFLINE`), never `FAIL`.
+
+#### UC-06: Accounting Math Rules, Buyer Tax Code & Anti-Duplicate
+* **Acceptance Criteria:**
+  * Per item: `| (quantity * unit_price - discount_amount) - line_total | <= roundingTolerance` (default `1 VND`).
+  * Invoice totals: `| Sum(line_total) - total_discount + total_vat - total_amount | <= roundingTolerance`.
+  * For `INPUT` invoices: checks `buyer_tax_code` matches company `tax_code` or `legacy_tax_code`; mismatch → `WARNING`.
+  * Enforces DB unique partial index `ux_invoices_unique_active` to reject duplicate invoice submissions (`409` / `DUPLICATE_INVOICE`).
+* **Edge Cases:**
+  * **Replacement / Adjustment Invoices (`<TTHDLQuan>` present):** Do NOT block as duplicate. Link to referenced original invoice; if replacement (`TCHDon = 1`), update original invoice `lifecycle_status = REPLACED` and exclude replaced invoices from period financial totals.
+
+#### UC-07: Partner Tax Code Verification (VietQR API)
+* **Acceptance Criteria:**
+  * Checks `partner_tax_cache` first (TTL 30 days). On cache miss, calls `GET {VIETQR_API_BASE_URL}/{sellerTaxCode}` with 5s timeout.
+  * Sends ONLY `sellerTaxCode`; never sends invoice payload.
+  * Compares returned legal name against `seller_name` (case-insensitive normalized).
+* **Edge Cases:**
+  * **Timeout / HTTP 429 / 5xx:** Record `check_code = TAX_CODE`, `status = UNVERIFIED_EXTERNAL`, allow manual Retry via `POST /invoices/{id}/retry-checks`.
+
+#### UC-08: PDF ↔ XML Cross-Check
+* **Acceptance Criteria:**
+  * Extracts `seller_tax_code`, `serial_code`, `invoice_number`, `total_amount` from PDF text via `PdfPig` + Regex.
+  * Compares extracted PDF values against verified XML values.
+  * Any mismatch in `total_amount` or `invoice_number` → `check_code = PDF_CROSSCHECK`, `status = FAIL`, overall `audit_status = INVALID` (`PDF_XML_TAMPER_MISMATCH`).
+
+---
+
+### Module III — Management, Archival & Period Reconciliation
+
+#### UC-09 to UC-12: Listing, Detail Inspection, Manual XML Attachment, ZIP Export
+* Filter invoices by `direction`, `audit_status`, date range, partner tax code/name.
+* Detail view displays 5-layer `audit_checks`, line items, and authenticated file download stream.
+* Export selected invoices as ZIP organized by `{YYYY}/{MM}/{SellerTaxCode}/`.
+* Soft-delete requires mandatory `reason` and writes immutable `audit_logs` entry.
+
+#### UC-13: End-of-Period Reconciliation with GDT (`hoadondientu.gdt.gov.vn`)
+* **Acceptance Criteria:**
+  * Accepts BOTH GDT exported `.xlsx` statement (parsed by column header matching via `ClosedXML`) AND GDT `.zip` batch of XML files.
+  * Matches 1-to-1 against internal active invoices within `[periodFrom, periodTo]` by `(seller_tax_code, template_code, serial_code, invoice_number)` and `total_amount`.
+  * Outputs 3 explicit buckets: `matched`, `missingInInternal` (on GDT but missing locally), `missingOrMismatchInGdt` (stored locally but absent/different on GDT).
+
+---
+
+### Module IV & V — Reports, Alerts & Administration
+
+#### UC-14 to UC-16: Period Analytics, Price Spike Detection, Excel Export & Cert Expiry Alerts
+* Dashboard excludes `is_deleted = true` and `lifecycle_status IN ('REPLACED', 'CANCELLED')` from revenue/expense sums.
+* Flags `priceAnomalies` when an item's `unit_price` exceeds the previous period average from the same `seller_tax_code` by more than `priceSpikeThresholdPct` (default `15%`).
+* Scans `X509Certificate2.NotAfter` of the company's own outgoing invoice certificates and displays warnings at `30 / 14 / 7` days before expiry.
+* Exports standard accounting Excel statement (`.xlsx`) via `ClosedXML` with option `onlyVerified=true`.
+
+#### UC-17 & UC-18: RBAC, Data Masking & Immutable Audit Log
+* Roles: `ADMIN` (full access + settings + users + audit logs), `ACCOUNTANT` (upload, audit, reconcile, export, soft-delete), `OWNER` (read-only dashboard, reports, invoices, masked sensitive fields if configured).
+* `audit_logs` records `UPLOAD`, `VERIFY`, `SOFT_DELETE`, `DOWNLOAD`, `RECONCILE`, `CONFIG_UPDATE`, `LOGIN` with no update/delete endpoints.

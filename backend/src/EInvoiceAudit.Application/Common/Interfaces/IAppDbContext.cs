@@ -1,0 +1,19 @@
+using EInvoiceAudit.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace EInvoiceAudit.Application.Common.Interfaces;
+
+public interface IAppDbContext
+{
+    DbSet<Company> Companies { get; }
+    DbSet<User> Users { get; }
+    DbSet<Invoice> Invoices { get; }
+    DbSet<InvoiceItem> InvoiceItems { get; }
+    DbSet<InvoiceFile> InvoiceFiles { get; }
+    DbSet<AuditCheck> AuditChecks { get; }
+    DbSet<PartnerTaxCache> PartnerTaxCaches { get; }
+    DbSet<ReconciliationSession> ReconciliationSessions { get; }
+    DbSet<AuditLog> AuditLogs { get; }
+
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+}

@@ -1,0 +1,93 @@
+using EInvoiceAudit.Application.Common.Interfaces;
+using EInvoiceAudit.Application.Common.Security;
+using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Application.Features.Auth;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace EInvoiceAudit.Api.Controllers;
+
+[ApiController]
+[Route("api/v1/auth")]
+public sealed class AuthController : ControllerBase
+{
+    public const string RefreshTokenCookieName = "refreshToken";
+
+    private readonly IAuthService _authService;
+    private readonly ICurrentUser _currentUser;
+
+    public AuthController(IAuthService authService, ICurrentUser currentUser)
+    {
+        _authService = authService;
+        _currentUser = currentUser;
+    }
+
+    [HttpPost("login")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<LoginResponse>> Login(
+        [FromBody] LoginRequest request,
+        CancellationToken cancellationToken)
+    {
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _authService.LoginAsync(request, ipAddress, cancellationToken);
+
+        SetRefreshTokenCookie(result.RefreshToken, result.RefreshExpiresAtUtc);
+        return Ok(result.Response);
+    }
+
+    [HttpPost("refresh")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(RefreshResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<RefreshResponse>> Refresh(CancellationToken cancellationToken)
+    {
+        var refreshToken = Request.Cookies[RefreshTokenCookieName];
+        var result = await _authService.RefreshAsync(refreshToken, cancellationToken);
+
+        SetRefreshTokenCookie(result.RefreshToken, result.RefreshExpiresAtUtc);
+        return Ok(result.Response);
+    }
+
+    [HttpPost("logout")]
+    [AllowAnonymous]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(CancellationToken cancellationToken)
+    {
+        var refreshToken = Request.Cookies[RefreshTokenCookieName];
+        await _authService.LogoutAsync(refreshToken, cancellationToken);
+
+        Response.Cookies.Delete(RefreshTokenCookieName, BuildCookieOptions(DateTimeOffset.UtcNow.AddDays(-1)));
+        return NoContent();
+    }
+
+    [HttpGet("me")]
+    [Authorize(Policy = AuthPolicies.RequireAnyRole)]
+    [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public IActionResult Me()
+    {
+        return Ok(new
+        {
+            userId = _currentUser.UserId,
+            companyId = _currentUser.CompanyId,
+            email = _currentUser.Email,
+            role = _currentUser.Role?.ToString()
+        });
+    }
+
+    private void SetRefreshTokenCookie(string token, DateTimeOffset expiresAtUtc)
+    {
+        Response.Cookies.Append(RefreshTokenCookieName, token, BuildCookieOptions(expiresAtUtc));
+    }
+
+    private static CookieOptions BuildCookieOptions(DateTimeOffset expiresAtUtc) => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.Strict,
+        Path = "/api/v1/auth",
+        Expires = expiresAtUtc
+    };
+}

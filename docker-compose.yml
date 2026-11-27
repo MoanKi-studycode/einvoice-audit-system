@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: einvoice-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-einvoice_audit}
+      POSTGRES_USER: ${POSTGRES_USER:-einvoice_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-einvoice_user} -d ${POSTGRES_DB:-einvoice_audit}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: einvoice-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-change_me_minio_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: einvoice-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:8080
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_DB: ${POSTGRES_DB:-einvoice_audit}
+      POSTGRES_USER: ${POSTGRES_USER:-einvoice_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-minio:9000}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-change_me_minio_secret}
+      MINIO_BUCKET: ${MINIO_BUCKET:-einvoice-files}
+      MINIO_USE_SSL: ${MINIO_USE_SSL:-false}
+      JWT_SECRET: ${JWT_SECRET:-change_me_min_32_chars_secret_key}
+      JWT_ISSUER: ${JWT_ISSUER:-EInvoiceAuditApi}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-EInvoiceAuditWeb}
+      JWT_ACCESS_TOKEN_MINUTES: ${JWT_ACCESS_TOKEN_MINUTES:-30}
+      JWT_REFRESH_TOKEN_DAYS: ${JWT_REFRESH_TOKEN_DAYS:-7}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@local.test}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-ChangeMe@123}
+      VIETQR_API_BASE_URL: ${VIETQR_API_BASE_URL:-https://api.vietqr.io/v2/business}
+      VIETQR_TIMEOUT_SECONDS: ${VIETQR_TIMEOUT_SECONDS:-5}
+      VN_CA_CERTS_PATH: ${VN_CA_CERTS_PATH:-/app/certs/vn-ca}
+      UPLOAD_MAX_FILE_MB: ${UPLOAD_MAX_FILE_MB:-10}
+      UPLOAD_MAX_ZIP_UNCOMPRESSED_MB: ${UPLOAD_MAX_ZIP_UNCOMPRESSED_MB:-50}
+      UPLOAD_MAX_ZIP_ENTRIES: ${UPLOAD_MAX_ZIP_ENTRIES:-200}
+    ports:
+      - "5000:8080"
+    volumes:
+      - ./certs/vn-ca:/app/certs/vn-ca:ro
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: einvoice-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  postgres_data:
+  minio_data:
