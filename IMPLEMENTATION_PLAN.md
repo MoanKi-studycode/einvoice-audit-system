@@ -38,12 +38,12 @@
   - [x] Math discrepancy & PDF↔XML amount mismatch tests.
 
 ## Phase 4: Ingestion, Reconciliation & Reporting APIs
-- [ ] Implement `POST /api/v1/invoices/upload` (single/batch `.xml`, `.pdf`, `.zip`, SHA-256 idempotency, automatic PDF↔XML pairing).
-- [ ] Implement Invoice CRUD endpoints (`GET /invoices`, `GET /invoices/{id}`, `POST /attach-xml`, `PATCH /manual-key`, `POST /retry-checks`, `DELETE` soft-delete, `GET /files/{fileId}/download`, `POST /export-zip`).
-- [ ] Implement `GdtExcelParser` (`ClosedXML`) and `GdtZipXmlParser` + `POST /api/v1/reconciliation/run` returning 3 reconciliation buckets.
-- [ ] Implement `GET /api/v1/reports/summary` (period totals excluding `REPLACED`/`CANCELLED`/`is_deleted`, price spike detection, certificate expiry alerts) and `GET /api/v1/reports/export-excel`.
-- [ ] Implement Admin endpoints (`/admin/company`, `/admin/users`, `/admin/audit-logs`) + `DataMaskingService`.
-- [ ] Run `dotnet test` (unit + integration tests) and verify Swagger OpenAPI spec at `/swagger`.
+- [x] Implement `POST /api/v1/invoices/upload` (single/batch `.xml`, `.pdf`, `.zip`, SHA-256 idempotency, automatic PDF↔XML pairing).
+- [x] Implement Invoice CRUD endpoints (`GET /invoices`, `GET /invoices/{id}`, `POST /attach-xml`, `PATCH /manual-key`, `POST /retry-checks`, `DELETE` soft-delete, `GET /files/{fileId}/download`, `POST /export-zip`).
+- [x] Implement `GdtExcelParser` (`ClosedXML`) and `GdtZipXmlParser` + `POST /api/v1/reconciliation/run` returning 3 reconciliation buckets.
+- [x] Implement `GET /api/v1/reports/summary` (period totals excluding `REPLACED`/`CANCELLED`/`is_deleted`, price spike detection, certificate expiry alerts) and `GET /api/v1/reports/export-excel`.
+- [x] Implement Admin endpoints (`/admin/company`, `/admin/users`, `/admin/audit-logs`) + `DataMaskingService`.
+- [x] Run `dotnet test` (unit + integration tests) and verify Swagger OpenAPI spec at `/swagger`.
 
 ## Phase 5: Frontend Web Portal (React 18 + Ant Design v5)
 - [ ] Setup Axios client (`api/client.ts`) with JWT Bearer injection, automatic `401` refresh retry, and global Ant Design `notification` error handler for `ProblemDetails`.

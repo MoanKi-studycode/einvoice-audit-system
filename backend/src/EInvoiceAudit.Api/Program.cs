@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using EInvoiceAudit.Api.Extensions;
 using EInvoiceAudit.Api.Middlewares;
 using EInvoiceAudit.Application;
@@ -5,7 +6,11 @@ using EInvoiceAudit.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);

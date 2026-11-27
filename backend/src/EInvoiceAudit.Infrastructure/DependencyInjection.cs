@@ -1,4 +1,5 @@
 using EInvoiceAudit.Application.Common.Interfaces;
+using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.External;
 using EInvoiceAudit.Infrastructure.Pdf;
 using EInvoiceAudit.Infrastructure.Persistence;
@@ -51,6 +52,10 @@ public static class DependencyInjection
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
+        services.AddSingleton<IDataMaskingService, DataMaskingService>();
+        services.AddSingleton<IGdtExcelParser, GdtExcelParser>();
+        services.AddSingleton<IGdtZipXmlParser, GdtZipXmlParser>();
+        services.AddSingleton<IExcelReportGenerator, ClosedXmlReportService>();
 
         services.Configure<UploadLimitsOptions>(options =>
         {
