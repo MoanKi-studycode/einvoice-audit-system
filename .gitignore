@@ -47,3 +47,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Internal planning notes
+IMPLEMENTATION_PLAN.md
