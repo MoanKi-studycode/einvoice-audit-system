@@ -20,7 +20,9 @@ public class MathRuleEngineTests
         decimal? totalVat = 100000m,
         decimal? totalDiscount = 0m,
         decimal? totalAmount = 1100000m,
+        string? sellerTaxCode = "0100109106",
         string? buyerTaxCode = "0312345678",
+        IReadOnlyList<ParsedInvoiceItem>? items = null,
         ParsedRelatedInvoice? related = null) =>
         new(
             Version: "2.1.0",
@@ -34,9 +36,9 @@ public class MathRuleEngineTests
             LookupCode: "TXN-1",
             Mccqt: "001234567890",
             QrCodeData: null,
-            Seller: new ParsedParty("0100109106", "SELLER CO", null, null),
+            Seller: new ParsedParty(sellerTaxCode, "SELLER CO", null, null),
             Buyer: new ParsedParty(buyerTaxCode, "BUYER CO", null, null),
-            Items: new[]
+            Items: items ?? new[]
             {
                 new ParsedInvoiceItem(1, 1, "SP1", "Dịch vụ phần mềm", "Gói", qty, unitPrice, null, discount, vatRate, itemVat, lineTotal)
             },
@@ -115,5 +117,113 @@ public class MathRuleEngineTests
         adjResult.RelatedInvoiceDirective.Should().NotBeNull();
         adjResult.RelatedInvoiceDirective!.IsReplacement.Should().BeFalse();
         adjResult.RelatedInvoiceDirective.OriginalTargetStatus.Should().Be(LifecycleStatus.ADJUSTED);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(null)]
+    public void Evaluate_Discount_Line_TChat3_When_TotalDiscount_Is_Zero_Or_Null_Should_Use_DiscountLinesSum(int? declaredTotalDiscount)
+    {
+        var items = new[]
+        {
+            new ParsedInvoiceItem(1, 1, "SP1", "Hàng hóa A", "Cái", 2m, 500000m, null, 0m, "10%", 100000m, 1000000m),
+            new ParsedInvoiceItem(2, 3, "CK1", "Chiết khấu thương mại", null, null, null, null, null, "10%", null, -100000m)
+        };
+
+        var invoice = BuildInvoice(
+            items: items,
+            totalBeforeTax: 900000m,
+            totalVat: 100000m,
+            totalDiscount: declaredTotalDiscount.HasValue ? declaredTotalDiscount.Value : null,
+            totalAmount: 1000000m);
+
+        var context = new MathRuleContext(InvoiceDirection.INPUT, 1m, "0312345678", null);
+
+        var result = _engine.Evaluate(invoice, context);
+
+        result.Check.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Check.Details.Should().ContainKey("totalDiscount");
+        result.Check.Details!["totalDiscount"].Should().Be("100000");
+    }
+
+    [Fact]
+    public void Evaluate_Free_Promotion_Item_TChat2_With_Reference_UnitPrice_And_Zero_LineTotal_Should_Pass()
+    {
+        var items = new[]
+        {
+            new ParsedInvoiceItem(1, 1, "SP1", "Hàng bán chính", "Cái", 2m, 500000m, null, 0m, "10%", 100000m, 1000000m),
+            new ParsedInvoiceItem(2, 2, "KM1", "Hàng khuyến mại không thu tiền", "Cái", 1m, 150000m, null, 0m, "0%", 0m, 0m)
+        };
+
+        var invoice = BuildInvoice(
+            items: items,
+            totalBeforeTax: 1000000m,
+            totalVat: 100000m,
+            totalDiscount: 0m,
+            totalAmount: 1100000m);
+
+        var context = new MathRuleContext(InvoiceDirection.INPUT, 1m, "0312345678", null);
+
+        var result = _engine.Evaluate(invoice, context);
+
+        result.Check.Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void Evaluate_Promotion_Item_TChat2_With_NonZero_Mismatched_LineTotal_Should_Still_Fail()
+    {
+        var items = new[]
+        {
+            new ParsedInvoiceItem(1, 2, "KM1", "Hàng khuyến mại sai thành tiền", "Cái", 2m, 100000m, null, 0m, "10%", 15000m, 150000m)
+        };
+
+        var invoice = BuildInvoice(
+            items: items,
+            totalBeforeTax: 150000m,
+            totalVat: 15000m,
+            totalDiscount: 0m,
+            totalAmount: 165000m);
+
+        var context = new MathRuleContext(InvoiceDirection.INPUT, 1m, "0312345678", null);
+
+        var result = _engine.Evaluate(invoice, context);
+
+        result.Check.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Check.Message.Should().Contain("LINE_1_AMOUNT_MISMATCH");
+    }
+
+    [Fact]
+    public void Evaluate_Output_Invoice_With_Wrong_Seller_TaxCode_Should_Warn_But_Company_Or_Legacy_TaxCode_Should_Pass()
+    {
+        var invoice = BuildInvoice(sellerTaxCode: "4201400541");
+
+        var mismatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "056169000243", null));
+        mismatch.Check.Status.Should().Be(AuditCheckStatus.WARNING);
+        mismatch.Check.Message.Should().Contain("SELLER_TAX_CODE_MISMATCH");
+        mismatch.Check.Details!["errorCode"].Should().Be("SELLER_TAX_CODE_MISMATCH");
+
+        var directMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "4201400541", null));
+        directMatch.Check.Status.Should().Be(AuditCheckStatus.PASS);
+
+        var branchMatch = _engine.Evaluate(
+            BuildInvoice(sellerTaxCode: "4201400541-001"),
+            new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "4201400541", null));
+        branchMatch.Check.Status.Should().Be(AuditCheckStatus.PASS);
+
+        var legacyMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "056169000243", "4201400541"));
+        legacyMatch.Check.Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void Evaluate_Output_Invoice_With_Missing_Seller_TaxCode_Should_Warn()
+    {
+        var invoice = BuildInvoice(sellerTaxCode: null);
+        var context = new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "056169000243", null);
+
+        var result = _engine.Evaluate(invoice, context);
+
+        result.Check.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Check.Message.Should().Contain("SELLER_TAX_CODE_MISSING");
+        result.Check.Details!["errorCode"].Should().Be("SELLER_TAX_CODE_MISSING");
     }
 }
