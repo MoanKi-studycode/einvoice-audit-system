@@ -15,6 +15,7 @@ namespace EInvoiceAudit.Infrastructure.XmlAudit;
 /// <item>Per line: <c>|qty × unitPrice − discount − lineTotal| ≤ tolerance</c>; per-line VAT vs <c>TSuat</c>.</item>
 /// <item>Totals: <c>|Σ lineTotal − totalDiscount + totalVat − totalAmount| ≤ tolerance</c>.</item>
 /// <item>INPUT invoices: buyer tax code must equal company tax code / legacy tax code (WARNING otherwise).</item>
+/// <item>OUTPUT invoices: seller tax code must equal company tax code / legacy tax code (WARNING otherwise).</item>
 /// <item><c>TTHDLQuan</c>: emits a lifecycle directive (replacement → original REPLACED, adjustment → ADJUSTED).</item>
 /// </list>
 /// </summary>
@@ -126,6 +127,7 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
         }
 
         EvaluateBuyerTaxCode(invoice, context, warnings, notes);
+        EvaluateSellerTaxCode(invoice, context, warnings, notes);
         var directive = BuildRelatedInvoiceDirective(invoice, notes);
 
         var details = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -222,6 +224,36 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
         if (!matches)
         {
             warnings.Add($"BUYER_TAX_CODE_MISMATCH: buyer {buyerTaxCode} is not the company tax code {context.CompanyTaxCode}");
+        }
+    }
+
+    private static void EvaluateSellerTaxCode(ParsedInvoice invoice, MathRuleContext context, List<string> warnings, List<string> notes)
+    {
+        if (context.Direction != InvoiceDirection.OUTPUT)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(context.CompanyTaxCode) && string.IsNullOrWhiteSpace(context.CompanyLegacyTaxCode))
+        {
+            notes.Add("SELLER_TAX_CODE_CHECK_SKIPPED: company tax code not configured");
+            return;
+        }
+
+        var sellerTaxCode = invoice.Seller.TaxCode;
+        if (string.IsNullOrWhiteSpace(sellerTaxCode))
+        {
+            warnings.Add("SELLER_TAX_CODE_MISSING: OUTPUT invoice has no seller tax code");
+            return;
+        }
+
+        var matches =
+            TaxCodeNormalizer.AreEquivalent(sellerTaxCode, context.CompanyTaxCode) ||
+            TaxCodeNormalizer.AreEquivalent(sellerTaxCode, context.CompanyLegacyTaxCode);
+
+        if (!matches)
+        {
+            warnings.Add($"SELLER_TAX_CODE_MISMATCH: seller {sellerTaxCode} is not the company tax code {context.CompanyTaxCode}");
         }
     }
 
