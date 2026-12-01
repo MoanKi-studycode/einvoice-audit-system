@@ -62,7 +62,8 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
             if (item.Nature is NatureGoods or NaturePromotion &&
                 item.Quantity is { } quantity &&
                 item.UnitPrice is { } unitPrice &&
-                item.LineTotal is { } declaredLineTotal)
+                item.LineTotal is { } declaredLineTotal &&
+                !(item.Nature == NaturePromotion && declaredLineTotal == 0m))
             {
                 var discount = item.DiscountAmount ?? 0m;
                 var expected = quantity * unitPrice - discount;
@@ -91,7 +92,9 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
         }
 
         var totals = invoice.Totals;
-        var totalDiscount = totals.TotalDiscount ?? discountLinesSum;
+        var totalDiscount = (totals.TotalDiscount is null || totals.TotalDiscount == 0m) && discountLinesSum > 0m
+            ? discountLinesSum
+            : totals.TotalDiscount ?? 0m;
         var totalVat = totals.TotalVat ?? (anyItemVat ? itemVatSum : 0m);
 
         if (anyItemVat && totals.TotalVat is { } declaredVat && Math.Abs(itemVatSum - declaredVat) > tolerance)
