@@ -24,6 +24,8 @@ namespace EInvoiceAudit.Infrastructure.XmlAudit;
 /// </summary>
 public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 {
+    public const string MissingInvoiceReferenceErrorCode = "SIGNATURE_MISSING_INVOICE_REFERENCE";
+
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
     private static readonly string[] LocalDateTimeFormats =
     {
@@ -60,6 +62,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         var hdon = XmlNodeHelpers.FindInvoiceRoot(document)
             ?? throw new DomainException("INVALID_INVOICE_XML", "Invoice root element <HDon> was not found.", 400);
 
+        var dlhdon = XmlNodeHelpers.Child(hdon, "DLHDon");
         var dscks = XmlNodeHelpers.Child(hdon, "DSCKS");
         var sellerSignature = XmlNodeHelpers.FindSignature(XmlNodeHelpers.Child(dscks, "NBan"));
         var cqtSignature = XmlNodeHelpers.FindSignature(XmlNodeHelpers.Child(dscks, "CQT"));
@@ -78,14 +81,14 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 null, null, notes);
         }
 
-        var seller = VerifySignatureElement(document, sellerSignature);
+        var seller = VerifySignatureElement(document, sellerSignature, dlhdon);
         var signingTimeRaw = XmlNodeHelpers.FindDescendant(sellerSignature, "SigningTime")?.InnerText?.Trim();
         var signingTimeUtc = ParseSigningTime(signingTimeRaw);
 
         SignatureElementResult? cqt = null;
         if (cqtSignature is not null)
         {
-            cqt = VerifySignatureElement(document, cqtSignature);
+            cqt = VerifySignatureElement(document, cqtSignature, dlhdon);
         }
         else if (invoice.IsCashRegisterInvoice)
         {
@@ -132,7 +135,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         return null;
     }
 
-    private SignatureElementResult VerifySignatureElement(XmlDocument document, XmlElement signatureElement)
+    private SignatureElementResult VerifySignatureElement(XmlDocument document, XmlElement signatureElement, XmlElement? dlhdon)
     {
         var certificates = new List<X509Certificate2>();
         try
@@ -142,6 +145,17 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             certificates.AddRange(ExtractCertificates(signedXml.KeyInfo));
 
             var signer = certificates.FirstOrDefault(c => !IsCertificateAuthority(c)) ?? certificates.FirstOrDefault();
+
+            if (!HasInvoiceDataReference(signedXml, document, dlhdon))
+            {
+                return new SignatureElementResult(
+                    false,
+                    signer,
+                    certificates,
+                    MissingInvoiceReferenceErrorCode,
+                    "XML signature <SignedInfo> does not contain a <Reference> pointing to <DLHDon> or enveloped document root.");
+            }
+
             if (signer is null)
             {
                 return new SignatureElementResult(false, null, certificates, "SIGNER_CERTIFICATE_MISSING",
@@ -161,6 +175,59 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             _logger.LogWarning(ex, "Malformed XML signature encountered.");
             return new SignatureElementResult(false, certificates.FirstOrDefault(), certificates, "SIGNATURE_MALFORMED", ex.Message);
         }
+    }
+
+    private static bool HasInvoiceDataReference(SignedXml signedXml, XmlDocument document, XmlElement? dlhdon)
+    {
+        var references = signedXml.SignedInfo?.References;
+        if (references is null || references.Count == 0)
+        {
+            return false;
+        }
+
+        var dlhdonId = GetElementId(dlhdon);
+        var expectedUri = string.IsNullOrWhiteSpace(dlhdonId) ? null : $"#{dlhdonId}";
+
+        foreach (var item in references)
+        {
+            if (item is not Reference reference || reference.Uri is null)
+            {
+                continue;
+            }
+
+            if (reference.Uri.Length == 0)
+            {
+                return true;
+            }
+
+            if (expectedUri is not null &&
+                string.Equals(reference.Uri, expectedUri, StringComparison.Ordinal) &&
+                ReferenceEquals(signedXml.GetIdElement(document, dlhdonId!), dlhdon))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? GetElementId(XmlElement? element)
+    {
+        if (element is null)
+        {
+            return null;
+        }
+
+        foreach (var attrName in new[] { "Id", "ID", "id" })
+        {
+            var value = element.GetAttribute(attrName);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value;
+            }
+        }
+
+        return null;
     }
 
     private static IEnumerable<X509Certificate2> ExtractCertificates(KeyInfo? keyInfo)
@@ -213,20 +280,26 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 
         if (!seller.IsValid)
         {
-            details["errorCode"] = seller.ErrorCode ?? "SIGNATURE_INVALID";
+            var errorCode = seller.ErrorCode ?? "SIGNATURE_INVALID";
+            details["errorCode"] = errorCode;
             details["error"] = seller.ErrorDetail;
-            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE,
-                "Seller XML digital signature is INVALID: the invoice content or SigningTime was modified after signing.",
-                details);
+            var message = string.Equals(errorCode, MissingInvoiceReferenceErrorCode, StringComparison.Ordinal)
+                ? "Seller XML digital signature is INVALID: <SignedInfo> does not reference <DLHDon> (possible XML Signature Wrapping)."
+                : "Seller XML digital signature is INVALID: the invoice content or SigningTime was modified after signing.";
+            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, message, details);
         }
 
         if (cqt is { IsValid: false })
         {
-            details["errorCode"] = "CQT_SIGNATURE_INVALID";
+            var errorCode = string.Equals(cqt.ErrorCode, MissingInvoiceReferenceErrorCode, StringComparison.Ordinal)
+                ? MissingInvoiceReferenceErrorCode
+                : "CQT_SIGNATURE_INVALID";
+            details["errorCode"] = errorCode;
             details["error"] = cqt.ErrorDetail;
-            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE,
-                "Tax authority (CQT) XML digital signature is INVALID.",
-                details);
+            var message = string.Equals(errorCode, MissingInvoiceReferenceErrorCode, StringComparison.Ordinal)
+                ? "Tax authority (CQT) XML digital signature is INVALID: <SignedInfo> does not reference <DLHDon>."
+                : "Tax authority (CQT) XML digital signature is INVALID.";
+            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, message, details);
         }
 
         var identity = SellerIdentityMatcher.Match(invoice.Seller.TaxCode, invoice.Seller.Name, seller.Certificate!, context);
