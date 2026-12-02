@@ -25,6 +25,7 @@ namespace EInvoiceAudit.Infrastructure.XmlAudit;
 public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 {
     public const string MissingInvoiceReferenceErrorCode = "SIGNATURE_MISSING_INVOICE_REFERENCE";
+    public const string MissingCqtSignatureErrorCode = "CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE";
 
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
     private static readonly string[] LocalDateTimeFormats =
@@ -81,34 +82,45 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 null, null, notes);
         }
 
-        var seller = VerifySignatureElement(document, sellerSignature, dlhdon);
+        using var seller = VerifySignatureElement(document, sellerSignature, dlhdon);
         var signingTimeRaw = XmlNodeHelpers.FindDescendant(sellerSignature, "SigningTime")?.InnerText?.Trim();
         var signingTimeUtc = ParseSigningTime(signingTimeRaw);
 
-        SignatureElementResult? cqt = null;
-        if (cqtSignature is not null)
+        using var cqt = cqtSignature is not null
+            ? VerifySignatureElement(document, cqtSignature, dlhdon)
+            : null;
+
+        if (cqt is null)
         {
-            cqt = VerifySignatureElement(document, cqtSignature, dlhdon);
+            if (invoice.IsCashRegisterInvoice)
+            {
+                notes.Add("CQT_SIGNATURE_NOT_REQUIRED_CASH_REGISTER");
+            }
+            else if (IsCodedNonCashRegisterInvoice(invoice))
+            {
+                notes.Add(MissingCqtSignatureErrorCode);
+            }
+            else
+            {
+                notes.Add("CQT_SIGNATURE_NOT_PRESENT");
+            }
         }
-        else if (invoice.IsCashRegisterInvoice)
+        else if (IsCodedNonCashRegisterInvoice(invoice) && string.IsNullOrWhiteSpace(invoice.Mccqt))
         {
-            notes.Add("CQT_SIGNATURE_NOT_REQUIRED_CASH_REGISTER");
-        }
-        else
-        {
-            notes.Add("CQT_SIGNATURE_NOT_PRESENT");
+            notes.Add(MissingCqtSignatureErrorCode);
         }
 
         var signatureCheck = BuildSignatureCheck(invoice, context, seller, cqt, notes);
         var signingTimeCheck = BuildSigningTimeCheck(invoice, signingTimeRaw, signingTimeUtc, seller.Certificate);
         var caChainCheck = _chainValidator.Validate(seller.Certificate, seller.EmbeddedCertificates, signingTimeUtc);
+        var certificateInfo = seller.Certificate is null ? null : BuildCertificateInfo(seller.Certificate);
 
         return new SignatureVerificationResult(
             signatureCheck,
             signingTimeCheck,
             caChainCheck,
             signingTimeUtc,
-            seller.Certificate is null ? null : BuildCertificateInfo(seller.Certificate),
+            certificateInfo,
             notes);
     }
 
@@ -252,7 +264,10 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 }
                 else if (item is X509Certificate certificate)
                 {
-                    yield return new X509Certificate2(certificate);
+                    using (certificate)
+                    {
+                        yield return new X509Certificate2(certificate);
+                    }
                 }
             }
         }
@@ -275,6 +290,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 ? (invoice.IsCashRegisterInvoice ? "NOT_REQUIRED_CASH_REGISTER" : "NOT_PRESENT")
                 : (cqt.IsValid ? "VALID" : "INVALID"),
             ["isCashRegister"] = invoice.IsCashRegisterInvoice ? "true" : "false",
+            ["mccqtPresent"] = string.IsNullOrWhiteSpace(invoice.Mccqt) ? "false" : "true",
             ["signerSubject"] = seller.Certificate?.Subject
         };
 
@@ -312,10 +328,38 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             details["note"] = identity.Note;
         }
 
+        if (identity.Status == AuditCheckStatus.FAIL)
+        {
+            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, identity.Message,
+                WithErrorCode(details, identity.Code));
+        }
+
+        if (IsCodedNonCashRegisterInvoice(invoice))
+        {
+            var missingCqtSignature = cqt is null;
+            var missingMccqt = string.IsNullOrWhiteSpace(invoice.Mccqt);
+            if (missingCqtSignature && missingMccqt)
+            {
+                return AuditCheckResult.Fail(
+                    AuditCheckCode.SIGNATURE,
+                    "Coded e-invoice (KHHDon starts with 'C') is missing both tax authority (CQT) signature <DSCKS><CQT><Signature> and <MCCQT>.",
+                    WithErrorCode(details, MissingCqtSignatureErrorCode));
+            }
+
+            if (missingCqtSignature || missingMccqt)
+            {
+                var missingMessage = missingCqtSignature
+                    ? "Coded e-invoice (KHHDon starts with 'C') is missing tax authority (CQT) signature <DSCKS><CQT><Signature>."
+                    : "Coded e-invoice (KHHDon starts with 'C') is missing tax authority code <MCCQT>.";
+                return AuditCheckResult.Warning(
+                    AuditCheckCode.SIGNATURE,
+                    missingMessage,
+                    WithErrorCode(details, MissingCqtSignatureErrorCode));
+            }
+        }
+
         return identity.Status switch
         {
-            AuditCheckStatus.FAIL => AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, identity.Message,
-                WithErrorCode(details, identity.Code)),
             AuditCheckStatus.WARNING => AuditCheckResult.Warning(AuditCheckCode.SIGNATURE, identity.Message,
                 WithErrorCode(details, identity.Code)),
             _ => AuditCheckResult.Pass(AuditCheckCode.SIGNATURE,
@@ -325,6 +369,11 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 details)
         };
     }
+
+    private static bool IsCodedNonCashRegisterInvoice(ParsedInvoice invoice) =>
+        !invoice.IsCashRegisterInvoice &&
+        !string.IsNullOrWhiteSpace(invoice.SerialCode) &&
+        invoice.SerialCode.StartsWith("C", StringComparison.OrdinalIgnoreCase);
 
     private AuditCheckResult BuildSigningTimeCheck(
         ParsedInvoice invoice,
@@ -414,5 +463,23 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         X509Certificate2? Certificate,
         IReadOnlyCollection<X509Certificate2> EmbeddedCertificates,
         string? ErrorCode,
-        string? ErrorDetail);
+        string? ErrorDetail) : IDisposable
+    {
+        public void Dispose()
+        {
+            var disposed = new HashSet<X509Certificate2>(ReferenceEqualityComparer.Instance);
+            foreach (var cert in EmbeddedCertificates)
+            {
+                if (disposed.Add(cert))
+                {
+                    cert.Dispose();
+                }
+            }
+
+            if (Certificate is not null && disposed.Add(Certificate))
+            {
+                Certificate.Dispose();
+            }
+        }
+    }
 }
