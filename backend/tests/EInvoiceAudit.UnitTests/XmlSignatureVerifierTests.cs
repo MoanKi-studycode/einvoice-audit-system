@@ -124,6 +124,205 @@ public class XmlSignatureVerifierTests
         trustedResult.CaChain.Status.Should().Be(AuditCheckStatus.PASS);
     }
 
+    [Fact]
+    public void Verify_Xsw_Signature_Only_Signing_SigningTime_Without_DLHDon_Reference_Must_Fail()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(includeDlhdonReference: false);
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode);
+        XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
+    [Fact]
+    public void Verify_Xsw_Duplicate_DLHDon_Id_Wrapping_Attack_Must_Fail()
+    {
+        var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
+        var originalXml = Encoding.UTF8.GetString(original.XmlBytes);
+
+        // Extract the legitimately signed <DLHDon Id="TESTTXN12345">...</DLHDon> and <DSCKS>...</DSCKS>
+        var dlhdonStart = originalXml.IndexOf("<DLHDon ", StringComparison.Ordinal);
+        var dlhdonEnd = originalXml.IndexOf("</DLHDon>", StringComparison.Ordinal) + "</DLHDon>".Length;
+        var signedDlhdon = originalXml[dlhdonStart..dlhdonEnd];
+        var tamperedDlhdon = signedDlhdon.Replace("<TgTTTBSo>300000.000000</TgTTTBSo>", "<TgTTTBSo>999000.000000</TgTTTBSo>");
+
+        var dscksStart = originalXml.IndexOf("<DSCKS>", StringComparison.Ordinal);
+        var dscksEnd = originalXml.IndexOf("</DSCKS>", StringComparison.Ordinal) + "</DSCKS>".Length;
+        var signedDscks = originalXml[dscksStart..dscksEnd];
+
+        // Place the legitimate signed <DLHDon Id="TESTTXN12345"> inside a decoy header BEFORE <DLieu><HDon>,
+        // so SignedXml.GetIdElement resolves to the decoy while XmlInvoiceParser reads the tampered <HDon><DLHDon>.
+        var wrappedXml =
+            $"<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+            $"<TDiep>" +
+            $"<TTChung><PBan>2.1.0</PBan><Decoy>{signedDlhdon}</Decoy></TTChung>" +
+            $"<DLieu><HDon>{tamperedDlhdon}<MCCQT>M2-26-76AH1-00003000992</MCCQT>{signedDscks}</HDon></DLieu>" +
+            $"</TDiep>";
+
+        var wrappedBytes = Encoding.UTF8.GetBytes(wrappedXml);
+        var invoice = _parser.Parse(wrappedBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { original.RootCa });
+
+        var result = verifier.Verify(wrappedBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().BeOneOf(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode, "SIGNATURE_MALFORMED");
+        XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
+    [Fact]
+    public void Verify_Xsw_Signature_Pointing_To_Decoy_Element_Instead_Of_DLHDon_Must_Fail()
+    {
+        var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
+        var originalXml = Encoding.UTF8.GetString(original.XmlBytes);
+
+        // Move the signed <DLHDon Id="TESTTXN12345"> into a decoy node, and give the real <HDon><DLHDon> a different Id
+        // with a tampered total amount so the signature cryptographically validates against #TESTTXN12345 (the decoy)
+        // while the parser reads #REAL_TAMPERED_ID.
+        var dlhdonStart = originalXml.IndexOf("<DLHDon ", StringComparison.Ordinal);
+        var dlhdonEnd = originalXml.IndexOf("</DLHDon>", StringComparison.Ordinal) + "</DLHDon>".Length;
+        var signedDecoyDlhdon = originalXml[dlhdonStart..dlhdonEnd];
+        var tamperedRealDlhdon = signedDecoyDlhdon
+            .Replace("Id=\"TESTTXN12345\"", "Id=\"REAL_TAMPERED_ID\"")
+            .Replace("<TgTTTBSo>300000.000000</TgTTTBSo>", "<TgTTTBSo>999000.000000</TgTTTBSo>");
+
+        var dscksStart = originalXml.IndexOf("<DSCKS>", StringComparison.Ordinal);
+        var dscksEnd = originalXml.IndexOf("</DSCKS>", StringComparison.Ordinal) + "</DSCKS>".Length;
+        var signedDscks = originalXml[dscksStart..dscksEnd];
+
+        var wrappedXml =
+            $"<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+            $"<TDiep>" +
+            $"<TTChung><PBan>2.1.0</PBan><Decoy>{signedDecoyDlhdon}</Decoy></TTChung>" +
+            $"<DLieu><HDon>{tamperedRealDlhdon}<MCCQT>M2-26-76AH1-00003000992</MCCQT>{signedDscks}</HDon></DLieu>" +
+            $"</TDiep>";
+
+        var wrappedBytes = Encoding.UTF8.GetBytes(wrappedXml);
+        var invoice = _parser.Parse(wrappedBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { original.RootCa });
+
+        var result = verifier.Verify(wrappedBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode);
+        XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
+    [Fact]
+    public void Verify_Enveloped_Empty_Uri_Reference_Should_Pass()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(useEmptyEnvelopedReference: true);
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void Verify_Coded_NonCashRegister_Invoice_Missing_CqtSignature_Only_Should_Warn()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "1",
+            serialCode: "C26TAA",
+            mccqt: "001234567890ABCDEF",
+            includeCqtSignature: false);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+        result.Notes.Should().Contain(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+    }
+
+    [Fact]
+    public void Verify_Coded_NonCashRegister_Invoice_Missing_Both_CqtSignature_And_Mccqt_Should_Fail()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "1",
+            serialCode: "C26TAA",
+            mccqt: null,
+            includeCqtSignature: false);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+        XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
+    [Fact]
+    public void Verify_Coded_NonCashRegister_Invoice_Missing_Mccqt_Only_Should_Warn()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "1",
+            serialCode: "C26TAA",
+            mccqt: null,
+            includeCqtSignature: true);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+        result.Notes.Should().Contain(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+    }
+
+    [Fact]
+    public void Verify_Coded_NonCashRegister_Invoice_With_Valid_CqtSignature_And_Mccqt_Should_Pass()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "1",
+            serialCode: "C26TAA",
+            mccqt: "001234567890ABCDEF",
+            includeCqtSignature: true);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Signature.Details.Should().ContainKey("cqtSignature").WhoseValue.Should().Be("VALID");
+    }
+
+    [Fact]
+    public void Verify_Uncoded_Invoice_Starting_With_K_Without_CqtSignature_Should_Pass()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "1",
+            serialCode: "K26DAB",
+            mccqt: null,
+            includeCqtSignature: false);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Notes.Should().Contain("CQT_SIGNATURE_NOT_PRESENT");
+    }
+
     private sealed class InMemoryTrustedCaStore : ITrustedCaStore
     {
         private readonly IReadOnlyList<X509Certificate2> _roots;

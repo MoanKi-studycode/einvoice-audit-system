@@ -55,7 +55,11 @@ internal static class SignedInvoiceXmlFactory
         string issueDate = "2026-11-25",
         string signingTimeLocal = "2026-11-25T14:46:03",
         decimal totalAmount = 300000m,
-        bool wrapInTDiep = false)
+        bool wrapInTDiep = false,
+        string? mccqt = "M2-26-76AH1-00003000992",
+        bool includeDlhdonReference = true,
+        bool useEmptyEnvelopedReference = false,
+        bool includeCqtSignature = false)
     {
         var notBefore = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var notAfter = new DateTimeOffset(2028, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -77,6 +81,8 @@ internal static class SignedInvoiceXmlFactory
         var leafCertWithKey = leafCertPublic.CopyWithPrivateKey(leafKey);
 
         var amountStr = totalAmount.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture);
+        var mccqtXml = mccqt is null ? string.Empty : $"<MCCQT>{mccqt}</MCCQT>";
+        var cqtContainerXml = includeCqtSignature ? "<CQT></CQT>" : string.Empty;
         var hdonXml =
             $"<HDon>" +
             $"<DLHDon Id=\"TESTTXN12345\">" +
@@ -97,8 +103,8 @@ internal static class SignedInvoiceXmlFactory
             $"<TToan><TTCKTMai>0.000000</TTCKTMai><TgTTTBSo>{amountStr}</TgTTTBSo></TToan>" +
             $"</NDHDon>" +
             $"</DLHDon>" +
-            $"<MCCQT>M2-26-76AH1-00003000992</MCCQT>" +
-            $"<DSCKS><NBan></NBan></DSCKS>" +
+            $"{mccqtXml}" +
+            $"<DSCKS><NBan></NBan>{cqtContainerXml}</DSCKS>" +
             $"</HDon>";
 
         var fullXml = wrapInTDiep
@@ -116,10 +122,20 @@ internal static class SignedInvoiceXmlFactory
         signedXml.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigC14NTransformUrl;
         signedXml.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
 
-        var dataRef = new Reference("#TESTTXN12345") { DigestMethod = SignedXml.XmlDsigSHA256Url };
-        dataRef.AddTransform(new XmlDsigExcC14NTransform());
-        dataRef.AddTransform(new XmlDsigEnvelopedSignatureTransform());
-        signedXml.AddReference(dataRef);
+        if (useEmptyEnvelopedReference)
+        {
+            var envelopedRef = new Reference(string.Empty) { DigestMethod = SignedXml.XmlDsigSHA256Url };
+            envelopedRef.AddTransform(new XmlDsigEnvelopedSignatureTransform());
+            envelopedRef.AddTransform(new XmlDsigExcC14NTransform());
+            signedXml.AddReference(envelopedRef);
+        }
+        else if (includeDlhdonReference)
+        {
+            var dataRef = new Reference("#TESTTXN12345") { DigestMethod = SignedXml.XmlDsigSHA256Url };
+            dataRef.AddTransform(new XmlDsigExcC14NTransform());
+            dataRef.AddTransform(new XmlDsigEnvelopedSignatureTransform());
+            signedXml.AddReference(dataRef);
+        }
 
         // Object with xmlns="" reset inside SignatureProperties (matches real MISA XML)
         var propsDoc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
@@ -143,6 +159,40 @@ internal static class SignedInvoiceXmlFactory
 
         var nbanNode = doc.GetElementsByTagName("DSCKS")[0]!.SelectSingleNode("NBan")!;
         nbanNode.AppendChild(doc.ImportNode(signatureEl, true));
+
+        if (includeCqtSignature)
+        {
+            using var cqtKey = RSA.Create(2048);
+            var cqtReq = new CertificateRequest("CN=Tổng cục Thuế, O=Bộ Tài chính, C=VN", cqtKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            cqtReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+            cqtReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+            var cqtSerial = new byte[12];
+            RandomNumberGenerator.Fill(cqtSerial);
+            using var cqtCertPublic = cqtReq.Create(rootCertWithKey, notBefore, notAfter, cqtSerial);
+            using var cqtCertWithKey = cqtCertPublic.CopyWithPrivateKey(cqtKey);
+
+            var cqtSignedXml = new SignedXml(doc)
+            {
+                SigningKey = cqtCertWithKey.GetRSAPrivateKey()
+            };
+            cqtSignedXml.Signature.Id = "cqt";
+            cqtSignedXml.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigC14NTransformUrl;
+            cqtSignedXml.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
+
+            var cqtDataRef = new Reference("#TESTTXN12345") { DigestMethod = SignedXml.XmlDsigSHA256Url };
+            cqtDataRef.AddTransform(new XmlDsigExcC14NTransform());
+            cqtDataRef.AddTransform(new XmlDsigEnvelopedSignatureTransform());
+            cqtSignedXml.AddReference(cqtDataRef);
+
+            var cqtKeyInfo = new KeyInfo();
+            cqtKeyInfo.AddClause(new KeyInfoX509Data(cqtCertPublic));
+            cqtSignedXml.KeyInfo = cqtKeyInfo;
+
+            cqtSignedXml.ComputeSignature();
+            var cqtSigEl = cqtSignedXml.GetXml();
+            var cqtNode = doc.GetElementsByTagName("DSCKS")[0]!.SelectSingleNode("CQT")!;
+            cqtNode.AppendChild(doc.ImportNode(cqtSigEl, true));
+        }
 
         var bytes = Encoding.UTF8.GetBytes(doc.OuterXml);
         var rootPublic = new X509Certificate2(rootCertWithKey.Export(X509ContentType.Cert));
