@@ -13,6 +13,9 @@ namespace EInvoiceAudit.Application.Features.Reconciliation;
 
 public sealed class ReconciliationService : IReconciliationService
 {
+    public const string StatusMismatchGdtCancelledCode = "STATUS_MISMATCH_GDT_CANCELLED";
+    public const string StatusMismatchGdtReplacedCode = "STATUS_MISMATCH_GDT_REPLACED";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private static readonly byte[] ZipMagic = { 0x50, 0x4B, 0x03, 0x04 };
 
@@ -129,11 +132,51 @@ public sealed class ReconciliationService : IReconciliationService
                     GdtTotalAmount: null,
                     ReasonCode: "MISSING_IN_GDT",
                     ReasonMessage: "Invoice exists in internal records but was not found in the GDT export.",
-                    AuditStatus: inv.AuditStatus.ToString()));
+                    AuditStatus: inv.AuditStatus.ToString(),
+                    GdtStatus: null));
                 continue;
             }
 
             consumedGdtKeys.Add(invKey);
+
+            var gdtLifecycle = ClassifyGdtLifecycleStatus(gdtMatch.InvoiceStatus);
+            if (inv.LifecycleStatus == LifecycleStatus.ORIGINAL && gdtLifecycle == LifecycleStatus.CANCELLED)
+            {
+                missingOrMismatchInGdt.Add(new ReconciliationMismatchItemDto(
+                    InternalInvoiceId: inv.Id,
+                    SellerTaxCode: inv.SellerTaxCode,
+                    SellerName: inv.SellerName,
+                    TemplateCode: inv.TemplateCode,
+                    SerialCode: inv.SerialCode,
+                    InvoiceNumber: inv.InvoiceNumber,
+                    IssueDate: inv.IssueDate,
+                    InternalTotalAmount: inv.TotalAmount,
+                    GdtTotalAmount: gdtMatch.TotalAmount,
+                    ReasonCode: StatusMismatchGdtCancelledCode,
+                    ReasonMessage: $"Hóa đơn đã bị hủy trên Cổng Thuế (trạng thái CQT: {gdtMatch.InvoiceStatus}) nhưng trong hệ thống vẫn ở trạng thái gốc (ORIGINAL).",
+                    AuditStatus: inv.AuditStatus.ToString(),
+                    GdtStatus: gdtMatch.InvoiceStatus));
+                continue;
+            }
+
+            if (inv.LifecycleStatus == LifecycleStatus.ORIGINAL && gdtLifecycle == LifecycleStatus.REPLACED)
+            {
+                missingOrMismatchInGdt.Add(new ReconciliationMismatchItemDto(
+                    InternalInvoiceId: inv.Id,
+                    SellerTaxCode: inv.SellerTaxCode,
+                    SellerName: inv.SellerName,
+                    TemplateCode: inv.TemplateCode,
+                    SerialCode: inv.SerialCode,
+                    InvoiceNumber: inv.InvoiceNumber,
+                    IssueDate: inv.IssueDate,
+                    InternalTotalAmount: inv.TotalAmount,
+                    GdtTotalAmount: gdtMatch.TotalAmount,
+                    ReasonCode: StatusMismatchGdtReplacedCode,
+                    ReasonMessage: $"Hóa đơn đã bị thay thế trên Cổng Thuế (trạng thái CQT: {gdtMatch.InvoiceStatus}) nhưng trong hệ thống vẫn ở trạng thái gốc (ORIGINAL).",
+                    AuditStatus: inv.AuditStatus.ToString(),
+                    GdtStatus: gdtMatch.InvoiceStatus));
+                continue;
+            }
 
             var amountDiff = Math.Abs(inv.TotalAmount - gdtMatch.TotalAmount);
             if (amountDiff > tolerance)
@@ -150,7 +193,8 @@ public sealed class ReconciliationService : IReconciliationService
                     GdtTotalAmount: gdtMatch.TotalAmount,
                     ReasonCode: "AMOUNT_MISMATCH",
                     ReasonMessage: $"Total amount differs between internal ({inv.TotalAmount:0.##}) and GDT ({gdtMatch.TotalAmount:0.##}).",
-                    AuditStatus: inv.AuditStatus.ToString()));
+                    AuditStatus: inv.AuditStatus.ToString(),
+                    GdtStatus: gdtMatch.InvoiceStatus));
             }
             else
             {
@@ -314,6 +358,36 @@ public sealed class ReconciliationService : IReconciliationService
             Matched: matched,
             MissingInInternal: missingInInternal,
             MissingOrMismatchInGdt: missingOrMismatch);
+    }
+
+    public static LifecycleStatus? ClassifyGdtLifecycleStatus(string? gdtInvoiceStatus)
+    {
+        var normalized = VietnameseTextNormalizer.NormalizeName(gdtInvoiceStatus);
+        if (normalized.Length == 0)
+        {
+            return null;
+        }
+
+        var padded = $" {normalized} ";
+        if (padded.Contains(" HUY ", StringComparison.Ordinal) ||
+            normalized.Contains("CANCEL", StringComparison.Ordinal))
+        {
+            return LifecycleStatus.CANCELLED;
+        }
+
+        if (normalized.Contains("THAY THE", StringComparison.Ordinal) ||
+            normalized.Contains("REPLACED", StringComparison.Ordinal))
+        {
+            return LifecycleStatus.REPLACED;
+        }
+
+        if (normalized.Contains("DIEU CHINH", StringComparison.Ordinal) ||
+            normalized.Contains("ADJUSTED", StringComparison.Ordinal))
+        {
+            return LifecycleStatus.ADJUSTED;
+        }
+
+        return LifecycleStatus.ORIGINAL;
     }
 
     private static string BuildNormalizedKey(string sellerTaxCode, string templateCode, string serialCode, string invoiceNumber)
