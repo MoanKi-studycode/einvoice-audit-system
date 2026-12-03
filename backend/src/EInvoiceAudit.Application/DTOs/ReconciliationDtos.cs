@@ -66,7 +66,8 @@ public sealed record ReconciliationMismatchItemDto(
     decimal? GdtTotalAmount,
     string ReasonCode,
     string ReasonMessage,
-    string AuditStatus);
+    string AuditStatus,
+    string? GdtStatus = null);
 
 public sealed record ReconciliationRunResponse(
     Guid SessionId,
