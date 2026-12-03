@@ -45,6 +45,19 @@ import { formatCurrency, formatDate, formatDateTimeVn } from '../../utils/format
 const { RangePicker } = DatePicker;
 const { Dragger } = Upload;
 
+function getMismatchReasonTag(reasonCode: string): { color: string; label: string } {
+  switch (reasonCode) {
+    case 'STATUS_MISMATCH_GDT_CANCELLED':
+      return { color: 'error', label: 'Đã bị hủy trên CQT' };
+    case 'STATUS_MISMATCH_GDT_REPLACED':
+      return { color: 'error', label: 'Đã bị thay thế trên CQT' };
+    case 'AMOUNT_MISMATCH':
+      return { color: 'error', label: 'Lệch số tiền' };
+    default:
+      return { color: 'warning', label: 'Thiếu trên CQT' };
+  }
+}
+
 export function ReconciliationPage() {
   const queryClient = useQueryClient();
 
@@ -226,16 +239,25 @@ export function ReconciliationPage() {
     {
       title: 'Nguyên nhân sai lệch',
       key: 'reason',
-      render: (_, r) => (
-        <Space direction="vertical" size={2}>
-          <Tag color={r.reasonCode === 'AMOUNT_MISMATCH' ? 'error' : 'warning'}>
-            {r.reasonCode === 'AMOUNT_MISMATCH' ? 'Lệch số tiền' : 'Thiếu trên CQT'}
-          </Tag>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {r.reasonMessage}
-          </Typography.Text>
-        </Space>
-      ),
+      render: (_, r) => {
+        const badge = getMismatchReasonTag(r.reasonCode);
+        const isStatusMismatch =
+          r.reasonCode === 'STATUS_MISMATCH_GDT_CANCELLED' ||
+          r.reasonCode === 'STATUS_MISMATCH_GDT_REPLACED';
+        return (
+          <Space direction="vertical" size={2}>
+            <Space size={4} wrap>
+              <Tag color={badge.color}>{badge.label}</Tag>
+              {r.gdtStatus && (
+                <Tag color={isStatusMismatch ? 'red' : 'default'}>CQT: {r.gdtStatus}</Tag>
+              )}
+            </Space>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {r.reasonMessage}
+            </Typography.Text>
+          </Space>
+        );
+      },
     },
   ];
 

@@ -285,6 +285,7 @@ export interface ReconciliationMismatchItemDto {
   reasonCode: string;
   reasonMessage: string;
   auditStatus: AuditStatus;
+  gdtStatus?: string | null;
 }
 
 export interface ReconciliationRunResponse {
