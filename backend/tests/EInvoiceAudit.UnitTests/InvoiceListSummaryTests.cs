@@ -1,0 +1,301 @@
+using System.Collections;
+using System.Linq.Expressions;
+using EInvoiceAudit.Application.Common.Interfaces;
+using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Application.Features.Invoices;
+using EInvoiceAudit.Application.Features.Reports;
+using EInvoiceAudit.Domain.Entities;
+using EInvoiceAudit.Domain.Enums;
+using EInvoiceAudit.Infrastructure.Security;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Query;
+
+namespace EInvoiceAudit.UnitTests;
+
+public class InvoiceListSummaryTests
+{
+    [Fact]
+    public async Task ListAsync_TotalAmountSum_Should_Exclude_Replaced_And_Cancelled_And_Match_ReportService()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+
+        db.InvoicesList.AddRange(new[]
+        {
+            CreateInvoice(companyId, "00000001", 500000m, LifecycleStatus.ORIGINAL),
+            CreateInvoice(companyId, "00000002", 250000m, LifecycleStatus.ADJUSTED),
+            CreateInvoice(companyId, "00000003", 1000000m, LifecycleStatus.REPLACED),
+            CreateInvoice(companyId, "00000004", 400000m, LifecycleStatus.CANCELLED),
+            CreateInvoice(companyId, "00000005", 900000m, LifecycleStatus.ORIGINAL, isDeleted: true)
+        });
+
+        var currentUser = new FakeCurrentUser(companyId, userId);
+        var masking = new DataMaskingService();
+        var invoiceService = CreateInvoiceService(db, currentUser, masking);
+        var reportService = new ReportService(db, currentUser, null!, masking, null!);
+
+        var fromDate = new DateOnly(2026, 11, 1);
+        var toDate = new DateOnly(2026, 11, 30);
+
+        var listResponse = await invoiceService.ListAsync(new InvoiceListQuery(
+            Direction: InvoiceDirection.INPUT,
+            Status: null,
+            FromDate: fromDate,
+            ToDate: toDate,
+            Search: null,
+            Page: 1,
+            PageSize: 20));
+
+        var reportSummary = await reportService.GetSummaryAsync(new ReportSummaryQuery(
+            Direction: InvoiceDirection.INPUT,
+            FromDate: fromDate,
+            ToDate: toDate));
+
+        // All 4 active (non-deleted) invoices remain listed for audit visibility
+        listResponse.TotalCount.Should().Be(4);
+        listResponse.Items.Should().HaveCount(4);
+
+        // TotalAmountSum excludes REPLACED (1,000,000) and CANCELLED (400,000) -> 500,000 + 250,000 = 750,000
+        listResponse.TotalAmountSum.Should().Be(750000m);
+        reportSummary.TotalAmount.Should().Be(750000m);
+        listResponse.TotalAmountSum.Should().Be(reportSummary.TotalAmount);
+    }
+
+    [Fact]
+    public async Task ListAsync_TotalAmountSum_Should_Return_Zero_When_All_Matching_Invoices_Are_Replaced_Or_Cancelled()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+
+        db.InvoicesList.AddRange(new[]
+        {
+            CreateInvoice(companyId, "00000010", 300000m, LifecycleStatus.REPLACED),
+            CreateInvoice(companyId, "00000011", 200000m, LifecycleStatus.CANCELLED)
+        });
+
+        var currentUser = new FakeCurrentUser(companyId, userId);
+        var masking = new DataMaskingService();
+        var invoiceService = CreateInvoiceService(db, currentUser, masking);
+        var reportService = new ReportService(db, currentUser, null!, masking, null!);
+
+        var fromDate = new DateOnly(2026, 11, 1);
+        var toDate = new DateOnly(2026, 11, 30);
+
+        var listResponse = await invoiceService.ListAsync(new InvoiceListQuery(
+            Direction: InvoiceDirection.INPUT,
+            Status: null,
+            FromDate: fromDate,
+            ToDate: toDate,
+            Search: null,
+            Page: 1,
+            PageSize: 20));
+
+        var reportSummary = await reportService.GetSummaryAsync(new ReportSummaryQuery(
+            Direction: InvoiceDirection.INPUT,
+            FromDate: fromDate,
+            ToDate: toDate));
+
+        listResponse.TotalCount.Should().Be(2);
+        listResponse.TotalAmountSum.Should().Be(0m);
+        reportSummary.TotalAmount.Should().Be(0m);
+    }
+
+    private static FakeAppDbContext CreateSeededDb(Guid companyId)
+    {
+        var db = new FakeAppDbContext();
+        db.CompaniesList.Add(new Company
+        {
+            Id = companyId,
+            Name = "HỘ KINH DOANH TEST",
+            TaxCode = "056169000243",
+            SettingsJson = "{\"roundingTolerance\":1,\"priceSpikeThresholdPct\":15,\"certExpiryAlertDays\":[30,14,7],\"maskSensitiveFieldsForOwner\":true}"
+        });
+        return db;
+    }
+
+    private static InvoiceService CreateInvoiceService(
+        IAppDbContext db,
+        ICurrentUser currentUser,
+        IDataMaskingService masking) => new(
+            db,
+            currentUser,
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            masking,
+            null!,
+            null!,
+            null!,
+            null!);
+
+    private static Invoice CreateInvoice(
+        Guid companyId,
+        string invoiceNumber,
+        decimal totalAmount,
+        LifecycleStatus lifecycleStatus,
+        bool isDeleted = false) => new()
+    {
+        Id = Guid.NewGuid(),
+        CompanyId = companyId,
+        Direction = InvoiceDirection.INPUT,
+        TemplateCode = "1",
+        SerialCode = "C26TAA",
+        InvoiceNumber = invoiceNumber,
+        IssueDate = new DateOnly(2026, 11, 25),
+        SellerTaxCode = "0100109106",
+        SellerName = "NCC TEST",
+        TotalBeforeTax = totalAmount,
+        TotalVat = 0m,
+        TotalDiscount = 0m,
+        TotalAmount = totalAmount,
+        LifecycleStatus = lifecycleStatus,
+        AuditStatus = AuditStatus.VERIFIED,
+        IsDeleted = isDeleted,
+        CreatedAt = DateTimeOffset.UtcNow
+    };
+
+    private sealed class FakeCurrentUser : ICurrentUser
+    {
+        public FakeCurrentUser(Guid companyId, Guid userId)
+        {
+            CompanyId = companyId;
+            UserId = userId;
+        }
+
+        public Guid? UserId { get; }
+        public Guid? CompanyId { get; }
+        public string? Email => "accountant@local.test";
+        public UserRole? Role => UserRole.ACCOUNTANT;
+        public string? IpAddress => "127.0.0.1";
+        public bool IsAuthenticated => true;
+    }
+
+    private sealed class FakeAppDbContext : IAppDbContext
+    {
+        public List<Company> CompaniesList { get; } = new();
+        public List<Invoice> InvoicesList { get; } = new();
+        public List<InvoiceItem> InvoiceItemsList { get; } = new();
+        public List<AuditCheck> AuditChecksList { get; } = new();
+
+        public DbSet<Company> Companies => new InMemoryDbSet<Company>(CompaniesList);
+        public DbSet<User> Users => throw new NotImplementedException();
+        public DbSet<Invoice> Invoices => new InMemoryDbSet<Invoice>(InvoicesList);
+        public DbSet<InvoiceItem> InvoiceItems => new InMemoryDbSet<InvoiceItem>(InvoiceItemsList);
+        public DbSet<InvoiceFile> InvoiceFiles => throw new NotImplementedException();
+        public DbSet<AuditCheck> AuditChecks => new InMemoryDbSet<AuditCheck>(AuditChecksList);
+        public DbSet<PartnerTaxCache> PartnerTaxCaches => throw new NotImplementedException();
+        public DbSet<ReconciliationSession> ReconciliationSessions => throw new NotImplementedException();
+        public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+    }
+
+    private sealed class InMemoryDbSet<T> : DbSet<T>, IQueryable<T>, IAsyncEnumerable<T>
+        where T : class
+    {
+        private readonly List<T> _items;
+        private readonly IQueryable<T> _queryable;
+
+        public InMemoryDbSet(List<T> items)
+        {
+            _items = items;
+            _queryable = items.AsQueryable();
+        }
+
+        public override IEntityType EntityType => null!;
+        public Type ElementType => _queryable.ElementType;
+        public Expression Expression => _queryable.Expression;
+        public IQueryProvider Provider => new InMemoryAsyncQueryProvider<T>(_queryable.Provider);
+
+        public override EntityEntry<T> Add(T entity)
+        {
+            _items.Add(entity);
+            return null!;
+        }
+
+        public IEnumerator<T> GetEnumerator() => _items.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => _items.GetEnumerator();
+
+        public override IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            new InMemoryAsyncEnumerator<T>(_items.GetEnumerator());
+    }
+
+    private sealed class InMemoryAsyncQueryProvider<TEntity> : IAsyncQueryProvider
+    {
+        private readonly IQueryProvider _inner;
+
+        public InMemoryAsyncQueryProvider(IQueryProvider inner) => _inner = inner;
+
+        public IQueryable CreateQuery(Expression expression) =>
+            new InMemoryAsyncEnumerable<TEntity>(StripEfMethods(expression));
+
+        public IQueryable<TElement> CreateQuery<TElement>(Expression expression) =>
+            new InMemoryAsyncEnumerable<TElement>(StripEfMethods(expression));
+
+        public object? Execute(Expression expression) => _inner.Execute(StripEfMethods(expression));
+        public TResult Execute<TResult>(Expression expression) => _inner.Execute<TResult>(StripEfMethods(expression));
+
+        public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default)
+        {
+            var stripped = StripEfMethods(expression);
+            var expectedResultType = typeof(TResult).GetGenericArguments()[0];
+            var executeMethod = typeof(IQueryProvider)
+                .GetMethod(nameof(IQueryProvider.Execute), 1, new[] { typeof(Expression) })!
+                .MakeGenericMethod(expectedResultType);
+            var result = executeMethod.Invoke(_inner, new object[] { stripped });
+            return (TResult)typeof(Task).GetMethod(nameof(Task.FromResult))!
+                .MakeGenericMethod(expectedResultType)
+                .Invoke(null, new[] { result })!;
+        }
+
+        private static Expression StripEfMethods(Expression expression) =>
+            new EfMethodStrippingVisitor().Visit(expression);
+    }
+
+    private sealed class EfMethodStrippingVisitor : ExpressionVisitor
+    {
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) &&
+                (node.Method.Name == nameof(EntityFrameworkQueryableExtensions.AsNoTracking) ||
+                 node.Method.Name == nameof(EntityFrameworkQueryableExtensions.Include)) &&
+                node.Arguments.Count >= 1)
+            {
+                return Visit(node.Arguments[0]);
+            }
+
+            return base.VisitMethodCall(node);
+        }
+    }
+
+    private sealed class InMemoryAsyncEnumerable<T> : EnumerableQuery<T>, IAsyncEnumerable<T>, IQueryable<T>
+    {
+        public InMemoryAsyncEnumerable(Expression expression) : base(expression) { }
+
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            new InMemoryAsyncEnumerator<T>(this.AsEnumerable().GetEnumerator());
+
+        IQueryProvider IQueryable.Provider => new InMemoryAsyncQueryProvider<T>(this);
+    }
+
+    private sealed class InMemoryAsyncEnumerator<T> : IAsyncEnumerator<T>
+    {
+        private readonly IEnumerator<T> _inner;
+        public InMemoryAsyncEnumerator(IEnumerator<T> inner) => _inner = inner;
+        public T Current => _inner.Current;
+        public ValueTask<bool> MoveNextAsync() => new(_inner.MoveNext());
+        public ValueTask DisposeAsync()
+        {
+            _inner.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}
