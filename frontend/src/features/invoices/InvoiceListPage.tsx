@@ -8,6 +8,7 @@ import {
   EyeOutlined,
   FilePdfOutlined,
   FileTextOutlined,
+  InfoCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
@@ -310,7 +311,14 @@ export function InvoiceListPage() {
           <Space size="large" wrap>
             <Statistic title="Tổng hóa đơn (theo bộ lọc)" value={data?.totalCount ?? 0} />
             <Statistic
-              title="Tổng giá trị thanh toán"
+              title={
+                <Space size={4}>
+                  <span>Tổng tiền hiệu lực (trừ HĐ thay thế/hủy)</span>
+                  <Tooltip title="Chỉ cộng các hóa đơn còn hiệu lực (loại trừ hóa đơn Đã thay thế và Đã hủy), đồng nhất với số liệu trên màn hình Báo cáo.">
+                    <InfoCircleOutlined style={{ color: '#8c8c8c', cursor: 'help' }} />
+                  </Tooltip>
+                </Space>
+              }
               value={formatCurrency(data?.totalAmountSum ?? 0)}
               valueStyle={{ color: '#1677ff' }}
             />
