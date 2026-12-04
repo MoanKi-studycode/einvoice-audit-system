@@ -254,6 +254,11 @@ public sealed class InvoiceService : IInvoiceService
             throw new DuplicateInvoiceException(parsed.GetInvoiceKey());
         }
 
+        var sha256 = InvoiceAuditPersistenceHelper.ComputeSha256Hex(validated.Content);
+        var isReuploadOfArchivedObject = await _dbContext.InvoiceFiles
+            .AsNoTracking()
+            .AnyAsync(f => f.Sha256Hash == sha256 && f.Invoice.CompanyId == companyId, cancellationToken);
+
         await using var xmlStream = new MemoryStream(validated.Content, writable: false);
         var stored = await _fileStorage.UploadAsync(
             companyId,
@@ -263,79 +268,100 @@ public sealed class InvoiceService : IInvoiceService
             DateTimeOffset.UtcNow,
             cancellationToken);
 
-        InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(invoice, auditResult);
-
-        if (invoice.Items.Count > 0)
+        try
         {
-            _dbContext.InvoiceItems.RemoveRange(invoice.Items);
-            invoice.Items.Clear();
-        }
+            InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(invoice, auditResult);
 
-        foreach (var item in InvoiceAuditPersistenceHelper.BuildInvoiceItems(invoice.Id, parsed))
-        {
-            _dbContext.InvoiceItems.Add(item);
-            if (!invoice.Items.Contains(item))
+            if (invoice.Items.Count > 0)
             {
-                invoice.Items.Add(item);
+                _dbContext.InvoiceItems.RemoveRange(invoice.Items);
+                invoice.Items.Clear();
             }
-        }
 
-        var checks = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
-            invoice.Id,
-            auditResult.Checks,
-            auditResult.SellerCertificate);
-
-        var pdfFile = invoice.Files.FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
-        if (pdfFile is not null)
-        {
-            var pdfBytes = await DownloadAllBytesAsync(pdfFile.ObjectKey, cancellationToken);
-            var pdfExtraction = _pdfParser.Extract(pdfBytes);
-            var crossCheck = _pdfXmlCrossChecker.CrossCheck(pdfExtraction, parsed, settings.RoundingTolerance);
-            checks.AddRange(InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(invoice.Id, new[] { crossCheck.Check }));
-        }
-
-        if (invoice.AuditChecks.Count > 0)
-        {
-            _dbContext.AuditChecks.RemoveRange(invoice.AuditChecks);
-            invoice.AuditChecks.Clear();
-        }
-
-        foreach (var check in checks)
-        {
-            _dbContext.AuditChecks.Add(check);
-            if (!invoice.AuditChecks.Contains(check))
+            foreach (var item in InvoiceAuditPersistenceHelper.BuildInvoiceItems(invoice.Id, parsed))
             {
-                invoice.AuditChecks.Add(check);
+                _dbContext.InvoiceItems.Add(item);
+                if (!invoice.Items.Contains(item))
+                {
+                    invoice.Items.Add(item);
+                }
             }
+
+            var checks = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
+                invoice.Id,
+                auditResult.Checks,
+                auditResult.SellerCertificate);
+
+            var pdfFile = invoice.Files
+                .OrderByDescending(f => f.UploadedAt)
+                .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
+            if (pdfFile is not null)
+            {
+                var pdfBytes = await DownloadAllBytesAsync(pdfFile.ObjectKey, cancellationToken);
+                var pdfExtraction = _pdfParser.Extract(pdfBytes);
+                var crossCheck = _pdfXmlCrossChecker.CrossCheck(pdfExtraction, parsed, settings.RoundingTolerance);
+                checks.AddRange(InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(invoice.Id, new[] { crossCheck.Check }));
+            }
+
+            if (invoice.AuditChecks.Count > 0)
+            {
+                _dbContext.AuditChecks.RemoveRange(invoice.AuditChecks);
+                invoice.AuditChecks.Clear();
+            }
+
+            foreach (var check in checks)
+            {
+                _dbContext.AuditChecks.Add(check);
+                if (!invoice.AuditChecks.Contains(check))
+                {
+                    invoice.AuditChecks.Add(check);
+                }
+            }
+
+            var attachedXmlFile = new InvoiceFile
+            {
+                InvoiceId = invoice.Id,
+                FileType = InvoiceFileType.XML,
+                OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(validated.FileName, 255) ?? "invoice.xml",
+                ObjectKey = stored.ObjectKey,
+                Sha256Hash = stored.Sha256Hash,
+                FileSizeBytes = stored.FileSizeBytes,
+                UploadedBy = userId,
+                UploadedAt = DateTimeOffset.UtcNow
+            };
+            _dbContext.InvoiceFiles.Add(attachedXmlFile);
+            if (!invoice.Files.Contains(attachedXmlFile))
+            {
+                invoice.Files.Add(attachedXmlFile);
+            }
+
+            invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.AuditChecks, hasXml: true);
+
+            await InvoiceAuditPersistenceHelper.ApplyRelatedInvoiceDirectiveAsync(
+                _dbContext,
+                companyId,
+                invoice.Id,
+                auditResult.RelatedInvoiceDirective,
+                cancellationToken);
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
         }
+        catch
+        {
+            if (!isReuploadOfArchivedObject)
+            {
+                try
+                {
+                    await _fileStorage.DeleteIfExistsAsync(stored.ObjectKey, CancellationToken.None);
+                }
+                catch
+                {
+                    // Swallow rollback cleanup failure so the original persistence exception is preserved.
+                }
+            }
 
-        var attachedXmlFile = new InvoiceFile
-        {
-            InvoiceId = invoice.Id,
-            FileType = InvoiceFileType.XML,
-            OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(validated.FileName, 255) ?? "invoice.xml",
-            ObjectKey = stored.ObjectKey,
-            Sha256Hash = stored.Sha256Hash,
-            FileSizeBytes = stored.FileSizeBytes,
-            UploadedBy = userId,
-            UploadedAt = DateTimeOffset.UtcNow
-        };
-        _dbContext.InvoiceFiles.Add(attachedXmlFile);
-        if (!invoice.Files.Contains(attachedXmlFile))
-        {
-            invoice.Files.Add(attachedXmlFile);
+            throw;
         }
-
-        invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.AuditChecks, hasXml: true);
-
-        await InvoiceAuditPersistenceHelper.ApplyRelatedInvoiceDirectiveAsync(
-            _dbContext,
-            companyId,
-            invoice.Id,
-            auditResult.RelatedInvoiceDirective,
-            cancellationToken);
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
 
         await _auditLogService.WriteAsync(
             companyId,
@@ -388,8 +414,18 @@ public sealed class InvoiceService : IInvoiceService
 
         if (existingOther is not null)
         {
+            if (existingOther.Direction != invoice.Direction)
+            {
+                throw new DomainException(
+                    "DIRECTION_MISMATCH",
+                    $"Hóa đơn '{key}' đã tồn tại ở chiều {existingOther.Direction}, không thể ghép cặp từ chiều {invoice.Direction}.",
+                    409);
+            }
+
             var currentHasXml = invoice.Files.Any(f => f.FileType == InvoiceFileType.XML);
-            var currentPdf = invoice.Files.FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
+            var currentPdf = invoice.Files
+                .OrderByDescending(f => f.UploadedAt)
+                .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
             var otherHasXml = existingOther.Files.Any(f => f.FileType == InvoiceFileType.XML);
             var otherHasPdf = existingOther.Files.Any(f => f.FileType == InvoiceFileType.PDF);
 
@@ -530,7 +566,9 @@ public sealed class InvoiceService : IInvoiceService
             auditResult.Checks,
             auditResult.SellerCertificate);
 
-        var pdfFile = invoice.Files.FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
+        var pdfFile = invoice.Files
+            .OrderByDescending(f => f.UploadedAt)
+            .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
         if (pdfFile is not null)
         {
             var pdfBytes = await DownloadAllBytesAsync(pdfFile.ObjectKey, cancellationToken);
