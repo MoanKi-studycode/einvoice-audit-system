@@ -69,6 +69,30 @@ public class MinioFileStorageServiceTests
         (await service.ExistsAsync("missing/object.xml")).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task DeleteIfExistsAsync_Should_Remove_Existing_Object_And_Be_Idempotent_When_Missing()
+    {
+        var fake = FakeMinioClientProxy.Create();
+        var service = new MinioFileStorageService(
+            fake.Client,
+            Options.Create(new MinioOptions { Bucket = "einvoice-files" }),
+            NullLogger<MinioFileStorageService>.Instance);
+
+        var companyId = Guid.NewGuid();
+        var payload = Encoding.UTF8.GetBytes("<HDon/>");
+        await using var uploadStream = new MemoryStream(payload);
+        var stored = await service.UploadAsync(companyId, "xml", "application/xml", uploadStream);
+
+        (await service.ExistsAsync(stored.ObjectKey)).Should().BeTrue();
+
+        await service.DeleteIfExistsAsync(stored.ObjectKey);
+        (await service.ExistsAsync(stored.ObjectKey)).Should().BeFalse();
+
+        // Calling again on already-deleted object must be idempotent (no exception)
+        await service.DeleteIfExistsAsync(stored.ObjectKey);
+        await service.DeleteIfExistsAsync("non-existent/key.xml");
+    }
+
     public class FakeMinioClientProxy : DispatchProxy
     {
         public HashSet<string> Buckets { get; } = new(StringComparer.Ordinal);
@@ -148,6 +172,18 @@ public class MinioFileStorageServiceTests
                         syncCallback(ms);
                     }
                     return Task.FromResult<ObjectStat>(null!);
+                }
+                case nameof(IMinioClient.RemoveObjectAsync):
+                {
+                    var removeArgs = args[0]!;
+                    var bucket = GetPropertyValue<string>(removeArgs, "BucketName");
+                    var obj = GetPropertyValue<string>(removeArgs, "ObjectName");
+                    if (!Buckets.Contains(bucket))
+                    {
+                        return Task.FromException(new BucketNotFoundException(bucket, "Bucket not found"));
+                    }
+                    Objects.TryRemove($"{bucket}/{obj}", out _);
+                    return Task.CompletedTask;
                 }
                 default:
                     throw new NotImplementedException($"Method '{targetMethod.Name}' is not mocked.");
