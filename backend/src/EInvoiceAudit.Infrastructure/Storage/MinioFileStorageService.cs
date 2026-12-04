@@ -156,6 +156,31 @@ public sealed class MinioFileStorageService : IFileStorage
         }
     }
 
+    public async Task DeleteIfExistsAsync(string objectKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(objectKey))
+        {
+            return;
+        }
+
+        try
+        {
+            await _minioClient.RemoveObjectAsync(
+                new RemoveObjectArgs()
+                    .WithBucket(_options.Bucket)
+                    .WithObject(objectKey),
+                cancellationToken);
+        }
+        catch (ObjectNotFoundException)
+        {
+            // Object already absent — idempotent rollback cleanup.
+        }
+        catch (BucketNotFoundException)
+        {
+            // Bucket absent — nothing to remove.
+        }
+    }
+
     private static string NormalizeExtension(string extension)
     {
         var cleaned = (extension ?? string.Empty).Trim().TrimStart('.').ToLowerInvariant();
