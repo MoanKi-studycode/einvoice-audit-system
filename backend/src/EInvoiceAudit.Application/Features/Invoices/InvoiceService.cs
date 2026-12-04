@@ -109,7 +109,10 @@ public sealed class InvoiceService : IInvoiceService
         var totalCount = await baseQuery.CountAsync(cancellationToken);
         var totalAmountSum = totalCount == 0
             ? 0m
-            : await baseQuery.SumAsync(i => i.TotalAmount, cancellationToken);
+            : await baseQuery
+                .Where(i => i.LifecycleStatus != LifecycleStatus.REPLACED &&
+                            i.LifecycleStatus != LifecycleStatus.CANCELLED)
+                .SumAsync(i => (decimal?)i.TotalAmount, cancellationToken) ?? 0m;
 
         var rows = await baseQuery
             .OrderByDescending(i => i.IssueDate)
