@@ -646,6 +646,36 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.RevokedRefreshToken", b =>
+                {
+                    b.Property<string>("Jti")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("jti");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset>("RevokedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("revoked_at")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Jti")
+                        .HasName("pk_revoked_refresh_tokens");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_revoked_refresh_tokens_expires_at");
+
+                    b.ToTable("revoked_refresh_tokens", (string)null);
+                });
+
             modelBuilder.Entity("EInvoiceAudit.Domain.Entities.User", b =>
                 {
                     b.Property<Guid>("Id")

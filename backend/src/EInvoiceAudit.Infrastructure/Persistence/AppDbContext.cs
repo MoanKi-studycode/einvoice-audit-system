@@ -20,6 +20,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<PartnerTaxCache> PartnerTaxCaches => Set<PartnerTaxCache>();
     public DbSet<ReconciliationSession> ReconciliationSessions => Set<ReconciliationSession>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<RevokedRefreshToken> RevokedRefreshTokens => Set<RevokedRefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
