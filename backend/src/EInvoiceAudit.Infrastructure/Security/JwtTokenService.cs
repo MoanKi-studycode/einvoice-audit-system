@@ -1,11 +1,12 @@
-using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 
 namespace EInvoiceAudit.Infrastructure.Security;
 
@@ -16,13 +17,16 @@ public sealed class JwtTokenService : IJwtTokenService
     public const string AccessTokenType = "access";
     public const string RefreshTokenType = "refresh";
 
+    private const int PruneBatchSize = 500;
+
     private readonly JwtOptions _options;
     private readonly SymmetricSecurityKey _signingKey;
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _revokedRefreshTokens = new();
+    private readonly IAppDbContext _dbContext;
 
-    public JwtTokenService(IOptions<JwtOptions> options)
+    public JwtTokenService(IOptions<JwtOptions> options, IAppDbContext dbContext)
     {
         _options = options.Value;
+        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
         if (string.IsNullOrWhiteSpace(_options.Secret) || Encoding.UTF8.GetByteCount(_options.Secret) < 32)
         {
             throw new InvalidOperationException("JWT_SECRET must be configured with at least 32 bytes.");
@@ -129,26 +133,73 @@ public sealed class JwtTokenService : IJwtTokenService
         }
     }
 
-    public void RevokeRefreshToken(string jti, DateTimeOffset expiresAtUtc)
+    public async Task RevokeRefreshTokenAsync(
+        string jti,
+        Guid userId,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(jti))
         {
             return;
         }
 
-        PruneExpiredRevocations();
-        _revokedRefreshTokens[jti] = expiresAtUtc;
+        var normalizedJti = jti.Trim();
+        var now = DateTimeOffset.UtcNow;
+
+        var expiredTokens = await _dbContext.RevokedRefreshTokens
+            .Where(x => x.ExpiresAt <= now)
+            .OrderBy(x => x.ExpiresAt)
+            .Take(PruneBatchSize)
+            .ToListAsync(cancellationToken);
+
+        if (expiredTokens.Count > 0)
+        {
+            _dbContext.RevokedRefreshTokens.RemoveRange(expiredTokens);
+        }
+
+        var shouldInsert = expiresAtUtc > now &&
+            !await _dbContext.RevokedRefreshTokens
+                .AsNoTracking()
+                .AnyAsync(x => x.Jti == normalizedJti, cancellationToken);
+
+        if (shouldInsert)
+        {
+            _dbContext.RevokedRefreshTokens.Add(new RevokedRefreshToken
+            {
+                Jti = normalizedJti,
+                UserId = userId,
+                ExpiresAt = expiresAtUtc,
+                RevokedAt = now
+            });
+        }
+
+        if (expiredTokens.Count > 0 || shouldInsert)
+        {
+            try
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (IsDuplicateKeyException(ex))
+            {
+                // Concurrent revocation of the same JTI is idempotent.
+            }
+        }
     }
 
-    public bool IsRefreshTokenRevoked(string jti)
+    public async Task<bool> IsRefreshTokenRevokedAsync(
+        string jti,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(jti))
         {
             return true;
         }
 
-        PruneExpiredRevocations();
-        return _revokedRefreshTokens.ContainsKey(jti);
+        var normalizedJti = jti.Trim();
+        return await _dbContext.RevokedRefreshTokens
+            .AsNoTracking()
+            .AnyAsync(x => x.Jti == normalizedJti, cancellationToken);
     }
 
     private string CreateSignedJwt(IEnumerable<Claim> claims, DateTimeOffset issuedAtUtc, DateTimeOffset expiresAtUtc)
@@ -165,15 +216,7 @@ public sealed class JwtTokenService : IJwtTokenService
         return new JwtSecurityTokenHandler().WriteToken(jwt);
     }
 
-    private void PruneExpiredRevocations()
-    {
-        var now = DateTimeOffset.UtcNow;
-        foreach (var entry in _revokedRefreshTokens)
-        {
-            if (entry.Value <= now)
-            {
-                _revokedRefreshTokens.TryRemove(entry.Key, out _);
-            }
-        }
-    }
+    private static bool IsDuplicateKeyException(DbUpdateException ex) =>
+        ex.InnerException is PostgresException pgEx &&
+        string.Equals(pgEx.SqlState, PostgresErrorCodes.UniqueViolation, StringComparison.Ordinal);
 }

@@ -88,7 +88,7 @@ public sealed class AuthService : IAuthService
         }
 
         var claims = _jwtTokenService.ValidateRefreshToken(refreshToken);
-        if (claims is null || _jwtTokenService.IsRefreshTokenRevoked(claims.Jti))
+        if (claims is null || await _jwtTokenService.IsRefreshTokenRevokedAsync(claims.Jti, cancellationToken))
         {
             throw new UnauthorizedDomainException("Refresh token is expired or revoked.", "INVALID_REFRESH_TOKEN");
         }
@@ -103,7 +103,11 @@ public sealed class AuthService : IAuthService
         }
 
         // Rotate refresh token: revoke previous jti and issue fresh access + refresh tokens
-        _jwtTokenService.RevokeRefreshToken(claims.Jti, claims.ExpiresAtUtc);
+        await _jwtTokenService.RevokeRefreshTokenAsync(
+            claims.Jti,
+            claims.UserId,
+            claims.ExpiresAtUtc,
+            cancellationToken);
 
         var newAccessToken = _jwtTokenService.GenerateAccessToken(user);
         var newRefreshToken = _jwtTokenService.GenerateRefreshToken(user);
@@ -114,18 +118,19 @@ public sealed class AuthService : IAuthService
             RefreshExpiresAtUtc: newRefreshToken.ExpiresAtUtc);
     }
 
-    public Task LogoutAsync(string? refreshToken, CancellationToken cancellationToken = default)
+    public async Task LogoutAsync(string? refreshToken, CancellationToken cancellationToken = default)
     {
-        _ = cancellationToken;
         if (!string.IsNullOrWhiteSpace(refreshToken))
         {
             var claims = _jwtTokenService.ValidateRefreshToken(refreshToken);
             if (claims is not null)
             {
-                _jwtTokenService.RevokeRefreshToken(claims.Jti, claims.ExpiresAtUtc);
+                await _jwtTokenService.RevokeRefreshTokenAsync(
+                    claims.Jti,
+                    claims.UserId,
+                    claims.ExpiresAtUtc,
+                    cancellationToken);
             }
         }
-
-        return Task.CompletedTask;
     }
 }

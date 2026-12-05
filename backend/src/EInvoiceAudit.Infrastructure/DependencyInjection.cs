@@ -51,7 +51,7 @@ public static class DependencyInjection
         });
 
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
-        services.AddSingleton<IJwtTokenService, JwtTokenService>();
+        services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddSingleton<IDataMaskingService, DataMaskingService>();
         services.AddSingleton<IGdtExcelParser, GdtExcelParser>();
         services.AddSingleton<IGdtZipXmlParser, GdtZipXmlParser>();

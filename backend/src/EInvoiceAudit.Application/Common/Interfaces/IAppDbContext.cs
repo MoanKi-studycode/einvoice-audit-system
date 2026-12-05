@@ -14,6 +14,7 @@ public interface IAppDbContext
     DbSet<PartnerTaxCache> PartnerTaxCaches { get; }
     DbSet<ReconciliationSession> ReconciliationSessions { get; }
     DbSet<AuditLog> AuditLogs { get; }
+    DbSet<RevokedRefreshToken> RevokedRefreshTokens { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

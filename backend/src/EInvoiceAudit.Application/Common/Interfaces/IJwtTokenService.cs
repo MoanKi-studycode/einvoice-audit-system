@@ -13,6 +13,12 @@ public interface IJwtTokenService
     AccessTokenResult GenerateAccessToken(User user);
     RefreshTokenResult GenerateRefreshToken(User user);
     RefreshTokenClaims? ValidateRefreshToken(string refreshToken);
-    void RevokeRefreshToken(string jti, DateTimeOffset expiresAtUtc);
-    bool IsRefreshTokenRevoked(string jti);
+    Task RevokeRefreshTokenAsync(
+        string jti,
+        Guid userId,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default);
+    Task<bool> IsRefreshTokenRevokedAsync(
+        string jti,
+        CancellationToken cancellationToken = default);
 }
