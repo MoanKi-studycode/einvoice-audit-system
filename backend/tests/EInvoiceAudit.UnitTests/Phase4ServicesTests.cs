@@ -1,7 +1,14 @@
+using System.Collections;
+using System.Globalization;
 using System.IO.Compression;
+using System.Linq.Expressions;
+using System.Text.Json;
 using ClosedXML.Excel;
+using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Application.Features.Reports;
+using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Infrastructure.Excel;
@@ -9,6 +16,10 @@ using EInvoiceAudit.Infrastructure.Security;
 using EInvoiceAudit.Infrastructure.XmlAudit;
 using EInvoiceAudit.UnitTests.TestHelpers;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -193,5 +204,355 @@ public class Phase4ServicesTests
         ws.Cell(7, 5).GetString().Should().Be("00000914");
         ws.Cell(8, 1).GetString().Should().Be("TỔNG CỘNG");
         ws.Cell(8, 15).GetValue<decimal>().Should().Be(1600000m);
+    }
+
+    [Fact]
+    public async Task ReportService_Should_Suppress_Expired_Cert_Alert_When_Same_Subject_Renewed_On_Newer_Invoice()
+    {
+        var companyId = Guid.NewGuid();
+        var nowUtc = DateTimeOffset.UtcNow;
+        var db = CreateReportTestDb(companyId);
+
+        AddOutgoingInvoiceWithCert(
+            db,
+            companyId,
+            invoiceNumber: "00000101",
+            signingTime: nowUtc.AddDays(-90),
+            thumbprint: "OLD_EXPIRED_THUMB",
+            serial: "SER_OLD",
+            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN, UID=MST:056169000243",
+            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            notAfterUtc: nowUtc.AddDays(-15));
+
+        AddOutgoingInvoiceWithCert(
+            db,
+            companyId,
+            invoiceNumber: "00000202",
+            signingTime: nowUtc.AddDays(-2),
+            thumbprint: "NEW_RENEWED_THUMB",
+            serial: "SER_NEW",
+            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN, UID=MST:056169000243",
+            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            notAfterUtc: nowUtc.AddDays(365));
+
+        var reportService = CreateReportService(db, companyId);
+        var summary = await reportService.GetSummaryAsync(new ReportSummaryQuery(
+            Direction: InvoiceDirection.OUTPUT,
+            FromDate: DateOnly.FromDateTime(nowUtc.AddDays(-120).UtcDateTime),
+            ToDate: DateOnly.FromDateTime(nowUtc.UtcDateTime)));
+
+        summary.ExpiringCertAlerts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReportService_Should_Suppress_Expired_Cert_Alert_When_Renewed_With_Different_Ca_Subject_On_Newer_Invoice()
+    {
+        var companyId = Guid.NewGuid();
+        var nowUtc = DateTimeOffset.UtcNow;
+        var db = CreateReportTestDb(companyId);
+
+        AddOutgoingInvoiceWithCert(
+            db,
+            companyId,
+            invoiceNumber: "00000101",
+            signingTime: nowUtc.AddDays(-120),
+            thumbprint: "OLD_VNPT_EXPIRED_THUMB",
+            serial: "SER_VNPT",
+            subject: "CN=HKD LAN - VNPT, O=VNPT-CA",
+            commonName: "HKD LAN - VNPT",
+            notAfterUtc: nowUtc.AddDays(-20));
+
+        AddOutgoingInvoiceWithCert(
+            db,
+            companyId,
+            invoiceNumber: "00000202",
+            signingTime: nowUtc.AddDays(-1),
+            thumbprint: "NEW_MISA_VALID_THUMB",
+            serial: "SER_MISA",
+            subject: "CN=HO KINH DOANH LAN - MISA, O=MISA-CA",
+            commonName: "HO KINH DOANH LAN - MISA",
+            notAfterUtc: nowUtc.AddDays(365));
+
+        var reportService = CreateReportService(db, companyId);
+        var summary = await reportService.GetSummaryAsync(new ReportSummaryQuery(
+            Direction: InvoiceDirection.OUTPUT,
+            FromDate: DateOnly.FromDateTime(nowUtc.AddDays(-150).UtcDateTime),
+            ToDate: DateOnly.FromDateTime(nowUtc.UtcDateTime)));
+
+        summary.ExpiringCertAlerts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReportService_Should_Alert_Expired_Cert_When_Not_Yet_Renewed()
+    {
+        var companyId = Guid.NewGuid();
+        var nowUtc = DateTimeOffset.UtcNow;
+        var db = CreateReportTestDb(companyId);
+
+        AddOutgoingInvoiceWithCert(
+            db,
+            companyId,
+            invoiceNumber: "00000301",
+            signingTime: nowUtc.AddDays(-10),
+            thumbprint: "STILL_EXPIRED_THUMB",
+            serial: "SER_EXP",
+            subject: "CN=HỘ KINH DOANH CHƯA GIA HẠN",
+            commonName: "HỘ KINH DOANH CHƯA GIA HẠN",
+            notAfterUtc: nowUtc.AddDays(-3));
+
+        var reportService = CreateReportService(db, companyId);
+        var summary = await reportService.GetSummaryAsync(new ReportSummaryQuery(
+            Direction: InvoiceDirection.OUTPUT,
+            FromDate: DateOnly.FromDateTime(nowUtc.AddDays(-30).UtcDateTime),
+            ToDate: DateOnly.FromDateTime(nowUtc.UtcDateTime)));
+
+        summary.ExpiringCertAlerts.Should().ContainSingle(a =>
+            a.CertificateThumbprint == "STILL_EXPIRED_THUMB" &&
+            a.Severity == "EXPIRED" &&
+            a.DaysRemaining <= 0);
+    }
+
+    [Fact]
+    public async Task ReportService_Should_Alert_Only_Renewed_Cert_When_Renewed_Cert_Is_Expiring_Soon()
+    {
+        var companyId = Guid.NewGuid();
+        var nowUtc = DateTimeOffset.UtcNow;
+        var db = CreateReportTestDb(companyId);
+
+        AddOutgoingInvoiceWithCert(
+            db,
+            companyId,
+            invoiceNumber: "00000401",
+            signingTime: nowUtc.AddDays(-400),
+            thumbprint: "ANCIENT_EXPIRED_THUMB",
+            serial: "SER_OLD",
+            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            notAfterUtc: nowUtc.AddDays(-200));
+
+        AddOutgoingInvoiceWithCert(
+            db,
+            companyId,
+            invoiceNumber: "00000402",
+            signingTime: nowUtc.AddDays(-5),
+            thumbprint: "CURRENT_EXPIRING_SOON_THUMB",
+            serial: "SER_CUR",
+            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            notAfterUtc: nowUtc.AddDays(6));
+
+        var reportService = CreateReportService(db, companyId);
+        var summary = await reportService.GetSummaryAsync(new ReportSummaryQuery(
+            Direction: InvoiceDirection.OUTPUT,
+            FromDate: DateOnly.FromDateTime(nowUtc.AddDays(-30).UtcDateTime),
+            ToDate: DateOnly.FromDateTime(nowUtc.UtcDateTime)));
+
+        summary.ExpiringCertAlerts.Should().ContainSingle();
+        var alert = summary.ExpiringCertAlerts[0];
+        alert.CertificateThumbprint.Should().Be("CURRENT_EXPIRING_SOON_THUMB");
+        alert.Severity.Should().Be("CRITICAL");
+        alert.AlertThresholdDays.Should().Be(7);
+    }
+
+    private static FakeReportDbContext CreateReportTestDb(Guid companyId)
+    {
+        var db = new FakeReportDbContext();
+        db.CompaniesList.Add(new Company
+        {
+            Id = companyId,
+            Name = "HỘ KINH DOANH TEST",
+            TaxCode = "056169000243",
+            SettingsJson = "{\"roundingTolerance\":1,\"priceSpikeThresholdPct\":15,\"certExpiryAlertDays\":[30,14,7],\"maskSensitiveFieldsForOwner\":true}"
+        });
+        return db;
+    }
+
+    private static void AddOutgoingInvoiceWithCert(
+        FakeReportDbContext db,
+        Guid companyId,
+        string invoiceNumber,
+        DateTimeOffset signingTime,
+        string thumbprint,
+        string serial,
+        string subject,
+        string commonName,
+        DateTimeOffset notAfterUtc)
+    {
+        var invoice = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            CompanyId = companyId,
+            Direction = InvoiceDirection.OUTPUT,
+            TemplateCode = "2",
+            SerialCode = "C26MYY",
+            InvoiceNumber = invoiceNumber,
+            IssueDate = DateOnly.FromDateTime(signingTime.UtcDateTime),
+            SigningTime = signingTime,
+            SellerTaxCode = "056169000243",
+            SellerName = "HỘ KINH DOANH TEST",
+            TotalBeforeTax = 100000m,
+            TotalVat = 0m,
+            TotalAmount = 100000m,
+            LifecycleStatus = LifecycleStatus.ORIGINAL,
+            AuditStatus = AuditStatus.VERIFIED,
+            IsDeleted = false
+        };
+
+        var check = new AuditCheck
+        {
+            Id = Guid.NewGuid(),
+            InvoiceId = invoice.Id,
+            Invoice = invoice,
+            CheckCode = AuditCheckCode.SIGNATURE,
+            Status = AuditCheckStatus.PASS,
+            Message = "Valid signature",
+            DetailsJson = JsonSerializer.Serialize(new
+            {
+                certThumbprint = thumbprint,
+                certSerialNumber = serial,
+                certSubject = subject,
+                certCommonName = commonName,
+                certNotAfterUtc = notAfterUtc.ToString("O", CultureInfo.InvariantCulture)
+            })
+        };
+
+        invoice.AuditChecks.Add(check);
+        db.InvoicesList.Add(invoice);
+        db.AuditChecksList.Add(check);
+    }
+
+    private static ReportService CreateReportService(FakeReportDbContext db, Guid companyId) =>
+        new(db, new FakeReportCurrentUser(companyId), new ClosedXmlReportService(), new DataMaskingService(), null!);
+
+    private sealed class FakeReportCurrentUser : ICurrentUser
+    {
+        public FakeReportCurrentUser(Guid companyId) => CompanyId = companyId;
+        public Guid? UserId => Guid.NewGuid();
+        public Guid? CompanyId { get; }
+        public string? Email => "admin@local.test";
+        public UserRole? Role => UserRole.ADMIN;
+        public string? IpAddress => "127.0.0.1";
+        public bool IsAuthenticated => true;
+    }
+
+    private sealed class FakeReportDbContext : IAppDbContext
+    {
+        public List<Company> CompaniesList { get; } = new();
+        public List<Invoice> InvoicesList { get; } = new();
+        public List<InvoiceItem> InvoiceItemsList { get; } = new();
+        public List<AuditCheck> AuditChecksList { get; } = new();
+
+        public DbSet<Company> Companies => new InMemoryDbSet<Company>(CompaniesList);
+        public DbSet<User> Users => throw new NotImplementedException();
+        public DbSet<Invoice> Invoices => new InMemoryDbSet<Invoice>(InvoicesList);
+        public DbSet<InvoiceItem> InvoiceItems => new InMemoryDbSet<InvoiceItem>(InvoiceItemsList);
+        public DbSet<InvoiceFile> InvoiceFiles => throw new NotImplementedException();
+        public DbSet<AuditCheck> AuditChecks => new InMemoryDbSet<AuditCheck>(AuditChecksList);
+        public DbSet<PartnerTaxCache> PartnerTaxCaches => throw new NotImplementedException();
+        public DbSet<ReconciliationSession> ReconciliationSessions => throw new NotImplementedException();
+        public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
+        public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+    }
+
+    private sealed class InMemoryDbSet<T> : DbSet<T>, IQueryable<T>, IAsyncEnumerable<T>
+        where T : class
+    {
+        private readonly List<T> _items;
+        private readonly IQueryable<T> _queryable;
+
+        public InMemoryDbSet(List<T> items)
+        {
+            _items = items;
+            _queryable = items.AsQueryable();
+        }
+
+        public override IEntityType EntityType => null!;
+        public Type ElementType => _queryable.ElementType;
+        public Expression Expression => _queryable.Expression;
+        public IQueryProvider Provider => new InMemoryAsyncQueryProvider<T>(_queryable.Provider);
+
+        public override EntityEntry<T> Add(T entity)
+        {
+            _items.Add(entity);
+            return null!;
+        }
+
+        public IEnumerator<T> GetEnumerator() => _items.GetEnumerator();
+        IEnumerator IEnumerable.GetEnumerator() => _items.GetEnumerator();
+
+        public override IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            new InMemoryAsyncEnumerator<T>(_items.GetEnumerator());
+    }
+
+    private sealed class InMemoryAsyncQueryProvider<TEntity> : IAsyncQueryProvider
+    {
+        private readonly IQueryProvider _inner;
+
+        public InMemoryAsyncQueryProvider(IQueryProvider inner) => _inner = inner;
+
+        public IQueryable CreateQuery(Expression expression) =>
+            new InMemoryAsyncEnumerable<TEntity>(StripEfMethods(expression));
+
+        public IQueryable<TElement> CreateQuery<TElement>(Expression expression) =>
+            new InMemoryAsyncEnumerable<TElement>(StripEfMethods(expression));
+
+        public object? Execute(Expression expression) => _inner.Execute(StripEfMethods(expression));
+        public TResult Execute<TResult>(Expression expression) => _inner.Execute<TResult>(StripEfMethods(expression));
+
+        public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default)
+        {
+            var stripped = StripEfMethods(expression);
+            var expectedResultType = typeof(TResult).GetGenericArguments()[0];
+            var executeMethod = typeof(IQueryProvider)
+                .GetMethod(nameof(IQueryProvider.Execute), 1, new[] { typeof(Expression) })!
+                .MakeGenericMethod(expectedResultType);
+            var result = executeMethod.Invoke(_inner, new object[] { stripped });
+            return (TResult)typeof(Task).GetMethod(nameof(Task.FromResult))!
+                .MakeGenericMethod(expectedResultType)
+                .Invoke(null, new[] { result })!;
+        }
+
+        private static Expression StripEfMethods(Expression expression) =>
+            new EfMethodStrippingVisitor().Visit(expression);
+    }
+
+    private sealed class EfMethodStrippingVisitor : ExpressionVisitor
+    {
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            if (node.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) &&
+                node.Method.Name == nameof(EntityFrameworkQueryableExtensions.AsNoTracking) &&
+                node.Arguments.Count >= 1)
+            {
+                return Visit(node.Arguments[0]);
+            }
+
+            return base.VisitMethodCall(node);
+        }
+    }
+
+    private sealed class InMemoryAsyncEnumerable<T> : EnumerableQuery<T>, IAsyncEnumerable<T>, IQueryable<T>
+    {
+        public InMemoryAsyncEnumerable(Expression expression) : base(expression) { }
+
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
+            new InMemoryAsyncEnumerator<T>(this.AsEnumerable().GetEnumerator());
+
+        IQueryProvider IQueryable.Provider => new InMemoryAsyncQueryProvider<T>(this);
+    }
+
+    private sealed class InMemoryAsyncEnumerator<T> : IAsyncEnumerator<T>
+    {
+        private readonly IEnumerator<T> _inner;
+        public InMemoryAsyncEnumerator(IEnumerator<T> inner) => _inner = inner;
+        public T Current => _inner.Current;
+        public ValueTask<bool> MoveNextAsync() => new(_inner.MoveNext());
+        public ValueTask DisposeAsync()
+        {
+            _inner.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 }
