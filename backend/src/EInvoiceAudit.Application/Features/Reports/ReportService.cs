@@ -359,11 +359,13 @@ public sealed class ReportService : IReportService
             {
                 c.InvoiceId,
                 c.CheckCode,
-                c.DetailsJson
+                c.DetailsJson,
+                c.Invoice.SigningTime,
+                c.Invoice.IssueDate
             })
             .ToListAsync(cancellationToken);
 
-        // Combine SIGNATURE + SIGNING_TIME details per invoice
+        // Combine SIGNATURE + SIGNING_TIME details per invoice and track latest usage timestamp per certificate
         var certsByKey = new Dictionary<string, CertCandidate>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var invoiceGroup in outgoingChecks.GroupBy(x => x.InvoiceId))
@@ -373,6 +375,10 @@ public sealed class ReportService : IReportService
             string? subject = null;
             string? commonName = null;
             DateTimeOffset? notAfterUtc = null;
+
+            var firstCheck = invoiceGroup.First();
+            var invoiceUsedAtUtc = firstCheck.SigningTime?.ToUniversalTime()
+                ?? new DateTimeOffset(firstCheck.IssueDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
             foreach (var check in invoiceGroup)
             {
@@ -411,24 +417,64 @@ public sealed class ReportService : IReportService
             }
 
             var dedupeKey = thumbprint ?? serial ?? subject ?? $"cert-{notAfterUtc.Value:O}";
-            if (!certsByKey.TryGetValue(dedupeKey, out var existing) || notAfterUtc.Value > existing.NotAfterUtc)
+            if (!certsByKey.TryGetValue(dedupeKey, out var existing))
             {
                 certsByKey[dedupeKey] = new CertCandidate(
                     Thumbprint: thumbprint ?? string.Empty,
                     SerialNumber: serial ?? string.Empty,
                     Subject: subject ?? "Unknown Subject",
                     CommonName: commonName,
-                    NotAfterUtc: notAfterUtc.Value);
+                    NotAfterUtc: notAfterUtc.Value,
+                    LatestUsedAtUtc: invoiceUsedAtUtc);
+            }
+            else
+            {
+                var latestUsed = invoiceUsedAtUtc > existing.LatestUsedAtUtc
+                    ? invoiceUsedAtUtc
+                    : existing.LatestUsedAtUtc;
+                var latestNotAfter = notAfterUtc.Value > existing.NotAfterUtc
+                    ? notAfterUtc.Value
+                    : existing.NotAfterUtc;
+
+                certsByKey[dedupeKey] = existing with
+                {
+                    NotAfterUtc = latestNotAfter,
+                    LatestUsedAtUtc = latestUsed
+                };
             }
         }
 
+        // Keep only the active (most recently expiring / used) certificate per subject/CN
+        var activeCerts = certsByKey.Values
+            .GroupBy(BuildCertSubjectKey, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group
+                .OrderByDescending(c => c.NotAfterUtc)
+                .ThenByDescending(c => c.LatestUsedAtUtc)
+                .First())
+            .ToList();
+
         var alerts = new List<ExpiringCertAlertDto>();
-        foreach (var cert in certsByKey.Values)
+        foreach (var cert in activeCerts)
         {
             var daysRemaining = (int)Math.Ceiling((cert.NotAfterUtc - nowUtc).TotalDays);
             if (daysRemaining > maxAlertDay)
             {
                 continue;
+            }
+
+            // Suppress EXPIRED alerts for superseded historical certificates once a newer healthy certificate is in use
+            if (daysRemaining <= 0)
+            {
+                var hasNewerHealthyCert = activeCerts.Any(other =>
+                    !ReferenceEquals(other, cert) &&
+                    (int)Math.Ceiling((other.NotAfterUtc - nowUtc).TotalDays) > maxAlertDay &&
+                    (other.LatestUsedAtUtc > cert.LatestUsedAtUtc ||
+                     (other.LatestUsedAtUtc == cert.LatestUsedAtUtc && other.NotAfterUtc > cert.NotAfterUtc)));
+
+                if (hasNewerHealthyCert)
+                {
+                    continue;
+                }
             }
 
             var matchedThreshold = sortedThresholds.FirstOrDefault(t => daysRemaining <= t);
@@ -457,6 +503,23 @@ public sealed class ReportService : IReportService
         }
 
         return alerts.OrderBy(a => a.DaysRemaining).ToList();
+    }
+
+    private static string BuildCertSubjectKey(CertCandidate cert)
+    {
+        var raw = !string.IsNullOrWhiteSpace(cert.CommonName)
+            ? cert.CommonName
+            : cert.Subject;
+
+        if (string.IsNullOrWhiteSpace(raw) ||
+            string.Equals(raw.Trim(), "Unknown Subject", StringComparison.OrdinalIgnoreCase))
+        {
+            return !string.IsNullOrWhiteSpace(cert.Thumbprint)
+                ? cert.Thumbprint
+                : cert.SerialNumber;
+        }
+
+        return VietnameseTextNormalizer.NormalizeName(raw);
     }
 
     private static string BuildPriceKey(string sellerTaxCode, string itemName)
@@ -522,5 +585,6 @@ public sealed class ReportService : IReportService
         string SerialNumber,
         string Subject,
         string? CommonName,
-        DateTimeOffset NotAfterUtc);
+        DateTimeOffset NotAfterUtc,
+        DateTimeOffset LatestUsedAtUtc);
 }
