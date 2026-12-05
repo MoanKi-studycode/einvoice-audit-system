@@ -223,6 +223,7 @@ public class ReconciliationServiceTests
         public DbSet<PartnerTaxCache> PartnerTaxCaches => throw new NotImplementedException();
         public DbSet<ReconciliationSession> ReconciliationSessions => new InMemoryDbSet<ReconciliationSession>(SessionsList);
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
+        public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
     }

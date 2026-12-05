@@ -475,6 +475,7 @@ public class InvoiceUploadWorkflowTests
         public DbSet<PartnerTaxCache> PartnerTaxCaches => throw new NotImplementedException();
         public DbSet<ReconciliationSession> ReconciliationSessions => throw new NotImplementedException();
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
+        public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {

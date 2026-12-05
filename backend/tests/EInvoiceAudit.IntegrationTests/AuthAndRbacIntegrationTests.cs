@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -91,6 +92,116 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         afterLogoutReq.Headers.Add("Cookie", secondRefreshCookie);
         var afterLogoutResponse = await client.SendAsync(afterLogoutReq);
         afterLogoutResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task RevokedRefreshToken_Should_Persist_In_PostgreSQL_Across_Backend_Restart_And_Prune_Expired()
+    {
+        string? revokedJti = null;
+        string? secondRevokedJti = null;
+        var expiredJti = $"expired-{Guid.NewGuid():N}";
+
+        try
+        {
+            string refreshCookie;
+            Guid userId;
+
+            using (var clientBeforeRestart = _factory.CreateClient())
+            {
+                var loginResponse = await clientBeforeRestart.PostAsJsonAsync(
+                    "/api/v1/auth/login",
+                    new LoginRequest("admin@local.test", "ChangeMe@123"));
+                loginResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+                var loginDto = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
+                loginDto.Should().NotBeNull();
+                userId = loginDto!.User.Id;
+
+                loginResponse.Headers.TryGetValues("Set-Cookie", out var setCookies).Should().BeTrue();
+                refreshCookie = setCookies!.First(c => c.StartsWith("refreshToken=", StringComparison.Ordinal)).Split(';')[0];
+                revokedJti = ExtractJtiFromRefreshCookie(refreshCookie);
+
+                // Logout persists the refresh token JTI into revoked_refresh_tokens table
+                using var logoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
+                logoutReq.Headers.Add("Cookie", refreshCookie);
+                var logoutResp = await clientBeforeRestart.SendAsync(logoutReq);
+                logoutResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            }
+
+            // Confirm the JTI row is physically stored in PostgreSQL
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var persisted = await db.RevokedRefreshTokens
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Jti == revokedJti);
+
+                persisted.Should().NotBeNull();
+                persisted!.UserId.Should().Be(userId);
+                persisted.ExpiresAt.Should().BeAfter(DateTimeOffset.UtcNow);
+
+                // Seed an already-expired revoked token to verify automatic pruning on next revocation
+                db.RevokedRefreshTokens.Add(new RevokedRefreshToken
+                {
+                    Jti = expiredJti,
+                    UserId = userId,
+                    ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-10),
+                    RevokedAt = DateTimeOffset.UtcNow.AddHours(-1)
+                });
+                await db.SaveChangesAsync();
+            }
+
+            // Start a brand-new host/DI container simulating a full backend container restart
+            using var restartedFactory = new ApiWebApplicationFactory();
+            using var clientAfterRestart = restartedFactory.CreateClient();
+
+            // Reusing the logged-out refresh token MUST still fail with 401 after restart
+            using var replayAfterRestartReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
+            replayAfterRestartReq.Headers.Add("Cookie", refreshCookie);
+            var replayAfterRestartResp = await clientAfterRestart.SendAsync(replayAfterRestartReq);
+            replayAfterRestartResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            replayAfterRestartResp.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+
+            var problemDoc = JsonDocument.Parse(await replayAfterRestartResp.Content.ReadAsStringAsync());
+            problemDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("INVALID_REFRESH_TOKEN");
+
+            // A subsequent revocation prunes expired rows from PostgreSQL
+            var secondLoginResp = await clientAfterRestart.PostAsJsonAsync(
+                "/api/v1/auth/login",
+                new LoginRequest("admin@local.test", "ChangeMe@123"));
+            secondLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            secondLoginResp.Headers.TryGetValues("Set-Cookie", out var secondSetCookies).Should().BeTrue();
+            var secondRefreshCookie = secondSetCookies!.First(c => c.StartsWith("refreshToken=", StringComparison.Ordinal)).Split(';')[0];
+            secondRevokedJti = ExtractJtiFromRefreshCookie(secondRefreshCookie);
+
+            using var secondLogoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
+            secondLogoutReq.Headers.Add("Cookie", secondRefreshCookie);
+            var secondLogoutResp = await clientAfterRestart.SendAsync(secondLogoutReq);
+            secondLogoutResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            using (var scope = restartedFactory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                (await db.RevokedRefreshTokens.AsNoTracking().AnyAsync(x => x.Jti == expiredJti)).Should().BeFalse();
+                (await db.RevokedRefreshTokens.AsNoTracking().AnyAsync(x => x.Jti == revokedJti)).Should().BeTrue();
+                (await db.RevokedRefreshTokens.AsNoTracking().AnyAsync(x => x.Jti == secondRevokedJti)).Should().BeTrue();
+            }
+        }
+        finally
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var cleanupJtis = new[] { revokedJti, secondRevokedJti, expiredJti }
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .ToArray();
+            var rows = await db.RevokedRefreshTokens
+                .Where(x => cleanupJtis.Contains(x.Jti))
+                .ToListAsync();
+            if (rows.Count > 0)
+            {
+                db.RevokedRefreshTokens.RemoveRange(rows);
+                await db.SaveChangesAsync();
+            }
+        }
     }
 
     [Fact]
@@ -225,5 +336,14 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client.SendAsync(req);
+    }
+
+    private static string ExtractJtiFromRefreshCookie(string cookiePair)
+    {
+        var separatorIndex = cookiePair.IndexOf('=');
+        separatorIndex.Should().BeGreaterThan(0);
+        var rawToken = cookiePair[(separatorIndex + 1)..];
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(rawToken);
+        return jwt.Claims.First(c => c.Type == JwtRegisteredClaimNames.Jti).Value;
     }
 }
