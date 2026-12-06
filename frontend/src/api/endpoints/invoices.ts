@@ -8,6 +8,7 @@ import type {
   InvoiceListQuery,
   InvoiceListResponse,
   ManualKeyRequest,
+  RestoreInvoiceResponse,
   SoftDeleteInvoiceRequest,
   SoftDeleteInvoiceResponse,
 } from '../../types';
@@ -65,6 +66,11 @@ export const invoicesApi = {
     const { data } = await apiClient.delete<SoftDeleteInvoiceResponse>(`/invoices/${id}`, {
       data: request,
     });
+    return data;
+  },
+
+  async restore(id: string): Promise<RestoreInvoiceResponse> {
+    const { data } = await apiClient.post<RestoreInvoiceResponse>(`/invoices/${id}/restore`);
     return data;
   },
 

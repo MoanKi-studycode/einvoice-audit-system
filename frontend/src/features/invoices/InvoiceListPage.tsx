@@ -10,6 +10,7 @@ import {
   FileTextOutlined,
   InfoCircleOutlined,
   ReloadOutlined,
+  RollbackOutlined,
   SearchOutlined,
 } from '@ant-design/icons';
 import {
@@ -20,10 +21,12 @@ import {
   Form,
   Input,
   Modal,
+  Popconfirm,
   Row,
   Select,
   Space,
   Statistic,
+  Switch,
   Table,
   Tag,
   Tooltip,
@@ -37,7 +40,7 @@ import { MaskedField } from '../../components/MaskedField';
 import { AuditStatusBadge, DirectionBadge, LifecycleStatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import type { AuditStatus, InvoiceDirection, InvoiceListItemDto, InvoiceListQuery } from '../../types';
-import { formatCurrency, formatDate, triggerBlobDownload } from '../../utils/format';
+import { formatCurrency, formatDate, formatDateTimeVn, triggerBlobDownload } from '../../utils/format';
 
 const { RangePicker } = DatePicker;
 
@@ -46,7 +49,7 @@ interface SoftDeleteFormValues {
 }
 
 export function InvoiceListPage() {
-  const { canWrite } = useAuth();
+  const { canWrite, isAdmin } = useAuth();
   const queryClient = useQueryClient();
 
   const [direction, setDirection] = useState<InvoiceDirection | undefined>(undefined);
@@ -54,11 +57,13 @@ export function InvoiceListPage() {
   const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [includeDeleted, setIncludeDeleted] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
 
   const [deleteTarget, setDeleteTarget] = useState<InvoiceListItemDto | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [deleteForm] = Form.useForm<SoftDeleteFormValues>();
 
   const queryParams: InvoiceListQuery = {
@@ -67,6 +72,7 @@ export function InvoiceListPage() {
     fromDate: dateRange?.[0] ? dateRange[0].format('YYYY-MM-DD') : undefined,
     toDate: dateRange?.[1] ? dateRange[1].format('YYYY-MM-DD') : undefined,
     search: appliedSearch || undefined,
+    includeDeleted: isAdmin && includeDeleted ? true : undefined,
     page,
     pageSize,
   };
@@ -97,6 +103,21 @@ export function InvoiceListPage() {
     },
   });
 
+  const restoreMutation = useMutation({
+    mutationFn: (id: string) => invoicesApi.restore(id),
+    onMutate: (id) => {
+      setRestoringId(id);
+    },
+    onSuccess: () => {
+      message.success('Đã khôi phục hóa đơn thành công và ghi nhận vào nhật ký kiểm toán.');
+      void queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      void queryClient.invalidateQueries({ queryKey: ['reports-summary'] });
+    },
+    onSettled: () => {
+      setRestoringId(null);
+    },
+  });
+
   const handleConfirmSoftDelete = async () => {
     if (!deleteTarget) {
       return;
@@ -119,12 +140,19 @@ export function InvoiceListPage() {
       width: 170,
       render: (_, record) => (
         <Space direction="vertical" size={0}>
-          <Link to={`/invoices/${record.id}`}>
-            <Typography.Text strong style={{ color: '#1677ff' }}>
+          {record.isDeleted ? (
+            <Typography.Text delete type="secondary" strong>
               {record.templateCode}
               {record.serialCode} — {record.invoiceNumber}
             </Typography.Text>
-          </Link>
+          ) : (
+            <Link to={`/invoices/${record.id}`}>
+              <Typography.Text strong style={{ color: '#1677ff' }}>
+                {record.templateCode}
+                {record.serialCode} — {record.invoiceNumber}
+              </Typography.Text>
+            </Link>
+          )}
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             Ngày lập: {formatDate(record.issueDate)}
           </Typography.Text>
@@ -192,9 +220,27 @@ export function InvoiceListPage() {
       width: 175,
       render: (_, record) => (
         <Space direction="vertical" size={4}>
-          <AuditStatusBadge status={record.auditStatus} />
-          {record.lifecycleStatus !== 'ORIGINAL' && (
-            <LifecycleStatusBadge status={record.lifecycleStatus} />
+          {record.isDeleted ? (
+            <>
+              <Tag color="red">Đã xóa mềm</Tag>
+              {record.deletedReason && (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Lý do: {record.deletedReason}
+                </Typography.Text>
+              )}
+              {record.deletedAt && (
+                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                  Xóa lúc: {formatDateTimeVn(record.deletedAt)}
+                </Typography.Text>
+              )}
+            </>
+          ) : (
+            <>
+              <AuditStatusBadge status={record.auditStatus} />
+              {record.lifecycleStatus !== 'ORIGINAL' && (
+                <LifecycleStatusBadge status={record.lifecycleStatus} />
+              )}
+            </>
           )}
         </Space>
       ),
@@ -202,31 +248,51 @@ export function InvoiceListPage() {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 120,
+      width: 130,
       fixed: 'right',
-      render: (_, record) => (
-        <Space size="small">
-          <Link to={`/invoices/${record.id}`}>
-            <Tooltip title="Xem chi tiết">
-              <Button type="link" size="small" icon={<EyeOutlined />} />
-            </Tooltip>
-          </Link>
-          {canWrite && (
-            <Tooltip title="Xóa mềm hóa đơn">
+      render: (_, record) =>
+        record.isDeleted ? (
+          isAdmin ? (
+            <Popconfirm
+              title="Khôi phục hóa đơn này?"
+              description="Hóa đơn sẽ trở lại danh sách hoạt động và báo cáo nếu không trùng khóa với hóa đơn khác."
+              okText="Khôi phục"
+              cancelText="Hủy"
+              onConfirm={() => restoreMutation.mutate(record.id)}
+            >
               <Button
                 type="link"
-                danger
                 size="small"
-                icon={<DeleteOutlined />}
-                onClick={() => {
-                  setDeleteTarget(record);
-                  deleteForm.resetFields();
-                }}
-              />
-            </Tooltip>
-          )}
-        </Space>
-      ),
+                icon={<RollbackOutlined />}
+                loading={restoringId === record.id}
+              >
+                Khôi phục
+              </Button>
+            </Popconfirm>
+          ) : null
+        ) : (
+          <Space size="small">
+            <Link to={`/invoices/${record.id}`}>
+              <Tooltip title="Xem chi tiết">
+                <Button type="link" size="small" icon={<EyeOutlined />} />
+              </Tooltip>
+            </Link>
+            {canWrite && (
+              <Tooltip title="Xóa mềm hóa đơn">
+                <Button
+                  type="link"
+                  danger
+                  size="small"
+                  icon={<DeleteOutlined />}
+                  onClick={() => {
+                    setDeleteTarget(record);
+                    deleteForm.resetFields();
+                  }}
+                />
+              </Tooltip>
+            )}
+          </Space>
+        ),
     },
   ];
 
@@ -303,6 +369,22 @@ export function InvoiceListPage() {
               enterButton={<SearchOutlined />}
             />
           </Col>
+
+          {isAdmin && (
+            <Col xs={24}>
+              <Space align="center">
+                <Switch
+                  checked={includeDeleted}
+                  onChange={(checked) => {
+                    setIncludeDeleted(checked);
+                    setSelectedRowKeys([]);
+                    setPage(1);
+                  }}
+                />
+                <Typography.Text>Xem hóa đơn đã xóa mềm (chỉ Quản trị viên)</Typography.Text>
+              </Space>
+            </Col>
+          )}
         </Row>
       </Card>
 
@@ -356,6 +438,9 @@ export function InvoiceListPage() {
           rowSelection={{
             selectedRowKeys,
             onChange: setSelectedRowKeys,
+            getCheckboxProps: (record) => ({
+              disabled: Boolean(record.isDeleted),
+            }),
           }}
           pagination={{
             current: page,

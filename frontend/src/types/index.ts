@@ -103,6 +103,7 @@ export interface InvoiceListQuery {
   search?: string;
   page?: number;
   pageSize?: number;
+  includeDeleted?: boolean;
 }
 
 export interface InvoiceListItemDto {
@@ -130,6 +131,9 @@ export interface InvoiceListItemDto {
   hasXml: boolean;
   hasPdf: boolean;
   createdAt: string;
+  isDeleted?: boolean;
+  deletedReason?: string | null;
+  deletedAt?: string | null;
 }
 
 export interface InvoiceListResponse {
@@ -229,6 +233,12 @@ export interface SoftDeleteInvoiceResponse {
   isDeleted: boolean;
   deletedReason: string;
   deletedAt: string;
+}
+
+export interface RestoreInvoiceResponse {
+  id: string;
+  isDeleted: boolean;
+  restoredAt: string;
 }
 
 export interface ExportZipRequest {
