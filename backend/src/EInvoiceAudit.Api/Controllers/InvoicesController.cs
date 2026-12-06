@@ -58,6 +58,7 @@ public sealed class InvoicesController : ControllerBase
 
     [HttpGet]
     [ProducesResponseType(typeof(InvoiceListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<InvoiceListResponse>> List(
         [FromQuery] InvoiceDirection? direction,
         [FromQuery] AuditStatus? status,
@@ -66,9 +67,10 @@ public sealed class InvoicesController : ControllerBase
         [FromQuery] string? search,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
+        [FromQuery] bool includeDeleted = false,
         CancellationToken cancellationToken = default)
     {
-        var query = new InvoiceListQuery(direction, status, fromDate, toDate, search, page, pageSize);
+        var query = new InvoiceListQuery(direction, status, fromDate, toDate, search, page, pageSize, includeDeleted);
         var response = await _invoiceService.ListAsync(query, cancellationToken);
         return Ok(response);
     }
@@ -149,6 +151,19 @@ public sealed class InvoicesController : ControllerBase
         }
 
         var response = await _invoiceService.SoftDeleteAsync(id, request, cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpPost("{id:guid}/restore")]
+    [Authorize(Policy = AuthPolicies.RequireAdmin)]
+    [ProducesResponseType(typeof(RestoreInvoiceResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<RestoreInvoiceResponse>> Restore(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await _invoiceService.RestoreAsync(id, cancellationToken);
         return Ok(response);
     }
 

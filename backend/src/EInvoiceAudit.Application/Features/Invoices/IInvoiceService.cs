@@ -16,6 +16,8 @@ public interface IInvoiceService
 
     Task<SoftDeleteInvoiceResponse> SoftDeleteAsync(Guid invoiceId, SoftDeleteInvoiceRequest request, CancellationToken cancellationToken = default);
 
+    Task<RestoreInvoiceResponse> RestoreAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+
     Task<BinaryFileResponse> DownloadFileAsync(Guid invoiceId, Guid fileId, CancellationToken cancellationToken = default);
 
     Task<BinaryFileResponse> ExportZipAsync(ExportZipRequest request, CancellationToken cancellationToken = default);

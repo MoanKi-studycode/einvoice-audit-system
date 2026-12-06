@@ -37,7 +37,8 @@ public sealed record InvoiceListQuery(
     DateOnly? ToDate = null,
     string? Search = null,
     int Page = 1,
-    int PageSize = 20);
+    int PageSize = 20,
+    bool IncludeDeleted = false);
 
 public sealed record InvoiceListItemDto(
     Guid Id,
@@ -63,7 +64,10 @@ public sealed record InvoiceListItemDto(
     string AuditStatus,
     bool HasXml,
     bool HasPdf,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsDeleted = false,
+    string? DeletedReason = null,
+    DateTimeOffset? DeletedAt = null);
 
 public sealed record InvoiceListResponse(
     IReadOnlyList<InvoiceListItemDto> Items,
@@ -154,6 +158,11 @@ public sealed record SoftDeleteInvoiceResponse(
     bool IsDeleted,
     string DeletedReason,
     DateTimeOffset DeletedAt);
+
+public sealed record RestoreInvoiceResponse(
+    Guid Id,
+    bool IsDeleted,
+    DateTimeOffset RestoredAt);
 
 public sealed record ExportZipRequest(IReadOnlyList<Guid> InvoiceIds);
 

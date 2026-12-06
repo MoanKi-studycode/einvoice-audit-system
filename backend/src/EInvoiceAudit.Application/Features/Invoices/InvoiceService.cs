@@ -62,6 +62,14 @@ public sealed class InvoiceService : IInvoiceService
     public async Task<InvoiceListResponse> ListAsync(InvoiceListQuery query, CancellationToken cancellationToken = default)
     {
         var (companyId, _) = RequireAuthenticatedContext();
+        if (query.IncludeDeleted && _currentUser.Role != UserRole.ADMIN)
+        {
+            throw new DomainException(
+                "FORBIDDEN",
+                "Only administrators can view soft-deleted invoices.",
+                403);
+        }
+
         var (_, settings) = await GetCompanyAndSettingsAsync(companyId, cancellationToken);
         var shouldMask = _dataMaskingService.ShouldMask(_currentUser.Role, settings);
 
@@ -70,7 +78,7 @@ public sealed class InvoiceService : IInvoiceService
 
         var baseQuery = _dbContext.Invoices
             .AsNoTracking()
-            .Where(i => i.CompanyId == companyId && !i.IsDeleted);
+            .Where(i => i.CompanyId == companyId && (query.IncludeDeleted || !i.IsDeleted));
 
         if (query.Direction.HasValue)
         {
@@ -110,13 +118,21 @@ public sealed class InvoiceService : IInvoiceService
         var totalAmountSum = totalCount == 0
             ? 0m
             : await baseQuery
-                .Where(i => i.LifecycleStatus != LifecycleStatus.REPLACED &&
+                .Where(i => !i.IsDeleted &&
+                            i.LifecycleStatus != LifecycleStatus.REPLACED &&
                             i.LifecycleStatus != LifecycleStatus.CANCELLED)
                 .SumAsync(i => (decimal?)i.TotalAmount, cancellationToken) ?? 0m;
 
-        var rows = await baseQuery
-            .OrderByDescending(i => i.IssueDate)
-            .ThenByDescending(i => i.CreatedAt)
+        var orderedQuery = query.IncludeDeleted
+            ? baseQuery
+                .OrderByDescending(i => i.IsDeleted)
+                .ThenByDescending(i => i.IssueDate)
+                .ThenByDescending(i => i.CreatedAt)
+            : baseQuery
+                .OrderByDescending(i => i.IssueDate)
+                .ThenByDescending(i => i.CreatedAt);
+
+        var rows = await orderedQuery
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(i => new
@@ -151,7 +167,10 @@ public sealed class InvoiceService : IInvoiceService
             AuditStatus: r.Invoice.AuditStatus.ToString(),
             HasXml: r.HasXml,
             HasPdf: r.HasPdf,
-            CreatedAt: r.Invoice.CreatedAt)).ToList();
+            CreatedAt: r.Invoice.CreatedAt,
+            IsDeleted: r.Invoice.IsDeleted,
+            DeletedReason: r.Invoice.DeletedReason,
+            DeletedAt: r.Invoice.DeletedAt)).ToList();
 
         return new InvoiceListResponse(items, totalCount, totalAmountSum, page, pageSize);
     }
@@ -653,6 +672,97 @@ public sealed class InvoiceService : IInvoiceService
             cancellationToken);
 
         return new SoftDeleteInvoiceResponse(invoice.Id, invoice.IsDeleted, reason, now);
+    }
+
+    public async Task<RestoreInvoiceResponse> RestoreAsync(
+        Guid invoiceId,
+        CancellationToken cancellationToken = default)
+    {
+        var (companyId, userId) = RequireAuthenticatedContext();
+        if (_currentUser.Role != UserRole.ADMIN)
+        {
+            throw new DomainException(
+                "FORBIDDEN",
+                "Only administrators can restore soft-deleted invoices.",
+                403);
+        }
+
+        var invoice = await _dbContext.Invoices
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId, cancellationToken)
+            ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
+
+        if (!invoice.IsDeleted)
+        {
+            throw new DomainException(
+                "INVOICE_NOT_DELETED",
+                "Invoice is already active and does not need restoration.",
+                400);
+        }
+
+        // Prevent violating ux_invoices_unique_active against another active invoice
+        var hasExactKeyConflict = await _dbContext.Invoices
+            .AsNoTracking()
+            .AnyAsync(i => i.CompanyId == companyId &&
+                           !i.IsDeleted &&
+                           i.Id != invoice.Id &&
+                           i.SellerTaxCode == invoice.SellerTaxCode &&
+                           i.TemplateCode == invoice.TemplateCode &&
+                           i.SerialCode == invoice.SerialCode &&
+                           i.InvoiceNumber == invoice.InvoiceNumber,
+                cancellationToken);
+
+        if (hasExactKeyConflict)
+        {
+            throw new DuplicateInvoiceException(invoice.GetInvoiceKey());
+        }
+
+        var conflictingActive = await InvoiceAuditPersistenceHelper.FindMatchingActiveInvoiceAsync(
+            _dbContext,
+            companyId,
+            invoice.SellerTaxCode,
+            invoice.TemplateCode,
+            invoice.SerialCode,
+            invoice.InvoiceNumber,
+            lookupCode: null,
+            excludeInvoiceId: invoice.Id,
+            cancellationToken: cancellationToken);
+
+        if (conflictingActive is not null)
+        {
+            throw new DuplicateInvoiceException(invoice.GetInvoiceKey());
+        }
+
+        var previousDeletedReason = invoice.DeletedReason;
+        var previousDeletedAt = invoice.DeletedAt;
+        var now = DateTimeOffset.UtcNow;
+
+        invoice.IsDeleted = false;
+        invoice.DeletedReason = null;
+        invoice.DeletedBy = null;
+        invoice.DeletedAt = null;
+        invoice.UpdatedAt = now;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.WriteAsync(
+            companyId,
+            userId,
+            "RESTORE",
+            "Invoice",
+            invoice.Id.ToString(),
+            new
+            {
+                previousDeletedReason,
+                previousDeletedAt,
+                sellerTaxCode = invoice.SellerTaxCode,
+                templateCode = invoice.TemplateCode,
+                serialCode = invoice.SerialCode,
+                invoiceNumber = invoice.InvoiceNumber
+            },
+            _currentUser.IpAddress,
+            cancellationToken);
+
+        return new RestoreInvoiceResponse(invoice.Id, invoice.IsDeleted, now);
     }
 
     public async Task<BinaryFileResponse> DownloadFileAsync(
