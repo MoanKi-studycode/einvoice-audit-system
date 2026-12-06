@@ -37,6 +37,10 @@ import type {
   RejectedFileItemDto,
   SkippedDuplicateItemDto,
 } from '../../types';
+import {
+  translateUploadRejectedFile,
+  translateUploadWarning,
+} from '../../utils/auditMessageTranslator';
 
 const { Dragger } = Upload;
 
@@ -120,7 +124,7 @@ export function UploadDropzonePage() {
           <Space direction="vertical" size={4}>
             {warnings.map((w, idx) => (
               <Tag key={idx} color="orange" style={{ whiteSpace: 'normal' }}>
-                {w}
+                {translateUploadWarning(w)}
               </Tag>
             ))}
           </Space>
@@ -170,12 +174,29 @@ export function UploadDropzonePage() {
   const rejectedColumns: ColumnsType<RejectedFileItemDto> = [
     { title: 'Tên tệp', dataIndex: 'filename', key: 'filename' },
     {
-      title: 'Mã lỗi',
+      title: 'Loại lỗi',
       dataIndex: 'errorCode',
       key: 'errorCode',
-      render: (code: string) => <Tag color="error">{code}</Tag>,
+      render: (code: string, record) => {
+        const translated = translateUploadRejectedFile(record);
+        return (
+          <Space size={4} wrap>
+            <Tag color="error">{translated.codeLabel}</Tag>
+            {translated.codeLabel !== code && (
+              <Typography.Text type="secondary" code style={{ fontSize: 11 }}>
+                {code}
+              </Typography.Text>
+            )}
+          </Space>
+        );
+      },
     },
-    { title: 'Lý do từ chối', dataIndex: 'reason', key: 'reason' },
+    {
+      title: 'Lý do từ chối',
+      dataIndex: 'reason',
+      key: 'reason',
+      render: (_, record) => translateUploadRejectedFile(record).message,
+    },
   ];
 
   return (

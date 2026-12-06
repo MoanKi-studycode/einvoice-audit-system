@@ -46,6 +46,10 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import type { AuditCheckDto, InvoiceFileDto, InvoiceItemDto, ManualKeyRequest } from '../../types';
 import {
+  formatAuditDetailEntries,
+  translateAuditCheckMessage,
+} from '../../utils/auditMessageTranslator';
+import {
   formatCurrency,
   formatDate,
   formatDateTimeVn,
@@ -67,24 +71,6 @@ interface ManualKeyFormValues {
 
 interface SoftDeleteFormValues {
   reason: string;
-}
-
-function parseDetailsObject(detailsJson: string | null): Record<string, string> | null {
-  if (!detailsJson) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(detailsJson) as Record<string, unknown>;
-    const entries: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed)) {
-      if (v !== null && v !== undefined && String(v).trim() !== '') {
-        entries[k] = String(v);
-      }
-    }
-    return Object.keys(entries).length > 0 ? entries : null;
-  } catch {
-    return null;
-  }
 }
 
 function getCardBorderColor(status: AuditCheckDto['status']): string {
@@ -496,7 +482,8 @@ export function InvoiceDetailPage() {
       >
         <Row gutter={[16, 16]}>
           {invoice.auditChecks.map((check) => {
-            const details = parseDetailsObject(check.detailsJson);
+            const detailEntries = formatAuditDetailEntries(check.detailsJson);
+            const displayMessage = translateAuditCheckMessage(check);
             return (
               <Col xs={24} md={12} xl={8} key={check.id}>
                 <Card
@@ -506,28 +493,32 @@ export function InvoiceDetailPage() {
                   extra={<AuditCheckStatusBadge status={check.status} />}
                 >
                   <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                    <Typography.Text>{check.message}</Typography.Text>
+                    <Typography.Text>{displayMessage}</Typography.Text>
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                       Kiểm tra lúc: {formatDateTimeVn(check.checkedAt)}
                     </Typography.Text>
 
-                    {details && (
+                    {detailEntries.length > 0 && (
                       <div
                         style={{
                           background: '#fafafa',
                           padding: 8,
                           borderRadius: 6,
                           fontSize: 12,
-                          maxHeight: 140,
+                          maxHeight: 160,
                           overflowY: 'auto',
                         }}
                       >
-                        {Object.entries(details).map(([k, v]) => (
-                          <div key={k} style={{ wordBreak: 'break-word' }}>
-                            <Typography.Text type="secondary">{k}: </Typography.Text>
-                            <Typography.Text code style={{ fontSize: 11 }}>
-                              {v}
-                            </Typography.Text>
+                        {detailEntries.map((entry) => (
+                          <div key={entry.key} style={{ wordBreak: 'break-word' }}>
+                            <Typography.Text type="secondary">{entry.label}: </Typography.Text>
+                            {entry.isCode ? (
+                              <Typography.Text code style={{ fontSize: 11 }}>
+                                {entry.value}
+                              </Typography.Text>
+                            ) : (
+                              <Typography.Text style={{ fontSize: 12 }}>{entry.value}</Typography.Text>
+                            )}
                           </div>
                         ))}
                       </div>

@@ -40,6 +40,7 @@ import type {
   ReconciliationRunResponse,
   ReconciliationSessionListItemDto,
 } from '../../types';
+import { translateReconciliationMismatch } from '../../utils/auditMessageTranslator';
 import { formatCurrency, formatDate, formatDateTimeVn } from '../../utils/format';
 
 const { RangePicker } = DatePicker;
@@ -253,7 +254,7 @@ export function ReconciliationPage() {
               )}
             </Space>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {r.reasonMessage}
+              {translateReconciliationMismatch(r)}
             </Typography.Text>
           </Space>
         );
