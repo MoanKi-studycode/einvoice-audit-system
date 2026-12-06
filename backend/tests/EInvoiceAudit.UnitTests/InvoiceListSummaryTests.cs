@@ -6,6 +6,7 @@ using EInvoiceAudit.Application.Features.Invoices;
 using EInvoiceAudit.Application.Features.Reports;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
+using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Infrastructure.Security;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -105,6 +106,160 @@ public class InvoiceListSummaryTests
         reportSummary.TotalAmount.Should().Be(0m);
     }
 
+    [Fact]
+    public async Task ListAsync_With_IncludeDeleted_Should_Return_Deleted_Invoices_For_Admin_And_Exclude_From_TotalAmountSum()
+    {
+        var companyId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+
+        var activeInvoice = CreateInvoice(companyId, "00000101", 500000m, LifecycleStatus.ORIGINAL, isDeleted: false);
+        var deletedInvoice = CreateInvoice(companyId, "00000102", 900000m, LifecycleStatus.ORIGINAL, isDeleted: true);
+        deletedInvoice.DeletedReason = "Xóa nhầm hóa đơn";
+        deletedInvoice.DeletedAt = DateTimeOffset.UtcNow.AddHours(-1);
+        db.InvoicesList.AddRange(new[] { activeInvoice, deletedInvoice });
+
+        var adminUser = new FakeCurrentUser(companyId, adminId, UserRole.ADMIN);
+        var invoiceService = CreateInvoiceService(db, adminUser, new DataMaskingService());
+
+        var result = await invoiceService.ListAsync(new InvoiceListQuery(
+            Direction: InvoiceDirection.INPUT,
+            IncludeDeleted: true));
+
+        result.TotalCount.Should().Be(2);
+        result.Items.Should().HaveCount(2);
+        result.Items[0].Id.Should().Be(deletedInvoice.Id);
+        result.Items[0].IsDeleted.Should().BeTrue();
+        result.Items[0].DeletedReason.Should().Be("Xóa nhầm hóa đơn");
+        result.Items[0].DeletedAt.Should().NotBeNull();
+        // Deleted invoices must NEVER inflate TotalAmountSum
+        result.TotalAmountSum.Should().Be(500000m);
+    }
+
+    [Theory]
+    [InlineData(UserRole.ACCOUNTANT)]
+    [InlineData(UserRole.OWNER)]
+    public async Task ListAsync_With_IncludeDeleted_Should_Throw_403_For_NonAdmin(UserRole role)
+    {
+        var companyId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var invoiceService = CreateInvoiceService(db, new FakeCurrentUser(companyId, Guid.NewGuid(), role), new DataMaskingService());
+
+        var act = () => invoiceService.ListAsync(new InvoiceListQuery(IncludeDeleted: true));
+
+        var ex = (await act.Should().ThrowAsync<DomainException>()).Which;
+        ex.StatusCode.Should().Be(403);
+        ex.ErrorCode.Should().Be("FORBIDDEN");
+    }
+
+    [Fact]
+    public async Task RestoreAsync_Should_Restore_SoftDeleted_Invoice_And_Write_Restore_AuditLog()
+    {
+        var companyId = Guid.NewGuid();
+        var adminId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+
+        var deletedInvoice = CreateInvoice(companyId, "00000201", 350000m, LifecycleStatus.ORIGINAL, isDeleted: true);
+        deletedInvoice.DeletedReason = "Kế toán xóa nhầm";
+        deletedInvoice.DeletedBy = Guid.NewGuid();
+        deletedInvoice.DeletedAt = DateTimeOffset.UtcNow.AddMinutes(-30);
+        db.InvoicesList.Add(deletedInvoice);
+
+        var auditLog = new RecordingAuditLogService();
+        var invoiceService = CreateInvoiceService(
+            db,
+            new FakeCurrentUser(companyId, adminId, UserRole.ADMIN),
+            new DataMaskingService(),
+            auditLog);
+
+        var response = await invoiceService.RestoreAsync(deletedInvoice.Id);
+
+        response.Id.Should().Be(deletedInvoice.Id);
+        response.IsDeleted.Should().BeFalse();
+        deletedInvoice.IsDeleted.Should().BeFalse();
+        deletedInvoice.DeletedReason.Should().BeNull();
+        deletedInvoice.DeletedBy.Should().BeNull();
+        deletedInvoice.DeletedAt.Should().BeNull();
+
+        auditLog.Entries.Should().ContainSingle(e =>
+            e.Action == "RESTORE" &&
+            e.EntityType == "Invoice" &&
+            e.EntityId == deletedInvoice.Id.ToString() &&
+            e.UserId == adminId);
+    }
+
+    [Theory]
+    [InlineData(UserRole.ACCOUNTANT)]
+    [InlineData(UserRole.OWNER)]
+    public async Task RestoreAsync_Should_Throw_403_For_NonAdmin(UserRole role)
+    {
+        var companyId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var deletedInvoice = CreateInvoice(companyId, "00000202", 350000m, LifecycleStatus.ORIGINAL, isDeleted: true);
+        db.InvoicesList.Add(deletedInvoice);
+
+        var invoiceService = CreateInvoiceService(
+            db,
+            new FakeCurrentUser(companyId, Guid.NewGuid(), role),
+            new DataMaskingService(),
+            new RecordingAuditLogService());
+
+        var act = () => invoiceService.RestoreAsync(deletedInvoice.Id);
+
+        var ex = (await act.Should().ThrowAsync<DomainException>()).Which;
+        ex.StatusCode.Should().Be(403);
+        ex.ErrorCode.Should().Be("FORBIDDEN");
+        deletedInvoice.IsDeleted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RestoreAsync_Should_Throw_409_When_Active_Invoice_With_Same_Key_Exists()
+    {
+        var companyId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+
+        var activeInvoice = CreateInvoice(companyId, "00000203", 500000m, LifecycleStatus.ORIGINAL, isDeleted: false);
+        var deletedDuplicate = CreateInvoice(companyId, "00000203", 500000m, LifecycleStatus.ORIGINAL, isDeleted: true);
+        deletedDuplicate.DeletedReason = "Trùng bản cũ";
+        db.InvoicesList.AddRange(new[] { activeInvoice, deletedDuplicate });
+
+        var auditLog = new RecordingAuditLogService();
+        var invoiceService = CreateInvoiceService(
+            db,
+            new FakeCurrentUser(companyId, Guid.NewGuid(), UserRole.ADMIN),
+            new DataMaskingService(),
+            auditLog);
+
+        var act = () => invoiceService.RestoreAsync(deletedDuplicate.Id);
+
+        var ex = (await act.Should().ThrowAsync<DuplicateInvoiceException>()).Which;
+        ex.StatusCode.Should().Be(409);
+        ex.ErrorCode.Should().Be("DUPLICATE_INVOICE");
+        deletedDuplicate.IsDeleted.Should().BeTrue();
+        auditLog.Entries.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RestoreAsync_Should_Throw_400_When_Invoice_Is_Already_Active()
+    {
+        var companyId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var activeInvoice = CreateInvoice(companyId, "00000204", 500000m, LifecycleStatus.ORIGINAL, isDeleted: false);
+        db.InvoicesList.Add(activeInvoice);
+
+        var invoiceService = CreateInvoiceService(
+            db,
+            new FakeCurrentUser(companyId, Guid.NewGuid(), UserRole.ADMIN),
+            new DataMaskingService(),
+            new RecordingAuditLogService());
+
+        var act = () => invoiceService.RestoreAsync(activeInvoice.Id);
+
+        var ex = (await act.Should().ThrowAsync<DomainException>()).Which;
+        ex.StatusCode.Should().Be(400);
+        ex.ErrorCode.Should().Be("INVOICE_NOT_DELETED");
+    }
+
     private static FakeAppDbContext CreateSeededDb(Guid companyId)
     {
         var db = new FakeAppDbContext();
@@ -121,7 +276,8 @@ public class InvoiceListSummaryTests
     private static InvoiceService CreateInvoiceService(
         IAppDbContext db,
         ICurrentUser currentUser,
-        IDataMaskingService masking) => new(
+        IDataMaskingService masking,
+        IAuditLogService? auditLogService = null) => new(
             db,
             currentUser,
             null!,
@@ -131,7 +287,7 @@ public class InvoiceListSummaryTests
             null!,
             null!,
             masking,
-            null!,
+            auditLogService ?? new RecordingAuditLogService(),
             null!,
             null!,
             null!);
@@ -164,18 +320,38 @@ public class InvoiceListSummaryTests
 
     private sealed class FakeCurrentUser : ICurrentUser
     {
-        public FakeCurrentUser(Guid companyId, Guid userId)
+        public FakeCurrentUser(Guid companyId, Guid userId, UserRole role = UserRole.ACCOUNTANT)
         {
             CompanyId = companyId;
             UserId = userId;
+            Role = role;
         }
 
         public Guid? UserId { get; }
         public Guid? CompanyId { get; }
-        public string? Email => "accountant@local.test";
-        public UserRole? Role => UserRole.ACCOUNTANT;
+        public string? Email => Role == UserRole.ADMIN ? "admin@local.test" : "accountant@local.test";
+        public UserRole? Role { get; }
         public string? IpAddress => "127.0.0.1";
         public bool IsAuthenticated => true;
+    }
+
+    private sealed class RecordingAuditLogService : IAuditLogService
+    {
+        public List<(Guid CompanyId, Guid? UserId, string Action, string EntityType, string? EntityId)> Entries { get; } = new();
+
+        public Task WriteAsync(
+            Guid companyId,
+            Guid? userId,
+            string action,
+            string entityType,
+            string? entityId,
+            object? payload,
+            string? ipAddress,
+            CancellationToken cancellationToken = default)
+        {
+            Entries.Add((companyId, userId, action, entityType, entityId));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeAppDbContext : IAppDbContext
