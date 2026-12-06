@@ -3,10 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeftOutlined,
+  CloseOutlined,
   CloudUploadOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
+  EyeOutlined,
   FilePdfOutlined,
   FileTextOutlined,
   ReloadOutlined,
@@ -96,6 +98,26 @@ export function InvoiceDetailPage() {
   const [deleteForm] = Form.useForm<SoftDeleteFormValues>();
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
+  const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
+  const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
+  const [pdfPreviewFile, setPdfPreviewFile] = useState<InvoiceFileDto | null>(null);
+  const [pdfPreviewLoading, setPdfPreviewLoading] = useState(false);
+  const [pdfPreviewError, setPdfPreviewError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pdfPreviewUrl) {
+        window.URL.revokeObjectURL(pdfPreviewUrl);
+      }
+    };
+  }, [pdfPreviewUrl]);
+
+  useEffect(() => {
+    setPdfPreviewOpen(false);
+    setPdfPreviewFile(null);
+    setPdfPreviewError(null);
+    setPdfPreviewUrl(null);
+  }, [id]);
 
   const { data: invoice, isLoading } = useQuery({
     queryKey: ['invoice', id],
@@ -174,6 +196,42 @@ export function InvoiceDetailPage() {
     }
   };
 
+  const handleClosePdfPreview = () => {
+    setPdfPreviewOpen(false);
+    setPdfPreviewError(null);
+    setPdfPreviewFile(null);
+    setPdfPreviewUrl(null);
+  };
+
+  const handleOpenPdfPreview = async (targetFile: InvoiceFileDto) => {
+    if (!id) {
+      return;
+    }
+    if (pdfPreviewOpen && pdfPreviewFile?.id === targetFile.id && pdfPreviewUrl) {
+      handleClosePdfPreview();
+      return;
+    }
+
+    setPdfPreviewOpen(true);
+    setPdfPreviewFile(targetFile);
+    setPdfPreviewError(null);
+    setPdfPreviewLoading(true);
+    try {
+      const downloaded = await invoicesApi.downloadFile(id, targetFile.id, targetFile.originalFilename);
+      const pdfBlob =
+        downloaded.blob.type === 'application/pdf'
+          ? downloaded.blob
+          : new Blob([downloaded.blob], { type: 'application/pdf' });
+      const nextUrl = window.URL.createObjectURL(pdfBlob);
+      setPdfPreviewUrl(nextUrl);
+    } catch {
+      setPdfPreviewUrl(null);
+      setPdfPreviewError('Không thể tải bản xem trước PDF. Vui lòng thử lại hoặc tải tệp gốc về máy.');
+    } finally {
+      setPdfPreviewLoading(false);
+    }
+  };
+
   const handleManualKeySubmit = (values: ManualKeyFormValues) => {
     const payload: ManualKeyRequest = {
       sellerTaxCode: values.sellerTaxCode.trim(),
@@ -202,7 +260,12 @@ export function InvoiceDetailPage() {
   }
 
   const hasXml = invoice.files.some((f) => f.fileType === 'XML');
+  const latestPdfFile =
+    invoice.files
+      .filter((f) => f.fileType === 'PDF')
+      .sort((a, b) => dayjs(b.uploadedAt).valueOf() - dayjs(a.uploadedAt).valueOf())[0] ?? null;
   const hasUnverifiedExternal = invoice.auditChecks.some((c) => c.status === 'UNVERIFIED_EXTERNAL');
+  const showManualReviewForm = canWrite && invoice.auditStatus === 'MANUAL_REVIEW';
 
   const itemColumns: ColumnsType<InvoiceItemDto> = [
     { title: 'STT', dataIndex: 'lineNo', key: 'lineNo', width: 60, align: 'center' },
@@ -298,20 +361,32 @@ export function InvoiceDetailPage() {
       render: (ts: string) => formatDateTimeVn(ts),
     },
     {
-      title: 'Tải xuống',
+      title: 'Thao tác',
       key: 'download',
-      width: 130,
+      width: 220,
       render: (_, record) => (
-        <Button
-          type="primary"
-          ghost
-          size="small"
-          icon={<DownloadOutlined />}
-          loading={downloadingFileId === record.id}
-          onClick={() => void handleDownloadFile(record)}
-        >
-          Tải tệp gốc
-        </Button>
+        <Space size="small">
+          {record.fileType === 'PDF' && (
+            <Button
+              size="small"
+              icon={<EyeOutlined />}
+              loading={pdfPreviewLoading && pdfPreviewFile?.id === record.id}
+              onClick={() => void handleOpenPdfPreview(record)}
+            >
+              {pdfPreviewOpen && pdfPreviewFile?.id === record.id ? 'Đóng' : 'Xem trước'}
+            </Button>
+          )}
+          <Button
+            type="primary"
+            ghost
+            size="small"
+            icon={<DownloadOutlined />}
+            loading={downloadingFileId === record.id}
+            onClick={() => void handleDownloadFile(record)}
+          >
+            Tải tệp gốc
+          </Button>
+        </Space>
       ),
     },
   ];
@@ -333,6 +408,19 @@ export function InvoiceDetailPage() {
         </Space>
 
         <Space wrap>
+          {latestPdfFile && (
+            <Button
+              type={pdfPreviewOpen ? 'default' : 'primary'}
+              ghost={!pdfPreviewOpen}
+              icon={pdfPreviewOpen ? <CloseOutlined /> : <EyeOutlined />}
+              loading={pdfPreviewLoading}
+              onClick={() =>
+                pdfPreviewOpen ? handleClosePdfPreview() : void handleOpenPdfPreview(latestPdfFile)
+              }
+            >
+              {pdfPreviewOpen ? 'Đóng xem trước PDF' : 'Xem trước PDF'}
+            </Button>
+          )}
           {canWrite && hasXml && (
             <Button
               type={hasUnverifiedExternal ? 'primary' : 'default'}
@@ -387,87 +475,183 @@ export function InvoiceDetailPage() {
         </Card>
       )}
 
-      {/* Manual Key Form for MANUAL_REVIEW (or PENDING_XML) */}
-      {canWrite && invoice.auditStatus === 'MANUAL_REVIEW' && (
+      {/* Manual Key Form (with side-by-side inline PDF preview when opened) */}
+      {showManualReviewForm && (
+        <Row gutter={[16, 16]} align="stretch">
+          {pdfPreviewOpen && latestPdfFile && (
+            <Col xs={24} xl={12}>
+              <Card
+                title={
+                  <Space>
+                    <FilePdfOutlined style={{ color: '#fa541c' }} />
+                    <span>Xem trước PDF: {pdfPreviewFile?.originalFilename ?? latestPdfFile.originalFilename}</span>
+                  </Space>
+                }
+                extra={
+                  <Space size="small">
+                    {pdfPreviewUrl && (
+                      <Button size="small" href={pdfPreviewUrl} target="_blank" rel="noopener noreferrer">
+                        Mở tab mới
+                      </Button>
+                    )}
+                    <Button size="small" icon={<CloseOutlined />} onClick={handleClosePdfPreview}>
+                      Đóng
+                    </Button>
+                  </Space>
+                }
+                style={{ height: '100%' }}
+              >
+                {pdfPreviewLoading ? (
+                  <div style={{ padding: 64, textAlign: 'center' }}>
+                    <Spin tip="Đang tải tệp PDF..." />
+                  </div>
+                ) : pdfPreviewError ? (
+                  <Alert type="error" showIcon message={pdfPreviewError} />
+                ) : pdfPreviewUrl ? (
+                  <iframe
+                    src={pdfPreviewUrl}
+                    title={`Xem trước PDF ${pdfPreviewFile?.originalFilename ?? latestPdfFile.originalFilename}`}
+                    style={{ width: '100%', height: 600, border: '1px solid #f0f0f0', borderRadius: 6 }}
+                  />
+                ) : null}
+              </Card>
+            </Col>
+          )}
+          <Col xs={24} xl={pdfPreviewOpen && latestPdfFile ? 12 : 24}>
+            <Card
+              title={
+                <Space>
+                  <EditOutlined />
+                  <span>Nhập khóa hóa đơn thủ công (PDF scan không đọc được chữ)</span>
+                </Space>
+              }
+              extra={
+                latestPdfFile && !pdfPreviewOpen ? (
+                  <Button
+                    type="primary"
+                    ghost
+                    size="small"
+                    icon={<EyeOutlined />}
+                    loading={pdfPreviewLoading}
+                    onClick={() => void handleOpenPdfPreview(latestPdfFile)}
+                  >
+                    Xem trước PDF để đối chiếu
+                  </Button>
+                ) : undefined
+              }
+              style={{ height: '100%' }}
+            >
+              <Form<ManualKeyFormValues> form={manualForm} layout="vertical" onFinish={handleManualKeySubmit}>
+                <Row gutter={16}>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 6}>
+                    <Form.Item
+                      label="MST người bán"
+                      name="sellerTaxCode"
+                      rules={[{ required: true, message: 'Vui lòng nhập MST người bán' }]}
+                    >
+                      <Input placeholder="VD: 056169000243" />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 4}>
+                    <Form.Item
+                      label="Mẫu số"
+                      name="templateCode"
+                      rules={[{ required: true, message: 'Nhập mẫu số' }]}
+                    >
+                      <Input placeholder="VD: 1 hoặc 2" />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 6}>
+                    <Form.Item
+                      label="Ký hiệu"
+                      name="serialCode"
+                      rules={[{ required: true, message: 'Nhập ký hiệu' }]}
+                    >
+                      <Input placeholder="VD: C26MYY" />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 8}>
+                    <Form.Item
+                      label="Số hóa đơn"
+                      name="invoiceNumber"
+                      rules={[{ required: true, message: 'Nhập số hóa đơn' }]}
+                    >
+                      <Input placeholder="VD: 00000913" />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 6}>
+                    <Form.Item
+                      label="Ngày lập hóa đơn"
+                      name="issueDate"
+                      rules={[{ required: true, message: 'Chọn ngày lập' }]}
+                    >
+                      <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 6}>
+                    <Form.Item
+                      label="Tổng tiền thanh toán (VND)"
+                      name="totalAmount"
+                      rules={[{ required: true, message: 'Nhập tổng tiền' }]}
+                    >
+                      <InputNumber<number> min={0} style={{ width: '100%' }} />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 6}>
+                    <Form.Item label="Tên người bán" name="sellerName">
+                      <Input placeholder="Tên đơn vị bán hàng" />
+                    </Form.Item>
+                  </Col>
+                  <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 6}>
+                    <Form.Item label="Mã tra cứu (nếu có)" name="lookupCode">
+                      <Input placeholder="Mã tra cứu" />
+                    </Form.Item>
+                  </Col>
+                </Row>
+                <Button type="primary" htmlType="submit" loading={manualKeyMutation.isPending}>
+                  Lưu khóa thủ công &amp; Tự động ghép cặp
+                </Button>
+              </Form>
+            </Card>
+          </Col>
+        </Row>
+      )}
+
+      {/* Standalone Inline PDF Preview for non-MANUAL_REVIEW invoices */}
+      {!showManualReviewForm && pdfPreviewOpen && latestPdfFile && (
         <Card
           title={
             <Space>
-              <EditOutlined />
-              <span>Nhập khóa hóa đơn thủ công (PDF scan không đọc được chữ)</span>
+              <FilePdfOutlined style={{ color: '#fa541c' }} />
+              <span>Xem trước bản thể hiện PDF: {pdfPreviewFile?.originalFilename ?? latestPdfFile.originalFilename}</span>
+            </Space>
+          }
+          extra={
+            <Space size="small">
+              {pdfPreviewUrl && (
+                <Button size="small" href={pdfPreviewUrl} target="_blank" rel="noopener noreferrer">
+                  Mở tab mới
+                </Button>
+              )}
+              <Button size="small" icon={<CloseOutlined />} onClick={handleClosePdfPreview}>
+                Đóng xem trước
+              </Button>
             </Space>
           }
         >
-          <Form<ManualKeyFormValues> form={manualForm} layout="vertical" onFinish={handleManualKeySubmit}>
-            <Row gutter={16}>
-              <Col xs={24} sm={12} md={6}>
-                <Form.Item
-                  label="MST người bán"
-                  name="sellerTaxCode"
-                  rules={[{ required: true, message: 'Vui lòng nhập MST người bán' }]}
-                >
-                  <Input placeholder="VD: 056169000243" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={4}>
-                <Form.Item
-                  label="Mẫu số"
-                  name="templateCode"
-                  rules={[{ required: true, message: 'Nhập mẫu số' }]}
-                >
-                  <Input placeholder="VD: 1 hoặc 2" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Form.Item
-                  label="Ký hiệu"
-                  name="serialCode"
-                  rules={[{ required: true, message: 'Nhập ký hiệu' }]}
-                >
-                  <Input placeholder="VD: C26MYY" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={8}>
-                <Form.Item
-                  label="Số hóa đơn"
-                  name="invoiceNumber"
-                  rules={[{ required: true, message: 'Nhập số hóa đơn' }]}
-                >
-                  <Input placeholder="VD: 00000913" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Form.Item
-                  label="Ngày lập hóa đơn"
-                  name="issueDate"
-                  rules={[{ required: true, message: 'Chọn ngày lập' }]}
-                >
-                  <DatePicker format="DD/MM/YYYY" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Form.Item
-                  label="Tổng tiền thanh toán (VND)"
-                  name="totalAmount"
-                  rules={[{ required: true, message: 'Nhập tổng tiền' }]}
-                >
-                  <InputNumber<number> min={0} style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Form.Item label="Tên người bán" name="sellerName">
-                  <Input placeholder="Tên đơn vị bán hàng" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12} md={6}>
-                <Form.Item label="Mã tra cứu (nếu có)" name="lookupCode">
-                  <Input placeholder="Mã tra cứu" />
-                </Form.Item>
-              </Col>
-            </Row>
-            <Button type="primary" htmlType="submit" loading={manualKeyMutation.isPending}>
-              Lưu khóa thủ công &amp; Tự động ghép cặp
-            </Button>
-          </Form>
+          {pdfPreviewLoading ? (
+            <div style={{ padding: 64, textAlign: 'center' }}>
+              <Spin tip="Đang tải tệp PDF..." />
+            </div>
+          ) : pdfPreviewError ? (
+            <Alert type="error" showIcon message={pdfPreviewError} />
+          ) : pdfPreviewUrl ? (
+            <iframe
+              src={pdfPreviewUrl}
+              title={`Xem trước PDF ${pdfPreviewFile?.originalFilename ?? latestPdfFile.originalFilename}`}
+              style={{ width: '100%', height: 680, border: '1px solid #f0f0f0', borderRadius: 6 }}
+            />
+          ) : null}
         </Card>
       )}
 
