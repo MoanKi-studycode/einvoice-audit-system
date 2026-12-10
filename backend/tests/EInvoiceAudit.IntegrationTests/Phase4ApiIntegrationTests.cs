@@ -29,8 +29,12 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
     public async Task Upload_Pairing_Idempotency_ManualKey_Download_ExportZip_And_SoftDelete_Should_Work_EndToEnd()
     {
         using var client = _factory.CreateClient();
-        var adminToken = await LoginAndGetAccessTokenAsync(client, "admin@local.test", "ChangeMe@123");
 
+        // Create an isolated temporary Company + ADMIN user so real invoices in the user's default company
+        // (e.g. from E2E smoke tests) never cause SHA-256 or unique-key collisions.
+        Guid testCompanyId = Guid.Empty;
+        Guid testUserId = Guid.Empty;
+        var testEmail = $"upload-e2e-{Guid.NewGuid():N}@local.test";
         var sampleXml913 = ReadSampleFile("2C26MYY_00000913.xml");
         var samplePdf913 = ReadSampleFile("2C26MYY_00000913.pdf");
         var sampleXml914 = ReadSampleFile("2C26MYY_00000914.xml");
@@ -41,6 +45,37 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
         try
         {
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var hasher = scope.ServiceProvider.GetRequiredService<Application.Common.Interfaces.IPasswordHasher>();
+
+                var company = new Company
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "Isolated Upload Test Company",
+                    TaxCode = "056169000243",
+                    LegacyTaxCode = "4201400541"
+                };
+                var user = new User
+                {
+                    Id = Guid.NewGuid(),
+                    CompanyId = company.Id,
+                    Email = testEmail,
+                    PasswordHash = hasher.Hash("TestPass@123"),
+                    FullName = "Upload Test Admin",
+                    Role = UserRole.ADMIN,
+                    IsActive = true
+                };
+                db.Companies.Add(company);
+                db.Users.Add(user);
+                await db.SaveChangesAsync();
+                testCompanyId = company.Id;
+                testUserId = user.Id;
+            }
+
+            var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
+
             // Seed partner_tax_cache so VietQR doesn't stall waiting for external network
             await SeedPartnerTaxCacheAsync("056169000243", "HỘ KINH DOANH LẠI THỊ NGỌC LAN");
             createdCacheTaxCodes.Add("056169000243");
@@ -298,7 +333,201 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
         finally
         {
-            await CleanupInvoicesAndLogsAsync(createdInvoiceIds, Array.Empty<Guid>(), Array.Empty<Guid>(), createdCacheTaxCodes);
+            await CleanupInvoicesAndLogsAsync(
+                createdInvoiceIds,
+                Array.Empty<Guid>(),
+                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId },
+                createdCacheTaxCodes);
+
+            if (testCompanyId != Guid.Empty)
+            {
+                using var scope = _factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var compLogs = await db.AuditLogs.Where(l => l.CompanyId == testCompanyId).ToListAsync();
+                db.AuditLogs.RemoveRange(compLogs);
+                var comp = await db.Companies.FirstOrDefaultAsync(c => c.Id == testCompanyId);
+                if (comp is not null)
+                {
+                    db.Companies.Remove(comp);
+                }
+
+                await db.SaveChangesAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Upload_SoftDelete_And_Reupload_Same_XmlPdf_Pair_With_Output_Direction_Should_Succeed_With_Only_Revocation_Unchecked()
+    {
+        using var client = _factory.CreateClient();
+
+        Guid testCompanyId = Guid.Empty;
+        Guid testUserId = Guid.Empty;
+        var testEmail = $"reupload-e2e-{Guid.NewGuid():N}@local.test";
+        var sampleXml913 = ReadSampleFile("2C26MYY_00000913.xml");
+        var samplePdf913 = ReadSampleFile("2C26MYY_00000913.pdf");
+
+        var createdInvoiceIds = new List<Guid>();
+        var seededCache = false;
+
+        try
+        {
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var hasher = scope.ServiceProvider.GetRequiredService<Application.Common.Interfaces.IPasswordHasher>();
+
+                var company = new Company
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "HỘ KINH DOANH LẠI THỊ NGỌC LAN (Reupload Test)",
+                    TaxCode = "056169000243",
+                    LegacyTaxCode = "4201400541"
+                };
+                var user = new User
+                {
+                    Id = Guid.NewGuid(),
+                    CompanyId = company.Id,
+                    Email = testEmail,
+                    PasswordHash = hasher.Hash("TestPass@123"),
+                    FullName = "Reupload Test Admin",
+                    Role = UserRole.ADMIN,
+                    IsActive = true
+                };
+                db.Companies.Add(company);
+                db.Users.Add(user);
+                await db.SaveChangesAsync();
+                testCompanyId = company.Id;
+                testUserId = user.Id;
+
+                if (!await db.PartnerTaxCaches.AnyAsync(p => p.TaxCode == "056169000243"))
+                {
+                    db.PartnerTaxCaches.Add(new PartnerTaxCache
+                    {
+                        TaxCode = "056169000243",
+                        LegalName = "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+                        Address = "Nha Trang",
+                        RawResponseJson = "{}",
+                        FetchedAt = DateTimeOffset.UtcNow
+                    });
+                    await db.SaveChangesAsync();
+                    seededCache = true;
+                }
+            }
+
+            var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
+
+            // 1. Upload XML + PDF pair mistakenly as INPUT
+            var firstUploadResp = await PostMultipartUploadAsync(
+                client,
+                adminToken,
+                "INPUT",
+                ("2C26MYY_00000913.xml", sampleXml913, "application/xml"),
+                ("2C26MYY_00000913.pdf", samplePdf913, "application/pdf"));
+
+            firstUploadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var firstUpload = await firstUploadResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
+            firstUpload.Should().NotBeNull();
+            firstUpload!.TotalFilesReceived.Should().Be(2);
+            firstUpload.Processed.Should().HaveCount(2);
+            firstUpload.SkippedDuplicates.Should().BeEmpty();
+            firstUpload.Rejected.Should().BeEmpty();
+            firstUpload.Processed.Select(p => p.InvoiceId).Distinct().Should().HaveCount(1);
+
+            var firstInvoiceId = firstUpload.Processed[0].InvoiceId;
+            createdInvoiceIds.Add(firstInvoiceId);
+
+            // 2. Soft-delete the mistakenly uploaded INPUT invoice
+            var deleteResp = await SendJsonWithBearerAsync(
+                client,
+                HttpMethod.Delete,
+                $"/api/v1/invoices/{firstInvoiceId}",
+                adminToken,
+                new SoftDeleteInvoiceRequest("Tải nhầm chiều Đầu vào, cần tải lại sang Đầu ra"));
+
+            deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+            // 3. Re-upload the exact same XML + PDF pair as OUTPUT -> must succeed.
+            //    The test host runs with CA_REVOCATION_MODE=NoCheck (no external OCSP/CRL), so per issue #15 the
+            //    CA_CHAIN check is honestly reported as WARNING (CA_REVOCATION_NOT_CHECKED) and the invoice is WARNING,
+            //    never silently VERIFIED. All other 5 audit layers must PASS.
+            var reuploadResp = await PostMultipartUploadAsync(
+                client,
+                adminToken,
+                "OUTPUT",
+                ("2C26MYY_00000913.xml", sampleXml913, "application/xml"),
+                ("2C26MYY_00000913.pdf", samplePdf913, "application/pdf"));
+
+            reuploadResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var reupload = await reuploadResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
+            reupload.Should().NotBeNull();
+            reupload!.TotalFilesReceived.Should().Be(2);
+            reupload.Processed.Should().HaveCount(2);
+            reupload.SkippedDuplicates.Should().BeEmpty();
+            reupload.Rejected.Should().BeEmpty();
+            reupload.Processed.Select(p => p.InvoiceId).Distinct().Should().HaveCount(1);
+
+            var secondInvoiceId = reupload.Processed[0].InvoiceId;
+            secondInvoiceId.Should().NotBe(firstInvoiceId);
+            createdInvoiceIds.Add(secondInvoiceId);
+            reupload.Processed.Should().OnlyContain(p => p.AuditStatus == "WARNING");
+
+            // 4. Inspect full detail of the re-uploaded OUTPUT invoice
+            var detailResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{secondInvoiceId}", adminToken);
+            detailResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var detail = await detailResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
+            detail.Should().NotBeNull();
+            detail!.Direction.Should().Be("OUTPUT");
+            detail.AuditStatus.Should().Be("WARNING");
+            detail.InvoiceNumber.Should().Be("00000913");
+            detail.Files.Should().HaveCount(2);
+            detail.Files.Select(f => f.FileType).Should().BeEquivalentTo(new[] { "XML", "PDF" });
+            detail.AuditChecks.Should().HaveCount(6);
+            detail.AuditChecks.Where(c => c.CheckCode != "CA_CHAIN").Should().OnlyContain(c => c.Status == "PASS");
+            var caChain = detail.AuditChecks.Should().ContainSingle(c => c.CheckCode == "CA_CHAIN").Subject;
+            caChain.Status.Should().Be("WARNING");
+            caChain.DetailsJson.Should().Contain("CA_REVOCATION_NOT_CHECKED");
+            caChain.DetailsJson.Should().Contain("DISABLED_BY_CONFIG");
+
+            // 5. Confirm both soft-deleted original and new active invoice + their immutable files coexist in DB
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var deletedInv = await db.Invoices.AsNoTracking().Include(i => i.Files).FirstAsync(i => i.Id == firstInvoiceId);
+                var activeInv = await db.Invoices.AsNoTracking().Include(i => i.Files).FirstAsync(i => i.Id == secondInvoiceId);
+
+                deletedInv.IsDeleted.Should().BeTrue();
+                deletedInv.Direction.Should().Be(InvoiceDirection.INPUT);
+                deletedInv.Files.Should().HaveCount(2);
+
+                activeInv.IsDeleted.Should().BeFalse();
+                activeInv.Direction.Should().Be(InvoiceDirection.OUTPUT);
+                activeInv.AuditStatus.Should().Be(AuditStatus.WARNING);
+                activeInv.Files.Should().HaveCount(2);
+            }
+        }
+        finally
+        {
+            await CleanupInvoicesAndLogsAsync(
+                createdInvoiceIds,
+                Array.Empty<Guid>(),
+                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId },
+                seededCache ? new[] { "056169000243" } : Array.Empty<string>());
+
+            if (testCompanyId != Guid.Empty)
+            {
+                using var scope = _factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var compLogs = await db.AuditLogs.Where(l => l.CompanyId == testCompanyId).ToListAsync();
+                db.AuditLogs.RemoveRange(compLogs);
+                var comp = await db.Companies.FirstOrDefaultAsync(c => c.Id == testCompanyId);
+                if (comp is not null)
+                {
+                    db.Companies.Remove(comp);
+                }
+
+                await db.SaveChangesAsync();
+            }
         }
     }
 
