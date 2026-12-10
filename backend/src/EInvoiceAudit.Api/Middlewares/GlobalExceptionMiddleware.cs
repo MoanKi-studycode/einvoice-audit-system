@@ -127,6 +127,13 @@ public sealed class GlobalExceptionMiddleware
                 "DUPLICATE_INVOICE",
                 null),
 
+            "ux_invoice_files_invoice_object_key" => (
+                StatusCodes.Status409Conflict,
+                "Conflict",
+                "This file is already attached to the invoice.",
+                "DUPLICATE_INVOICE_FILE",
+                null),
+
             "ux_users_email" => (
                 StatusCodes.Status409Conflict,
                 "Conflict",
