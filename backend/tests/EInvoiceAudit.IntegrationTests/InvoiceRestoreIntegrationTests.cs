@@ -69,7 +69,7 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
                     TotalAmount = 550000m,
                     LifecycleStatus = LifecycleStatus.ORIGINAL,
                     AuditStatus = AuditStatus.VERIFIED,
-                    IsDeleted = true,
+                    Deleted = true,
                     DeletedReason = "Kế toán xóa nhầm kỳ",
                     DeletedBy = admin.Id,
                     DeletedAt = DateTimeOffset.UtcNow.AddMinutes(-15)
@@ -90,7 +90,7 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
                     TotalAmount = 550000m,
                     LifecycleStatus = LifecycleStatus.ORIGINAL,
                     AuditStatus = AuditStatus.VERIFIED,
-                    IsDeleted = true,
+                    Deleted = true,
                     DeletedReason = "Bản trùng bị xóa",
                     DeletedBy = admin.Id,
                     DeletedAt = DateTimeOffset.UtcNow.AddMinutes(-10)
@@ -139,7 +139,7 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var restored = await db.Invoices.AsNoTracking().FirstAsync(i => i.Id == firstInvoiceId);
-                restored.IsDeleted.Should().BeFalse();
+                restored.Deleted.Should().BeFalse();
                 restored.DeletedReason.Should().BeNull();
                 restored.DeletedBy.Should().BeNull();
                 restored.DeletedAt.Should().BeNull();
@@ -160,8 +160,8 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var stillDeleted = await db.Invoices.AsNoTracking().FirstAsync(i => i.Id == secondConflictInvoiceId);
-                stillDeleted.IsDeleted.Should().BeTrue();
+                var stillDeleted = await db.Invoices.IgnoreQueryFilters().AsNoTracking().FirstAsync(i => i.Id == secondConflictInvoiceId);
+                stillDeleted.Deleted.Should().BeTrue();
             }
         }
         finally

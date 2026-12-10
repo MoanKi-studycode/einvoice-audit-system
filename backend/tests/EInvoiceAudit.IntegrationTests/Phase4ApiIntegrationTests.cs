@@ -302,9 +302,9 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var deletedRow = await db.Invoices.AsNoTracking().FirstOrDefaultAsync(i => i.Id == scannedInvoiceId);
+                var deletedRow = await db.Invoices.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(i => i.Id == scannedInvoiceId);
                 deletedRow.Should().NotBeNull();
-                deletedRow!.IsDeleted.Should().BeTrue();
+                deletedRow!.Deleted.Should().BeTrue();
                 deletedRow.DeletedReason.Should().Be("Hóa đơn nhập nhầm kỳ kiểm thử");
 
                 var hasSoftDeleteLog = await db.AuditLogs.AnyAsync(l =>
@@ -381,16 +381,27 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 testCompanyId = company.Id;
                 testUserId = user.Id;
 
-                if (!await db.PartnerTaxCaches.AnyAsync(p => p.TaxCode == "056169000243"))
+                var cachedPartner = await db.PartnerTaxCaches
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(p => p.TaxCode == "056169000243");
+                if (cachedPartner is null || cachedPartner.Deleted)
                 {
-                    db.PartnerTaxCaches.Add(new PartnerTaxCache
+                    if (cachedPartner is null)
                     {
-                        TaxCode = "056169000243",
-                        LegalName = "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
-                        Address = "Nha Trang",
-                        RawResponseJson = "{}",
-                        FetchedAt = DateTimeOffset.UtcNow
-                    });
+                        db.PartnerTaxCaches.Add(new PartnerTaxCache
+                        {
+                            TaxCode = "056169000243",
+                            LegalName = "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+                            Address = "Nha Trang",
+                            RawResponseJson = "{}",
+                            FetchedAt = DateTimeOffset.UtcNow
+                        });
+                    }
+                    else
+                    {
+                        cachedPartner.Deleted = false;
+                    }
+
                     await db.SaveChangesAsync();
                     seededCache = true;
                 }
@@ -466,14 +477,14 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var deletedInv = await db.Invoices.AsNoTracking().Include(i => i.Files).FirstAsync(i => i.Id == firstInvoiceId);
+                var deletedInv = await db.Invoices.IgnoreQueryFilters().AsNoTracking().Include(i => i.Files).FirstAsync(i => i.Id == firstInvoiceId);
                 var activeInv = await db.Invoices.AsNoTracking().Include(i => i.Files).FirstAsync(i => i.Id == secondInvoiceId);
 
-                deletedInv.IsDeleted.Should().BeTrue();
+                deletedInv.Deleted.Should().BeTrue();
                 deletedInv.Direction.Should().Be(InvoiceDirection.INPUT);
                 deletedInv.Files.Should().HaveCount(2);
 
-                activeInv.IsDeleted.Should().BeFalse();
+                activeInv.Deleted.Should().BeFalse();
                 activeInv.Direction.Should().Be(InvoiceDirection.OUTPUT);
                 activeInv.AuditStatus.Should().Be(AuditStatus.WARNING);
                 activeInv.Files.Should().HaveCount(2);
@@ -898,6 +909,183 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
     }
 
     [Fact]
+    public async Task RetryChecks_And_AttachXml_Should_Supersede_Previous_Runs_And_Expose_Audit_History()
+    {
+        using var client = _factory.CreateClient();
+
+        Guid testCompanyId = Guid.Empty;
+        Guid testUserId = Guid.Empty;
+        var testEmail = $"audit-history-{Guid.NewGuid():N}@local.test";
+        var createdInvoiceIds = new List<Guid>();
+        var createdCacheTaxCodes = new List<string>();
+
+        try
+        {
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var hasher = scope.ServiceProvider.GetRequiredService<Application.Common.Interfaces.IPasswordHasher>();
+                var company = new Company
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "Audit History Test Company",
+                    TaxCode = "056169000243",
+                    LegacyTaxCode = "4201400541"
+                };
+                var user = new User
+                {
+                    Id = Guid.NewGuid(),
+                    CompanyId = company.Id,
+                    Email = testEmail,
+                    PasswordHash = hasher.Hash("TestPass@123"),
+                    FullName = "Audit History Admin",
+                    Role = UserRole.ADMIN,
+                    IsActive = true
+                };
+                db.Companies.Add(company);
+                db.Users.Add(user);
+                await db.SaveChangesAsync();
+                testCompanyId = company.Id;
+                testUserId = user.Id;
+            }
+
+            var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
+            await SeedPartnerTaxCacheAsync("056169000243", "HỘ KINH DOANH LẠI THỊ NGỌC LAN");
+            createdCacheTaxCodes.Add("056169000243");
+
+            var pairResp = await PostMultipartUploadAsync(
+                client,
+                adminToken,
+                "OUTPUT",
+                ("2C26MYY_00000913.xml", ReadSampleFile("2C26MYY_00000913.xml"), "application/xml"),
+                ("2C26MYY_00000913.pdf", ReadSampleFile("2C26MYY_00000913.pdf"), "application/pdf"));
+            pairResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var pairResult = await pairResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
+            var pairedInvoiceId = pairResult!.Processed.Select(p => p.InvoiceId).Distinct().Single();
+            createdInvoiceIds.Add(pairedInvoiceId);
+
+            int runNoAfterUpload;
+            int checksAfterUpload;
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var uploadedChecks = await db.AuditChecks.IgnoreQueryFilters().AsNoTracking()
+                    .Where(c => c.InvoiceId == pairedInvoiceId)
+                    .ToListAsync();
+                uploadedChecks.Where(c => !c.Deleted).Should().HaveCount(6);
+                runNoAfterUpload = uploadedChecks.Max(c => c.RunNo);
+                checksAfterUpload = uploadedChecks.Count;
+            }
+
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var retryResp = await SendWithBearerAsync(
+                    client,
+                    HttpMethod.Post,
+                    $"/api/v1/invoices/{pairedInvoiceId}/retry-checks",
+                    adminToken);
+                retryResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var allChecks = await db.AuditChecks.IgnoreQueryFilters().AsNoTracking()
+                    .Where(c => c.InvoiceId == pairedInvoiceId)
+                    .ToListAsync();
+                var activeChecks = allChecks.Where(c => !c.Deleted).ToList();
+                var currentRunSize = activeChecks.Count;
+
+                currentRunSize.Should().Be(6);
+                activeChecks.Select(c => c.CheckCode).Should().OnlyHaveUniqueItems();
+                activeChecks.Should().OnlyContain(c => c.RunNo == runNoAfterUpload + 2);
+                allChecks.Should().HaveCount(checksAfterUpload + currentRunSize * 2);
+                allChecks.Where(c => c.Deleted).Should().HaveCount(checksAfterUpload + currentRunSize)
+                    .And.OnlyContain(c => c.RunNo <= runNoAfterUpload + 1 && c.UpdatedDate != null && c.UpdatedUser == testUserId);
+
+                var invoiceRow = await db.Invoices.AsNoTracking().SingleAsync(i => i.Id == pairedInvoiceId);
+                invoiceRow.CreatedUser.Should().Be(testUserId);
+            }
+
+            var detailResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{pairedInvoiceId}", adminToken);
+            var detail = await detailResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
+            detail!.AuditChecks.Should().HaveCount(6);
+            detail.AuditChecks.Select(c => c.CheckCode).Should().OnlyHaveUniqueItems();
+
+            var historyResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{pairedInvoiceId}/audit-history", adminToken);
+            historyResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var history = await historyResp.Content.ReadFromJsonAsync<InvoiceAuditHistoryDto>();
+            history!.Runs.Select(r => r.RunNo).Should().BeInDescendingOrder();
+            history.Runs[0].RunNo.Should().Be(runNoAfterUpload + 2);
+            history.Runs[0].ContainsCurrentChecks.Should().BeTrue();
+            history.Runs[0].Checks.Should().HaveCount(6).And.OnlyContain(c => c.IsCurrent && c.SupersededAt == null);
+            history.Runs[1].RunNo.Should().Be(runNoAfterUpload + 1);
+            history.Runs[1].Checks.Should().HaveCount(6);
+            history.Runs.Skip(1).Should().OnlyContain(r => !r.ContainsCurrentChecks);
+            history.Runs.Skip(1).SelectMany(r => r.Checks).Should().OnlyContain(c => !c.IsCurrent && c.SupersededAt != null);
+            history.Runs.Sum(r => r.Checks.Count).Should().Be(checksAfterUpload + 12);
+
+            var pdfOnlyResp = await PostMultipartUploadAsync(
+                client,
+                adminToken,
+                "OUTPUT",
+                ("2C26MYY_00000914.pdf", ReadSampleFile("2C26MYY_00000914.pdf"), "application/pdf"));
+            var pdfOnlyResult = await pdfOnlyResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
+            pdfOnlyResult!.Processed[0].AuditStatus.Should().Be("PENDING_XML");
+            var pendingInvoiceId = pdfOnlyResult.Processed[0].InvoiceId;
+            createdInvoiceIds.Add(pendingInvoiceId);
+
+            var attachResp = await PostAttachXmlAsync(
+                client,
+                adminToken,
+                pendingInvoiceId,
+                "2C26MYY_00000914.xml",
+                ReadSampleFile("2C26MYY_00000914.xml"));
+            attachResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var attached = await attachResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
+            attached!.AuditChecks.Should().HaveCount(6);
+            attached.Items.Should().NotBeEmpty();
+
+            using (var scope = _factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var pendingChecks = await db.AuditChecks.IgnoreQueryFilters().AsNoTracking()
+                    .Where(c => c.InvoiceId == pendingInvoiceId)
+                    .ToListAsync();
+                pendingChecks.Should().ContainSingle(c => c.Deleted && c.RunNo == 1 && c.CheckCode == AuditCheckCode.PDF_CROSSCHECK);
+                pendingChecks.Where(c => !c.Deleted).Should().HaveCount(6).And.OnlyContain(c => c.RunNo == 2);
+            }
+
+            var attachedHistoryResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{pendingInvoiceId}/audit-history", adminToken);
+            var attachedHistory = await attachedHistoryResp.Content.ReadFromJsonAsync<InvoiceAuditHistoryDto>();
+            attachedHistory!.Runs.Select(r => r.RunNo).Should().Equal(2, 1);
+        }
+        finally
+        {
+            await CleanupInvoicesAndLogsAsync(
+                createdInvoiceIds,
+                Array.Empty<Guid>(),
+                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId },
+                createdCacheTaxCodes);
+
+            if (testCompanyId != Guid.Empty)
+            {
+                using var scope = _factory.Services.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var compLogs = await db.AuditLogs.Where(l => l.CompanyId == testCompanyId).ToListAsync();
+                db.AuditLogs.RemoveRange(compLogs);
+                var comp = await db.Companies.FirstOrDefaultAsync(c => c.Id == testCompanyId);
+                if (comp is not null)
+                {
+                    db.Companies.Remove(comp);
+                }
+
+                await db.SaveChangesAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task AdminEndpoints_DataMasking_For_Owner_And_Swagger_Spec_Should_Work()
     {
         using var client = _factory.CreateClient();
@@ -1032,7 +1220,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var existing = await db.PartnerTaxCaches.FirstOrDefaultAsync(p => p.TaxCode == taxCode);
+        var existing = await db.PartnerTaxCaches.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.TaxCode == taxCode);
         if (existing is null)
         {
             db.PartnerTaxCaches.Add(new PartnerTaxCache
@@ -1043,6 +1231,11 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 RawResponseJson = "{}",
                 FetchedAt = DateTimeOffset.UtcNow
             });
+            await db.SaveChangesAsync();
+        }
+        else if (existing.Deleted)
+        {
+            existing.Deleted = false;
             await db.SaveChangesAsync();
         }
     }

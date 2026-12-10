@@ -82,7 +82,7 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var existing = await db.Invoices.FirstAsync(i => i.Id == createdIds[0]);
-                existing.IsDeleted = true;
+                existing.Deleted = true;
                 existing.DeletedReason = "Integration test soft-delete verification";
                 existing.DeletedBy = adminId;
                 existing.DeletedAt = DateTimeOffset.UtcNow;
@@ -121,6 +121,6 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
         TotalAmount = 110000m,
         LifecycleStatus = LifecycleStatus.ORIGINAL,
         AuditStatus = AuditStatus.VERIFIED,
-        IsDeleted = false
+        Deleted = false
     };
 }
