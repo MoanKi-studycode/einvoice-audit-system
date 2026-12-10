@@ -75,6 +75,20 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   window.URL.revokeObjectURL(url);
 }
 
+export function buildExcelExportFallbackFilename(
+  direction?: 'INPUT' | 'OUTPUT',
+  fromDate?: string,
+  toDate?: string,
+  onlyVerified?: boolean,
+): string {
+  const dirPart = direction === 'INPUT' ? 'DauVao' : direction === 'OUTPUT' ? 'DauRa' : 'TatCa';
+  const nowVn = dayjs().tz(VN_TIMEZONE);
+  const resolvedTo = toDate ? dayjs(toDate) : nowVn;
+  const resolvedFrom = fromDate ? dayjs(fromDate) : resolvedTo.subtract(11, 'month').startOf('month');
+  const scopePart = onlyVerified ? 'DaXacThuc' : 'TatCaTrangThai';
+  return `BangKeHoaDon_${dirPart}_${resolvedFrom.format('YYYYMMDD')}-${resolvedTo.format('YYYYMMDD')}_${scopePart}_${nowVn.format('YYYYMMDD_HHmm')}.xlsx`;
+}
+
 export function extractFilenameFromContentDisposition(
   headerValue: string | undefined,
   fallback: string,

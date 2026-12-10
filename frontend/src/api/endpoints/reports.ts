@@ -1,5 +1,8 @@
 import { apiClient } from '../client';
-import { extractFilenameFromContentDisposition } from '../../utils/format';
+import {
+  buildExcelExportFallbackFilename,
+  extractFilenameFromContentDisposition,
+} from '../../utils/format';
 import type { ReportExportQuery, ReportSummaryQuery, ReportSummaryResponse } from '../../types';
 import type { DownloadedBlobFile } from './invoices';
 
@@ -15,9 +18,15 @@ export const reportsApi = {
       responseType: 'blob',
       timeout: 60_000,
     });
+    const fallbackName = buildExcelExportFallbackFilename(
+      query.direction,
+      query.fromDate,
+      query.toDate,
+      query.onlyVerified,
+    );
     const filename = extractFilenameFromContentDisposition(
       response.headers['content-disposition'] as string | undefined,
-      'bang_ke_hoa_don.xlsx',
+      fallbackName,
     );
     return { blob: response.data, filename };
   },
