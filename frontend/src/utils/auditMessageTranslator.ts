@@ -51,6 +51,9 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   error: 'Chi tiết kỹ thuật',
   signingTimeUtc: 'Thời điểm ký (UTC)',
   signingTimeLocal: 'Thời điểm ký (VN)',
+  signingTimeCoverage: 'Phạm vi chữ ký bao phủ thời điểm ký',
+  unsignedSigningTime: 'Thời điểm ký nằm ngoài vùng ký (bị bỏ qua)',
+  ignoredUnsignedSigningTimeCount: 'Số thẻ thời điểm ký ngoài vùng ký',
   issueDate: 'Ngày lập hóa đơn',
   certNotBeforeUtc: 'Hiệu lực chứng thư từ',
   certNotAfterUtc: 'Hiệu lực chứng thư đến',
@@ -340,6 +343,10 @@ function translateSigningTimeCheck(check: AuditCheckDto, details: AuditDetailsMa
   switch (errorCode) {
     case 'SIGNING_TIME_MISSING':
       return 'Không tìm thấy thông tin thời điểm ký số (SigningTime) trong chữ ký của người bán.';
+    case 'SIGNING_TIME_NOT_SIGNED':
+      return 'Thời điểm ký số trong tệp XML KHÔNG nằm trong phần dữ liệu được chữ ký số bảo vệ, nên có thể đã bị chỉnh sửa và hệ thống không sử dụng giá trị này. Hiệu lực chứng thư số được kiểm tra tại thời điểm hiện tại. Kế toán nên đối chiếu với người bán hoặc tra cứu hóa đơn trên Cổng thông tin hóa đơn điện tử.';
+    case 'SIGNING_TIME_AMBIGUOUS':
+      return 'Chữ ký số chứa nhiều thời điểm ký mâu thuẫn nhau nên hệ thống không thể xác định thời điểm ký thực tế. Đề nghị liên hệ người bán để được cung cấp lại tệp XML hợp lệ.';
     case 'SIGNING_TIME_UNPARSEABLE':
       return 'Thời điểm ký số (SigningTime) trong tệp XML không đúng định dạng ngày giờ hợp lệ.';
     case 'SIGNER_CERTIFICATE_MISSING':
@@ -360,6 +367,9 @@ function translateSigningTimeCheck(check: AuditCheckDto, details: AuditDetailsMa
   }
 
   if (check.status === 'PASS') {
+    if (details.ignoredUnsignedSigningTimeCount) {
+      return `Thời điểm ký số đã được chữ ký bảo vệ (${signingTimeText ?? '—'}) và hợp lệ. Hệ thống đã bỏ qua ${details.ignoredUnsignedSigningTimeCount} thẻ thời điểm ký nằm ngoài vùng ký.`;
+    }
     if (signingTimeText && issueDateText) {
       return `Thời điểm ký số (${signingTimeText}) nằm trong thời hạn hiệu lực của chứng thư số và phù hợp với ngày lập (${issueDateText}).`;
     }
@@ -562,6 +572,20 @@ function formatDetailValue(key: string, value: string): string {
     if (value === 'INVALID') return 'Không hợp lệ';
     if (value === 'NOT_REQUIRED_CASH_REGISTER') return 'Không bắt buộc (Máy tính tiền)';
     if (value === 'NOT_PRESENT') return 'Không có';
+  }
+  if (key === 'signingTimeCoverage') {
+    switch (value) {
+      case 'Signed':
+        return 'Được chữ ký số bảo vệ';
+      case 'NotSigned':
+        return 'Nằm ngoài vùng ký (không tin cậy)';
+      case 'Missing':
+        return 'Không có';
+      case 'Ambiguous':
+        return 'Nhiều giá trị mâu thuẫn';
+      default:
+        return value;
+    }
   }
   if (key === 'revocationCheck') {
     switch (value) {
