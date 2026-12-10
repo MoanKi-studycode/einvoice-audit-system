@@ -59,7 +59,8 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
             TotalVat: Decimal(ttoan, "TgTThue", warnings),
             TotalDiscount: Decimal(ttoan, "TTCKTMai", warnings),
             TotalAmount: Decimal(ttoan, "TgTTTBSo", warnings),
-            TotalAmountInWords: Text(ttoan, "TgTTTBChu"));
+            TotalAmountInWords: Text(ttoan, "TgTTTBChu"),
+            VatRateSummaries: ParseVatRateSummaries(Child(ttoan, "THTTLTSuat"), warnings));
 
         if (totals.TotalAmount is null)
         {
@@ -134,6 +135,20 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
         }
 
         return items;
+    }
+
+    private static IReadOnlyList<ParsedVatRateSummary> ParseVatRateSummaries(XmlElement? thttltsuat, List<string> warnings)
+    {
+        var summaries = new List<ParsedVatRateSummary>();
+        foreach (var ltsuat in Children(thttltsuat, "LTSuat"))
+        {
+            summaries.Add(new ParsedVatRateSummary(
+                VatRate: Text(ltsuat, "TSuat"),
+                TaxableAmount: Decimal(ltsuat, "ThTien", warnings),
+                VatAmount: Decimal(ltsuat, "TThue", warnings)));
+        }
+
+        return summaries;
     }
 
     private static ParsedRelatedInvoice? ParseRelated(XmlElement? tthdlquan)
