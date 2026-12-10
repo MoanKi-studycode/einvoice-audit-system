@@ -46,7 +46,7 @@ public sealed class ReportService : IReportService
         var periodQuery = _dbContext.Invoices
             .AsNoTracking()
             .Where(i => i.CompanyId == companyId &&
-                        !i.IsDeleted &&
+                        !i.Deleted &&
                         i.LifecycleStatus != LifecycleStatus.REPLACED &&
                         i.LifecycleStatus != LifecycleStatus.CANCELLED &&
                         i.IssueDate >= fromDate &&
@@ -145,7 +145,7 @@ public sealed class ReportService : IReportService
         var invoiceQuery = _dbContext.Invoices
             .AsNoTracking()
             .Where(i => i.CompanyId == companyId &&
-                        !i.IsDeleted &&
+                        !i.Deleted &&
                         i.LifecycleStatus != LifecycleStatus.REPLACED &&
                         i.LifecycleStatus != LifecycleStatus.CANCELLED &&
                         i.IssueDate >= fromDate &&
@@ -251,7 +251,7 @@ public sealed class ReportService : IReportService
         var historyQuery = _dbContext.InvoiceItems
             .AsNoTracking()
             .Where(item => item.Invoice.CompanyId == companyId &&
-                           !item.Invoice.IsDeleted &&
+                           !item.Invoice.Deleted &&
                            item.Invoice.LifecycleStatus != LifecycleStatus.REPLACED &&
                            item.Invoice.LifecycleStatus != LifecycleStatus.CANCELLED &&
                            item.Invoice.IssueDate < fromDate &&
@@ -286,7 +286,7 @@ public sealed class ReportService : IReportService
                     Key = BuildPriceKey(inv.SellerTaxCode, item.ItemName)
                 }))
             .OrderBy(e => e.Invoice.IssueDate)
-            .ThenBy(e => e.Invoice.CreatedAt)
+            .ThenBy(e => e.Invoice.CreatedDate)
             .ToList();
 
         var anomalies = new List<PriceAnomalyDto>();
@@ -355,7 +355,7 @@ public sealed class ReportService : IReportService
         var outgoingChecks = await _dbContext.AuditChecks
             .AsNoTracking()
             .Where(c => c.Invoice.CompanyId == company.Id &&
-                        !c.Invoice.IsDeleted &&
+                        !c.Invoice.Deleted &&
                         c.Invoice.Direction == InvoiceDirection.OUTPUT &&
                         (c.CheckCode == AuditCheckCode.SIGNATURE || c.CheckCode == AuditCheckCode.SIGNING_TIME) &&
                         c.DetailsJson != null)

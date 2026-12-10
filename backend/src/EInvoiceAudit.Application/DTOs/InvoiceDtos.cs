@@ -106,6 +106,27 @@ public sealed record AuditCheckDto(
     string? DetailsJson,
     DateTimeOffset CheckedAt);
 
+public sealed record AuditHistoryCheckDto(
+    Guid Id,
+    int RunNo,
+    string CheckCode,
+    string Status,
+    string Message,
+    string? DetailsJson,
+    DateTimeOffset CheckedAt,
+    bool IsCurrent,
+    DateTimeOffset? SupersededAt);
+
+public sealed record AuditRunDto(
+    int RunNo,
+    DateTimeOffset CheckedAt,
+    bool ContainsCurrentChecks,
+    IReadOnlyList<AuditHistoryCheckDto> Checks);
+
+public sealed record InvoiceAuditHistoryDto(
+    Guid InvoiceId,
+    IReadOnlyList<AuditRunDto> Runs);
+
 public sealed record InvoiceDetailDto(
     Guid Id,
     Guid CompanyId,

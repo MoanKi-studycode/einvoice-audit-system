@@ -129,13 +129,15 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             }
 
             var existingFiles = await _dbContext.InvoiceFiles
+                .IgnoreQueryFilters()
                 .AsNoTracking()
-                .Where(f => f.Sha256Hash == sha256 &&
+                .Where(f => !f.Deleted &&
+                            f.Sha256Hash == sha256 &&
                             f.Invoice.CompanyId == companyId)
-                .Select(f => new { f.InvoiceId, f.Invoice.IsDeleted })
+                .Select(f => new { f.InvoiceId, InvoiceDeleted = f.Invoice.Deleted })
                 .ToListAsync(cancellationToken);
 
-            var existingActiveFile = existingFiles.FirstOrDefault(f => !f.IsDeleted);
+            var existingActiveFile = existingFiles.FirstOrDefault(f => !f.InvoiceDeleted);
             if (existingActiveFile is not null)
             {
                 skippedDuplicates.Add(new SkippedDuplicateItemDto(
@@ -251,7 +253,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             return;
         }
 
-        if (existing is not null && existing.Files.Any(f => f.FileType == InvoiceFileType.XML))
+        if (existing is not null && existing.ActiveFiles.Any(f => f.FileType == InvoiceFileType.XML))
         {
             if (isSingleFileUpload)
             {
@@ -280,32 +282,18 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 
         try
         {
+            List<AuditCheck>? supersedingChecks = null;
+            List<InvoiceItem>? replacementItems = null;
+
             if (existing is not null)
             {
                 targetInvoice = existing;
-                InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(targetInvoice, auditResult);
-
-                if (targetInvoice.Items.Count > 0)
-                {
-                    _dbContext.InvoiceItems.RemoveRange(targetInvoice.Items);
-                    targetInvoice.Items.Clear();
-                }
-
-                foreach (var item in InvoiceAuditPersistenceHelper.BuildInvoiceItems(targetInvoice.Id, parsed))
-                {
-                    _dbContext.InvoiceItems.Add(item);
-                    if (!targetInvoice.Items.Contains(item))
-                    {
-                        targetInvoice.Items.Add(item);
-                    }
-                }
-
-                var newChecks = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
+                supersedingChecks = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
                     targetInvoice.Id,
                     auditResult.Checks,
                     auditResult.SellerCertificate);
 
-                var existingPdfFile = targetInvoice.Files
+                var existingPdfFile = targetInvoice.ActiveFiles
                     .OrderByDescending(f => f.UploadedAt)
                     .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
                 if (existingPdfFile is not null)
@@ -313,47 +301,14 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     var pdfBytes = await DownloadAllBytesAsync(existingPdfFile.ObjectKey, cancellationToken);
                     var pdfExtracted = _pdfParser.Extract(pdfBytes);
                     var crossCheck = _pdfXmlCrossChecker.CrossCheck(pdfExtracted, parsed, settings.RoundingTolerance);
-                    newChecks.AddRange(InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(targetInvoice.Id, new[] { crossCheck.Check }));
+                    supersedingChecks.AddRange(InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(targetInvoice.Id, new[] { crossCheck.Check }));
                     if (crossCheck.Check.Status != AuditCheckStatus.PASS)
                     {
                         warnings.Add(crossCheck.Check.Message);
                     }
                 }
 
-                if (targetInvoice.AuditChecks.Count > 0)
-                {
-                    _dbContext.AuditChecks.RemoveRange(targetInvoice.AuditChecks);
-                    targetInvoice.AuditChecks.Clear();
-                }
-
-                foreach (var check in newChecks)
-                {
-                    _dbContext.AuditChecks.Add(check);
-                    if (!targetInvoice.AuditChecks.Contains(check))
-                    {
-                        targetInvoice.AuditChecks.Add(check);
-                    }
-                }
-
-                var xmlInvoiceFile = new InvoiceFile
-                {
-                    InvoiceId = targetInvoice.Id,
-                    FileType = InvoiceFileType.XML,
-                    OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(file.FileName, 255) ?? "invoice.xml",
-                    ObjectKey = stored.ObjectKey,
-                    Sha256Hash = stored.Sha256Hash,
-                    FileSizeBytes = stored.FileSizeBytes,
-                    UploadedBy = userId,
-                    UploadedAt = DateTimeOffset.UtcNow
-                };
-                _dbContext.InvoiceFiles.Add(xmlInvoiceFile);
-                if (!targetInvoice.Files.Contains(xmlInvoiceFile))
-                {
-                    targetInvoice.Files.Add(xmlInvoiceFile);
-                }
-
-                targetInvoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(targetInvoice.AuditChecks, hasXml: true);
-                outcome = "CREATED_OR_PAIRED";
+                replacementItems = InvoiceAuditPersistenceHelper.BuildInvoiceItems(targetInvoice.Id, parsed);
             }
             else
             {
@@ -362,52 +317,104 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     Id = Guid.NewGuid(),
                     CompanyId = company.Id,
                     Direction = direction,
-                    LifecycleStatus = LifecycleStatus.ORIGINAL,
-                    IsDeleted = false,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    UpdatedAt = DateTimeOffset.UtcNow
+                    LifecycleStatus = LifecycleStatus.ORIGINAL
                 };
-
-                InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(targetInvoice, auditResult, direction);
-
-                foreach (var item in InvoiceAuditPersistenceHelper.BuildInvoiceItems(targetInvoice.Id, parsed))
-                {
-                    targetInvoice.Items.Add(item);
-                }
-
-                foreach (var check in InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
-                             targetInvoice.Id,
-                             auditResult.Checks,
-                             auditResult.SellerCertificate))
-                {
-                    targetInvoice.AuditChecks.Add(check);
-                }
-
-                targetInvoice.Files.Add(new InvoiceFile
-                {
-                    InvoiceId = targetInvoice.Id,
-                    FileType = InvoiceFileType.XML,
-                    OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(file.FileName, 255) ?? "invoice.xml",
-                    ObjectKey = stored.ObjectKey,
-                    Sha256Hash = stored.Sha256Hash,
-                    FileSizeBytes = stored.FileSizeBytes,
-                    UploadedBy = userId,
-                    UploadedAt = DateTimeOffset.UtcNow
-                });
-
-                targetInvoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(targetInvoice.AuditChecks, hasXml: true);
-                _dbContext.Invoices.Add(targetInvoice);
-                outcome = "CREATED_OR_PAIRED";
             }
 
-            await InvoiceAuditPersistenceHelper.ApplyRelatedInvoiceDirectiveAsync(
-                _dbContext,
-                company.Id,
-                targetInvoice.Id,
-                auditResult.RelatedInvoiceDirective,
-                cancellationToken);
+            outcome = "CREATED_OR_PAIRED";
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _dbContext.ExecuteInTransactionAsync(async ct =>
+            {
+                if (existing is not null)
+                {
+                    InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(targetInvoice, auditResult);
+                    await InvoiceAuditPersistenceHelper.SupersedeAuditRecordsAsync(
+                        _dbContext,
+                        targetInvoice,
+                        supersedingChecks!,
+                        supersededChecks: _ => true,
+                        replacementItems,
+                        ct);
+
+                    var xmlInvoiceFile = new InvoiceFile
+                    {
+                        InvoiceId = targetInvoice.Id,
+                        FileType = InvoiceFileType.XML,
+                        OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(file.FileName, 255) ?? "invoice.xml",
+                        ObjectKey = stored.ObjectKey,
+                        Sha256Hash = stored.Sha256Hash,
+                        FileSizeBytes = stored.FileSizeBytes,
+                        UploadedBy = userId,
+                        UploadedAt = DateTimeOffset.UtcNow
+                    };
+                    _dbContext.InvoiceFiles.Add(xmlInvoiceFile);
+                    if (!targetInvoice.Files.Contains(xmlInvoiceFile))
+                    {
+                        targetInvoice.Files.Add(xmlInvoiceFile);
+                    }
+                }
+                else
+                {
+                    InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(targetInvoice, auditResult, direction);
+
+                    foreach (var item in InvoiceAuditPersistenceHelper.BuildInvoiceItems(targetInvoice.Id, parsed))
+                    {
+                        targetInvoice.Items.Add(item);
+                    }
+
+                    foreach (var check in InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
+                                 targetInvoice.Id,
+                                 auditResult.Checks,
+                                 auditResult.SellerCertificate))
+                    {
+                        targetInvoice.AuditChecks.Add(check);
+                    }
+
+                    targetInvoice.Files.Add(new InvoiceFile
+                    {
+                        InvoiceId = targetInvoice.Id,
+                        FileType = InvoiceFileType.XML,
+                        OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(file.FileName, 255) ?? "invoice.xml",
+                        ObjectKey = stored.ObjectKey,
+                        Sha256Hash = stored.Sha256Hash,
+                        FileSizeBytes = stored.FileSizeBytes,
+                        UploadedBy = userId,
+                        UploadedAt = DateTimeOffset.UtcNow
+                    });
+
+                    _dbContext.Invoices.Add(targetInvoice);
+                }
+
+                targetInvoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(targetInvoice.ActiveAuditChecks, hasXml: true);
+
+                await InvoiceAuditPersistenceHelper.ApplyRelatedInvoiceDirectiveAsync(
+                    _dbContext,
+                    company.Id,
+                    targetInvoice.Id,
+                    auditResult.RelatedInvoiceDirective,
+                    ct);
+
+                await _dbContext.SaveChangesAsync(ct);
+
+                await _auditLogService.WriteAsync(
+                    company.Id,
+                    userId,
+                    "UPLOAD",
+                    "Invoice",
+                    targetInvoice.Id.ToString(),
+                    new
+                    {
+                        filename = file.FileName,
+                        fileType = "XML",
+                        outcome,
+                        auditStatus = targetInvoice.AuditStatus.ToString(),
+                        sha256
+                    },
+                    _currentUser.IpAddress,
+                    ct);
+
+                return targetInvoice.AuditStatus;
+            }, cancellationToken);
         }
         catch
         {
@@ -418,23 +425,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 
             throw;
         }
-
-        await _auditLogService.WriteAsync(
-            company.Id,
-            userId,
-            "UPLOAD",
-            "Invoice",
-            targetInvoice.Id.ToString(),
-            new
-            {
-                filename = file.FileName,
-                fileType = "XML",
-                outcome,
-                auditStatus = targetInvoice.AuditStatus.ToString(),
-                sha256
-            },
-            _currentUser.IpAddress,
-            cancellationToken);
 
         seenHashesInBatch[sha256] = targetInvoice.Id;
         processed.Add(new ProcessedFileItemDto(
@@ -499,72 +489,30 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 
         try
         {
+            AuditCheck? supersedingCrossCheck = null;
+            var isNewInvoice = existing is null;
+
             if (existing is not null)
             {
                 targetInvoice = existing;
-                var pdfInvoiceFile = new InvoiceFile
-                {
-                    InvoiceId = targetInvoice.Id,
-                    FileType = InvoiceFileType.PDF,
-                    OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(file.FileName, 255) ?? "invoice.pdf",
-                    ObjectKey = stored.ObjectKey,
-                    Sha256Hash = stored.Sha256Hash,
-                    FileSizeBytes = stored.FileSizeBytes,
-                    UploadedBy = userId,
-                    UploadedAt = DateTimeOffset.UtcNow
-                };
-                _dbContext.InvoiceFiles.Add(pdfInvoiceFile);
-                if (!targetInvoice.Files.Contains(pdfInvoiceFile))
-                {
-                    targetInvoice.Files.Add(pdfInvoiceFile);
-                }
-
-                var xmlFile = targetInvoice.Files
+                var pairedXmlFile = existing.ActiveFiles
                     .OrderByDescending(f => f.UploadedAt)
                     .FirstOrDefault(f => f.FileType == InvoiceFileType.XML);
-                if (xmlFile is not null)
+                if (pairedXmlFile is not null)
                 {
-                    var xmlBytes = await DownloadAllBytesAsync(xmlFile.ObjectKey, cancellationToken);
+                    var xmlBytes = await DownloadAllBytesAsync(pairedXmlFile.ObjectKey, cancellationToken);
                     var parsedXml = _xmlInvoiceParser.Parse(xmlBytes);
                     var crossCheck = _pdfXmlCrossChecker.CrossCheck(pdfExtraction, parsedXml, settings.RoundingTolerance);
-
-                    var existingCrossChecks = targetInvoice.AuditChecks
-                        .Where(c => c.CheckCode == AuditCheckCode.PDF_CROSSCHECK)
-                        .ToList();
-                    if (existingCrossChecks.Count > 0)
-                    {
-                        _dbContext.AuditChecks.RemoveRange(existingCrossChecks);
-                        foreach (var old in existingCrossChecks)
-                        {
-                            targetInvoice.AuditChecks.Remove(old);
-                        }
-                    }
-
-                    var newCheck = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
-                        targetInvoice.Id,
+                    supersedingCrossCheck = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
+                        existing.Id,
                         new[] { crossCheck.Check }).Single();
-                    _dbContext.AuditChecks.Add(newCheck);
-                    if (!targetInvoice.AuditChecks.Contains(newCheck))
-                    {
-                        targetInvoice.AuditChecks.Add(newCheck);
-                    }
-
                     if (crossCheck.Check.Status != AuditCheckStatus.PASS)
                     {
                         warnings.Add(crossCheck.Check.Message);
                     }
-
-                    targetInvoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(
-                        targetInvoice.AuditChecks,
-                        hasXml: true);
-                    outcome = "PAIRED_WITH_XML";
-                }
-                else
-                {
-                    outcome = "PAIRED_WITH_PDF";
                 }
 
-                targetInvoice.UpdatedAt = DateTimeOffset.UtcNow;
+                outcome = supersedingCrossCheck is null ? "PAIRED_WITH_PDF" : "PAIRED_WITH_XML";
             }
             else
             {
@@ -601,10 +549,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                         : "Chưa xác định (PDF scan - cần nhập thủ công)",
                     TotalAmount = pdfExtraction.TotalAmount ?? 0m,
                     LifecycleStatus = LifecycleStatus.ORIGINAL,
-                    AuditStatus = standaloneStatus,
-                    IsDeleted = false,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    UpdatedAt = DateTimeOffset.UtcNow
+                    AuditStatus = standaloneStatus
                 };
 
                 targetInvoice.Files.Add(new InvoiceFile
@@ -632,11 +577,71 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                 targetInvoice.AuditChecks.Add(
                     InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(targetInvoice.Id, new[] { initialCheck }).Single());
 
-                _dbContext.Invoices.Add(targetInvoice);
                 outcome = isPendingXml ? "CREATED_PENDING_XML" : "CREATED_MANUAL_REVIEW";
             }
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await _dbContext.ExecuteInTransactionAsync(async ct =>
+            {
+                if (isNewInvoice)
+                {
+                    _dbContext.Invoices.Add(targetInvoice);
+                }
+                else
+                {
+                    var pdfInvoiceFile = new InvoiceFile
+                    {
+                        InvoiceId = targetInvoice.Id,
+                        FileType = InvoiceFileType.PDF,
+                        OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(file.FileName, 255) ?? "invoice.pdf",
+                        ObjectKey = stored.ObjectKey,
+                        Sha256Hash = stored.Sha256Hash,
+                        FileSizeBytes = stored.FileSizeBytes,
+                        UploadedBy = userId,
+                        UploadedAt = DateTimeOffset.UtcNow
+                    };
+                    _dbContext.InvoiceFiles.Add(pdfInvoiceFile);
+                    if (!targetInvoice.Files.Contains(pdfInvoiceFile))
+                    {
+                        targetInvoice.Files.Add(pdfInvoiceFile);
+                    }
+
+                    if (supersedingCrossCheck is not null)
+                    {
+                        await InvoiceAuditPersistenceHelper.SupersedeAuditRecordsAsync(
+                            _dbContext,
+                            targetInvoice,
+                            new[] { supersedingCrossCheck },
+                            supersededChecks: check => check.CheckCode == AuditCheckCode.PDF_CROSSCHECK,
+                            replacementItems: null,
+                            ct);
+
+                        targetInvoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(
+                            targetInvoice.ActiveAuditChecks,
+                            hasXml: true);
+                    }
+                }
+
+                await _dbContext.SaveChangesAsync(ct);
+
+                await _auditLogService.WriteAsync(
+                    companyId,
+                    userId,
+                    "UPLOAD",
+                    "Invoice",
+                    targetInvoice.Id.ToString(),
+                    new
+                    {
+                        filename = file.FileName,
+                        fileType = "PDF",
+                        outcome,
+                        auditStatus = targetInvoice.AuditStatus.ToString(),
+                        sha256
+                    },
+                    _currentUser.IpAddress,
+                    ct);
+
+                return targetInvoice.AuditStatus;
+            }, cancellationToken);
         }
         catch
         {
@@ -647,23 +652,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 
             throw;
         }
-
-        await _auditLogService.WriteAsync(
-            companyId,
-            userId,
-            "UPLOAD",
-            "Invoice",
-            targetInvoice.Id.ToString(),
-            new
-            {
-                filename = file.FileName,
-                fileType = "PDF",
-                outcome,
-                auditStatus = targetInvoice.AuditStatus.ToString(),
-                sha256
-            },
-            _currentUser.IpAddress,
-            cancellationToken);
 
         seenHashesInBatch[sha256] = targetInvoice.Id;
         processed.Add(new ProcessedFileItemDto(

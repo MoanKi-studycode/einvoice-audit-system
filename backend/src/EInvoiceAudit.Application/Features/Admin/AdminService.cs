@@ -76,7 +76,6 @@ public sealed class AdminService : IAdminService
             : TaxCodeNormalizer.Normalize(request.LegacyTaxCode);
         company.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim();
         company.SettingsJson = settings.ToJson();
-        company.UpdatedAt = DateTimeOffset.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -106,7 +105,7 @@ public sealed class AdminService : IAdminService
         var users = await _dbContext.Users
             .AsNoTracking()
             .Where(u => u.CompanyId == companyId)
-            .OrderBy(u => u.CreatedAt)
+            .OrderBy(u => u.CreatedDate)
             .ToListAsync(cancellationToken);
 
         return users.Select(MapUser).ToList();
@@ -137,7 +136,6 @@ public sealed class AdminService : IAdminService
             FullName = request.FullName.Trim(),
             Role = request.Role,
             IsActive = true,
-            CreatedAt = DateTimeOffset.UtcNow
         };
 
         _dbContext.Users.Add(user);
@@ -306,8 +304,8 @@ public sealed class AdminService : IAdminService
                 PriceSpikeThresholdPct: settings.PriceSpikeThresholdPct,
                 CertExpiryAlertDays: settings.EffectiveCertExpiryAlertDays,
                 MaskSensitiveFieldsForOwner: settings.MaskSensitiveFieldsForOwner),
-            CreatedAt: company.CreatedAt,
-            UpdatedAt: company.UpdatedAt);
+            CreatedAt: company.CreatedDate,
+            UpdatedAt: company.UpdatedDate ?? company.CreatedDate);
     }
 
     private static UserDto MapUser(User user) => new(
@@ -317,7 +315,7 @@ public sealed class AdminService : IAdminService
         FullName: user.FullName,
         Role: user.Role.ToString(),
         IsActive: user.IsActive,
-        CreatedAt: user.CreatedAt);
+        CreatedAt: user.CreatedDate);
 
     private (Guid CompanyId, Guid UserId) RequireAuthenticatedContext()
     {

@@ -76,9 +76,13 @@ public sealed class InvoiceService : IInvoiceService
         var page = Math.Max(1, query.Page);
         var pageSize = Math.Clamp(query.PageSize, 1, 100);
 
-        var baseQuery = _dbContext.Invoices
+        var invoices = query.IncludeDeleted
+            ? _dbContext.Invoices.IgnoreQueryFilters()
+            : _dbContext.Invoices;
+
+        var baseQuery = invoices
             .AsNoTracking()
-            .Where(i => i.CompanyId == companyId && (query.IncludeDeleted || !i.IsDeleted));
+            .Where(i => i.CompanyId == companyId && (query.IncludeDeleted || !i.Deleted));
 
         if (query.Direction.HasValue)
         {
@@ -118,19 +122,19 @@ public sealed class InvoiceService : IInvoiceService
         var totalAmountSum = totalCount == 0
             ? 0m
             : await baseQuery
-                .Where(i => !i.IsDeleted &&
+                .Where(i => !i.Deleted &&
                             i.LifecycleStatus != LifecycleStatus.REPLACED &&
                             i.LifecycleStatus != LifecycleStatus.CANCELLED)
                 .SumAsync(i => (decimal?)i.TotalAmount, cancellationToken) ?? 0m;
 
         var orderedQuery = query.IncludeDeleted
             ? baseQuery
-                .OrderByDescending(i => i.IsDeleted)
+                .OrderByDescending(i => i.Deleted)
                 .ThenByDescending(i => i.IssueDate)
-                .ThenByDescending(i => i.CreatedAt)
+                .ThenByDescending(i => i.CreatedDate)
             : baseQuery
                 .OrderByDescending(i => i.IssueDate)
-                .ThenByDescending(i => i.CreatedAt);
+                .ThenByDescending(i => i.CreatedDate);
 
         var rows = await orderedQuery
             .Skip((page - 1) * pageSize)
@@ -138,8 +142,8 @@ public sealed class InvoiceService : IInvoiceService
             .Select(i => new
             {
                 Invoice = i,
-                HasXml = i.Files.Any(f => f.FileType == InvoiceFileType.XML),
-                HasPdf = i.Files.Any(f => f.FileType == InvoiceFileType.PDF)
+                HasXml = i.Files.Any(f => !f.Deleted && f.FileType == InvoiceFileType.XML),
+                HasPdf = i.Files.Any(f => !f.Deleted && f.FileType == InvoiceFileType.PDF)
             })
             .ToListAsync(cancellationToken);
 
@@ -167,8 +171,8 @@ public sealed class InvoiceService : IInvoiceService
             AuditStatus: r.Invoice.AuditStatus.ToString(),
             HasXml: r.HasXml,
             HasPdf: r.HasPdf,
-            CreatedAt: r.Invoice.CreatedAt,
-            IsDeleted: r.Invoice.IsDeleted,
+            CreatedAt: r.Invoice.CreatedDate,
+            IsDeleted: r.Invoice.Deleted,
             DeletedReason: r.Invoice.DeletedReason,
             DeletedAt: r.Invoice.DeletedAt)).ToList();
 
@@ -186,10 +190,55 @@ public sealed class InvoiceService : IInvoiceService
             .Include(i => i.Items)
             .Include(i => i.Files)
             .Include(i => i.AuditChecks)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.IsDeleted, cancellationToken)
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.Deleted, cancellationToken)
             ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
 
         return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask);
+    }
+
+    public async Task<InvoiceAuditHistoryDto> GetAuditHistoryAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        var (companyId, _) = RequireAuthenticatedContext();
+
+        var invoiceExists = await _dbContext.Invoices
+            .AsNoTracking()
+            .AnyAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.Deleted, cancellationToken);
+        if (!invoiceExists)
+        {
+            throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
+        }
+
+        var checks = await _dbContext.AuditChecks
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(c => c.InvoiceId == invoiceId)
+            .OrderByDescending(c => c.RunNo)
+            .ThenBy(c => c.CheckCode)
+            .ToListAsync(cancellationToken);
+
+        var runs = checks
+            .GroupBy(c => c.RunNo)
+            .OrderByDescending(group => group.Key)
+            .Select(group => new AuditRunDto(
+                RunNo: group.Key,
+                CheckedAt: group.Max(c => c.CheckedAt),
+                ContainsCurrentChecks: group.Any(c => !c.Deleted),
+                Checks: group
+                    .OrderBy(c => c.CheckCode)
+                    .Select(c => new AuditHistoryCheckDto(
+                        c.Id,
+                        c.RunNo,
+                        c.CheckCode.ToString(),
+                        c.Status.ToString(),
+                        c.Message,
+                        c.DetailsJson,
+                        c.CheckedAt,
+                        IsCurrent: !c.Deleted,
+                        SupersededAt: c.Deleted ? c.UpdatedDate : null))
+                    .ToList()))
+            .ToList();
+
+        return new InvoiceAuditHistoryDto(invoiceId, runs);
     }
 
     public async Task<InvoiceDetailDto> AttachXmlAsync(
@@ -211,10 +260,10 @@ public sealed class InvoiceService : IInvoiceService
             .Include(i => i.Items)
             .Include(i => i.Files)
             .Include(i => i.AuditChecks)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.IsDeleted, cancellationToken)
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.Deleted, cancellationToken)
             ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
 
-        if (invoice.Files.Any(f => f.FileType == InvoiceFileType.XML))
+        if (invoice.ActiveFiles.Any(f => f.FileType == InvoiceFileType.XML))
         {
             throw new DomainException("XML_ALREADY_ATTACHED", "This invoice already has an original XML file attached.", 400);
         }
@@ -287,29 +336,12 @@ public sealed class InvoiceService : IInvoiceService
 
         try
         {
-            InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(invoice, auditResult);
-
-            if (invoice.Items.Count > 0)
-            {
-                _dbContext.InvoiceItems.RemoveRange(invoice.Items);
-                invoice.Items.Clear();
-            }
-
-            foreach (var item in InvoiceAuditPersistenceHelper.BuildInvoiceItems(invoice.Id, parsed))
-            {
-                _dbContext.InvoiceItems.Add(item);
-                if (!invoice.Items.Contains(item))
-                {
-                    invoice.Items.Add(item);
-                }
-            }
-
             var checks = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
                 invoice.Id,
                 auditResult.Checks,
                 auditResult.SellerCertificate);
 
-            var pdfFile = invoice.Files
+            var pdfFile = invoice.ActiveFiles
                 .OrderByDescending(f => f.UploadedAt)
                 .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
             if (pdfFile is not null)
@@ -320,48 +352,59 @@ public sealed class InvoiceService : IInvoiceService
                 checks.AddRange(InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(invoice.Id, new[] { crossCheck.Check }));
             }
 
-            if (invoice.AuditChecks.Count > 0)
-            {
-                _dbContext.AuditChecks.RemoveRange(invoice.AuditChecks);
-                invoice.AuditChecks.Clear();
-            }
+            var replacementItems = InvoiceAuditPersistenceHelper.BuildInvoiceItems(invoice.Id, parsed);
 
-            foreach (var check in checks)
+            await _dbContext.ExecuteInTransactionAsync(async ct =>
             {
-                _dbContext.AuditChecks.Add(check);
-                if (!invoice.AuditChecks.Contains(check))
+                InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(invoice, auditResult);
+                await InvoiceAuditPersistenceHelper.SupersedeAuditRecordsAsync(
+                    _dbContext,
+                    invoice,
+                    checks,
+                    supersededChecks: _ => true,
+                    replacementItems,
+                    ct);
+
+                var attachedXmlFile = new InvoiceFile
                 {
-                    invoice.AuditChecks.Add(check);
+                    InvoiceId = invoice.Id,
+                    FileType = InvoiceFileType.XML,
+                    OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(validated.FileName, 255) ?? "invoice.xml",
+                    ObjectKey = stored.ObjectKey,
+                    Sha256Hash = stored.Sha256Hash,
+                    FileSizeBytes = stored.FileSizeBytes,
+                    UploadedBy = userId,
+                    UploadedAt = DateTimeOffset.UtcNow
+                };
+                _dbContext.InvoiceFiles.Add(attachedXmlFile);
+                if (!invoice.Files.Contains(attachedXmlFile))
+                {
+                    invoice.Files.Add(attachedXmlFile);
                 }
-            }
 
-            var attachedXmlFile = new InvoiceFile
-            {
-                InvoiceId = invoice.Id,
-                FileType = InvoiceFileType.XML,
-                OriginalFilename = InvoiceAuditPersistenceHelper.Truncate(validated.FileName, 255) ?? "invoice.xml",
-                ObjectKey = stored.ObjectKey,
-                Sha256Hash = stored.Sha256Hash,
-                FileSizeBytes = stored.FileSizeBytes,
-                UploadedBy = userId,
-                UploadedAt = DateTimeOffset.UtcNow
-            };
-            _dbContext.InvoiceFiles.Add(attachedXmlFile);
-            if (!invoice.Files.Contains(attachedXmlFile))
-            {
-                invoice.Files.Add(attachedXmlFile);
-            }
+                invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.ActiveAuditChecks, hasXml: true);
 
-            invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.AuditChecks, hasXml: true);
+                await InvoiceAuditPersistenceHelper.ApplyRelatedInvoiceDirectiveAsync(
+                    _dbContext,
+                    companyId,
+                    invoice.Id,
+                    auditResult.RelatedInvoiceDirective,
+                    ct);
 
-            await InvoiceAuditPersistenceHelper.ApplyRelatedInvoiceDirectiveAsync(
-                _dbContext,
-                companyId,
-                invoice.Id,
-                auditResult.RelatedInvoiceDirective,
-                cancellationToken);
+                await _dbContext.SaveChangesAsync(ct);
 
-            await _dbContext.SaveChangesAsync(cancellationToken);
+                await _auditLogService.WriteAsync(
+                    companyId,
+                    userId,
+                    "VERIFY",
+                    "Invoice",
+                    invoice.Id.ToString(),
+                    new { action = "ATTACH_XML", filename = validated.FileName, auditStatus = invoice.AuditStatus.ToString() },
+                    _currentUser.IpAddress,
+                    ct);
+
+                return invoice.AuditStatus;
+            }, cancellationToken);
         }
         catch
         {
@@ -378,16 +421,6 @@ public sealed class InvoiceService : IInvoiceService
 
             throw;
         }
-
-        await _auditLogService.WriteAsync(
-            companyId,
-            userId,
-            "VERIFY",
-            "Invoice",
-            invoice.Id.ToString(),
-            new { action = "ATTACH_XML", filename = validated.FileName, auditStatus = invoice.AuditStatus.ToString() },
-            _currentUser.IpAddress,
-            cancellationToken);
 
         return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask);
     }
@@ -407,7 +440,7 @@ public sealed class InvoiceService : IInvoiceService
             .Include(i => i.Items)
             .Include(i => i.Files)
             .Include(i => i.AuditChecks)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.IsDeleted, cancellationToken)
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.Deleted, cancellationToken)
             ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
 
         var normTaxCode = TaxCodeNormalizer.Normalize(request.SellerTaxCode)!;
@@ -437,68 +470,62 @@ public sealed class InvoiceService : IInvoiceService
                     409);
             }
 
-            var currentHasXml = invoice.Files.Any(f => f.FileType == InvoiceFileType.XML);
-            var currentPdf = invoice.Files
+            var currentHasXml = invoice.ActiveFiles.Any(f => f.FileType == InvoiceFileType.XML);
+            var currentPdf = invoice.ActiveFiles
                 .OrderByDescending(f => f.UploadedAt)
                 .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
-            var otherHasXml = existingOther.Files.Any(f => f.FileType == InvoiceFileType.XML);
-            var otherHasPdf = existingOther.Files.Any(f => f.FileType == InvoiceFileType.PDF);
+            var otherHasXml = existingOther.ActiveFiles.Any(f => f.FileType == InvoiceFileType.XML);
+            var otherHasPdf = existingOther.ActiveFiles.Any(f => f.FileType == InvoiceFileType.PDF);
 
             if (!currentHasXml && currentPdf is not null && otherHasXml && !otherHasPdf)
             {
-                currentPdf.InvoiceId = existingOther.Id;
-                existingOther.Files.Add(currentPdf);
-                invoice.Files.Remove(currentPdf);
-
-                invoice.IsDeleted = true;
-                invoice.DeletedReason = $"Auto-paired into invoice {existingOther.Id} via manual key input.";
-                invoice.DeletedBy = userId;
-                invoice.DeletedAt = DateTimeOffset.UtcNow;
-                invoice.UpdatedAt = DateTimeOffset.UtcNow;
-
-                var xmlFile = existingOther.Files.First(f => f.FileType == InvoiceFileType.XML);
+                var xmlFile = existingOther.ActiveFiles.First(f => f.FileType == InvoiceFileType.XML);
                 var xmlBytes = await DownloadAllBytesAsync(xmlFile.ObjectKey, cancellationToken);
                 var pdfBytes = await DownloadAllBytesAsync(currentPdf.ObjectKey, cancellationToken);
                 var parsedXml = _xmlInvoiceParser.Parse(xmlBytes);
                 var pdfExtraction = _pdfParser.Extract(pdfBytes);
-
                 var crossCheck = _pdfXmlCrossChecker.CrossCheck(pdfExtraction, parsedXml, settings.RoundingTolerance);
-                var oldCrossChecks = existingOther.AuditChecks
-                    .Where(c => c.CheckCode == AuditCheckCode.PDF_CROSSCHECK)
-                    .ToList();
-                if (oldCrossChecks.Count > 0)
-                {
-                    _dbContext.AuditChecks.RemoveRange(oldCrossChecks);
-                    foreach (var old in oldCrossChecks)
-                    {
-                        existingOther.AuditChecks.Remove(old);
-                    }
-                }
-
-                var newCrossCheck = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
+                var newCrossChecks = InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(
                     existingOther.Id,
-                    new[] { crossCheck.Check }).Single();
-                _dbContext.AuditChecks.Add(newCrossCheck);
-                if (!existingOther.AuditChecks.Contains(newCrossCheck))
+                    new[] { crossCheck.Check });
+
+                await _dbContext.ExecuteInTransactionAsync(async ct =>
                 {
-                    existingOther.AuditChecks.Add(newCrossCheck);
-                }
-                existingOther.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(
-                    existingOther.AuditChecks,
-                    hasXml: true);
-                existingOther.UpdatedAt = DateTimeOffset.UtcNow;
+                    currentPdf.InvoiceId = existingOther.Id;
+                    existingOther.Files.Add(currentPdf);
+                    invoice.Files.Remove(currentPdf);
 
-                await _dbContext.SaveChangesAsync(cancellationToken);
+                    invoice.Deleted = true;
+                    invoice.DeletedReason = $"Auto-paired into invoice {existingOther.Id} via manual key input.";
+                    invoice.DeletedBy = userId;
+                    invoice.DeletedAt = DateTimeOffset.UtcNow;
 
-                await _auditLogService.WriteAsync(
-                    companyId,
-                    userId,
-                    "VERIFY",
-                    "Invoice",
-                    existingOther.Id.ToString(),
-                    new { action = "MANUAL_KEY_AUTO_PAIR", mergedFromInvoiceId = invoice.Id, key = key.ToCompositeKey() },
-                    _currentUser.IpAddress,
-                    cancellationToken);
+                    await InvoiceAuditPersistenceHelper.SupersedeAuditRecordsAsync(
+                        _dbContext,
+                        existingOther,
+                        newCrossChecks,
+                        supersededChecks: check => check.CheckCode == AuditCheckCode.PDF_CROSSCHECK,
+                        replacementItems: null,
+                        ct);
+
+                    existingOther.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(
+                        existingOther.ActiveAuditChecks,
+                        hasXml: true);
+
+                    await _dbContext.SaveChangesAsync(ct);
+
+                    await _auditLogService.WriteAsync(
+                        companyId,
+                        userId,
+                        "VERIFY",
+                        "Invoice",
+                        existingOther.Id.ToString(),
+                        new { action = "MANUAL_KEY_AUTO_PAIR", mergedFromInvoiceId = invoice.Id, key = key.ToCompositeKey() },
+                        _currentUser.IpAddress,
+                        ct);
+
+                    return existingOther.AuditStatus;
+                }, cancellationToken);
 
                 return InvoiceAuditPersistenceHelper.MapToDetailDto(existingOther, _dataMaskingService, shouldMask);
             }
@@ -527,12 +554,11 @@ public sealed class InvoiceService : IInvoiceService
         }
 
         if (invoice.AuditStatus == AuditStatus.MANUAL_REVIEW &&
-            !invoice.Files.Any(f => f.FileType == InvoiceFileType.XML))
+            !invoice.ActiveFiles.Any(f => f.FileType == InvoiceFileType.XML))
         {
             invoice.AuditStatus = AuditStatus.PENDING_XML;
         }
 
-        invoice.UpdatedAt = DateTimeOffset.UtcNow;
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         await _auditLogService.WriteAsync(
@@ -558,10 +584,10 @@ public sealed class InvoiceService : IInvoiceService
             .Include(i => i.Items)
             .Include(i => i.Files)
             .Include(i => i.AuditChecks)
-            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.IsDeleted, cancellationToken)
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.Deleted, cancellationToken)
             ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
 
-        var xmlFile = invoice.Files.FirstOrDefault(f => f.FileType == InvoiceFileType.XML)
+        var xmlFile = invoice.ActiveFiles.FirstOrDefault(f => f.FileType == InvoiceFileType.XML)
             ?? throw new DomainException("XML_REQUIRED_FOR_RETRY", "Cannot retry verification checks because this invoice has no XML file attached.", 400);
 
         var xmlBytes = await DownloadAllBytesAsync(xmlFile.ObjectKey, cancellationToken);
@@ -579,7 +605,7 @@ public sealed class InvoiceService : IInvoiceService
             auditResult.Checks,
             auditResult.SellerCertificate);
 
-        var pdfFile = invoice.Files
+        var pdfFile = invoice.ActiveFiles
             .OrderByDescending(f => f.UploadedAt)
             .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
         if (pdfFile is not null)
@@ -590,35 +616,32 @@ public sealed class InvoiceService : IInvoiceService
             checks.AddRange(InvoiceAuditPersistenceHelper.BuildAuditCheckEntities(invoice.Id, new[] { crossCheck.Check }));
         }
 
-        if (invoice.AuditChecks.Count > 0)
+        await _dbContext.ExecuteInTransactionAsync(async ct =>
         {
-            _dbContext.AuditChecks.RemoveRange(invoice.AuditChecks);
-            invoice.AuditChecks.Clear();
-        }
+            await InvoiceAuditPersistenceHelper.SupersedeAuditRecordsAsync(
+                _dbContext,
+                invoice,
+                checks,
+                supersededChecks: _ => true,
+                replacementItems: null,
+                ct);
 
-        foreach (var check in checks)
-        {
-            _dbContext.AuditChecks.Add(check);
-            if (!invoice.AuditChecks.Contains(check))
-            {
-                invoice.AuditChecks.Add(check);
-            }
-        }
+            invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.ActiveAuditChecks, hasXml: true);
 
-        invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.AuditChecks, hasXml: true);
-        invoice.UpdatedAt = DateTimeOffset.UtcNow;
+            await _dbContext.SaveChangesAsync(ct);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+            await _auditLogService.WriteAsync(
+                companyId,
+                userId,
+                "VERIFY",
+                "Invoice",
+                invoice.Id.ToString(),
+                new { action = "RETRY_CHECKS", auditStatus = invoice.AuditStatus.ToString() },
+                _currentUser.IpAddress,
+                ct);
 
-        await _auditLogService.WriteAsync(
-            companyId,
-            userId,
-            "VERIFY",
-            "Invoice",
-            invoice.Id.ToString(),
-            new { action = "RETRY_CHECKS", auditStatus = invoice.AuditStatus.ToString() },
-            _currentUser.IpAddress,
-            cancellationToken);
+            return invoice.AuditStatus;
+        }, cancellationToken);
 
         return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask);
     }
@@ -633,38 +656,42 @@ public sealed class InvoiceService : IInvoiceService
         var (companyId, userId) = RequireAuthenticatedContext();
 
         var invoice = await _dbContext.Invoices
-            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.IsDeleted, cancellationToken)
+            .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.Deleted, cancellationToken)
             ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
 
         var now = DateTimeOffset.UtcNow;
         var reason = request.Reason.Trim();
 
-        invoice.IsDeleted = true;
-        invoice.DeletedReason = reason;
-        invoice.DeletedBy = userId;
-        invoice.DeletedAt = now;
-        invoice.UpdatedAt = now;
+        await _dbContext.ExecuteInTransactionAsync(async ct =>
+        {
+            invoice.Deleted = true;
+            invoice.DeletedReason = reason;
+            invoice.DeletedBy = userId;
+            invoice.DeletedAt = now;
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+            await _dbContext.SaveChangesAsync(ct);
 
-        await _auditLogService.WriteAsync(
-            companyId,
-            userId,
-            "SOFT_DELETE",
-            "Invoice",
-            invoice.Id.ToString(),
-            new
-            {
-                reason,
-                sellerTaxCode = invoice.SellerTaxCode,
-                templateCode = invoice.TemplateCode,
-                serialCode = invoice.SerialCode,
-                invoiceNumber = invoice.InvoiceNumber
-            },
-            _currentUser.IpAddress,
-            cancellationToken);
+            await _auditLogService.WriteAsync(
+                companyId,
+                userId,
+                "SOFT_DELETE",
+                "Invoice",
+                invoice.Id.ToString(),
+                new
+                {
+                    reason,
+                    sellerTaxCode = invoice.SellerTaxCode,
+                    templateCode = invoice.TemplateCode,
+                    serialCode = invoice.SerialCode,
+                    invoiceNumber = invoice.InvoiceNumber
+                },
+                _currentUser.IpAddress,
+                ct);
 
-        return new SoftDeleteInvoiceResponse(invoice.Id, invoice.IsDeleted, reason, now);
+            return invoice.Id;
+        }, cancellationToken);
+
+        return new SoftDeleteInvoiceResponse(invoice.Id, invoice.Deleted, reason, now);
     }
 
     public async Task<RestoreInvoiceResponse> RestoreAsync(
@@ -681,10 +708,11 @@ public sealed class InvoiceService : IInvoiceService
         }
 
         var invoice = await _dbContext.Invoices
+            .IgnoreQueryFilters()
             .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId, cancellationToken)
             ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
 
-        if (!invoice.IsDeleted)
+        if (!invoice.Deleted)
         {
             throw new DomainException(
                 "INVOICE_NOT_DELETED",
@@ -695,7 +723,7 @@ public sealed class InvoiceService : IInvoiceService
         var hasExactKeyConflict = await _dbContext.Invoices
             .AsNoTracking()
             .AnyAsync(i => i.CompanyId == companyId &&
-                           !i.IsDeleted &&
+                           !i.Deleted &&
                            i.Id != invoice.Id &&
                            i.SellerTaxCode == invoice.SellerTaxCode &&
                            i.TemplateCode == invoice.TemplateCode &&
@@ -728,33 +756,37 @@ public sealed class InvoiceService : IInvoiceService
         var previousDeletedAt = invoice.DeletedAt;
         var now = DateTimeOffset.UtcNow;
 
-        invoice.IsDeleted = false;
-        invoice.DeletedReason = null;
-        invoice.DeletedBy = null;
-        invoice.DeletedAt = null;
-        invoice.UpdatedAt = now;
+        await _dbContext.ExecuteInTransactionAsync(async ct =>
+        {
+            invoice.Deleted = false;
+            invoice.DeletedReason = null;
+            invoice.DeletedBy = null;
+            invoice.DeletedAt = null;
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+            await _dbContext.SaveChangesAsync(ct);
 
-        await _auditLogService.WriteAsync(
-            companyId,
-            userId,
-            "RESTORE",
-            "Invoice",
-            invoice.Id.ToString(),
-            new
-            {
-                previousDeletedReason,
-                previousDeletedAt,
-                sellerTaxCode = invoice.SellerTaxCode,
-                templateCode = invoice.TemplateCode,
-                serialCode = invoice.SerialCode,
-                invoiceNumber = invoice.InvoiceNumber
-            },
-            _currentUser.IpAddress,
-            cancellationToken);
+            await _auditLogService.WriteAsync(
+                companyId,
+                userId,
+                "RESTORE",
+                "Invoice",
+                invoice.Id.ToString(),
+                new
+                {
+                    previousDeletedReason,
+                    previousDeletedAt,
+                    sellerTaxCode = invoice.SellerTaxCode,
+                    templateCode = invoice.TemplateCode,
+                    serialCode = invoice.SerialCode,
+                    invoiceNumber = invoice.InvoiceNumber
+                },
+                _currentUser.IpAddress,
+                ct);
 
-        return new RestoreInvoiceResponse(invoice.Id, invoice.IsDeleted, now);
+            return invoice.Id;
+        }, cancellationToken);
+
+        return new RestoreInvoiceResponse(invoice.Id, invoice.Deleted, now);
     }
 
     public async Task<BinaryFileResponse> DownloadFileAsync(
@@ -769,7 +801,7 @@ public sealed class InvoiceService : IInvoiceService
             .Where(f => f.Id == fileId &&
                         f.InvoiceId == invoiceId &&
                         f.Invoice.CompanyId == companyId &&
-                        !f.Invoice.IsDeleted)
+                        !f.Invoice.Deleted)
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException($"File '{fileId}' was not found for invoice '{invoiceId}'.", "FILE_NOT_FOUND");
 
@@ -801,7 +833,7 @@ public sealed class InvoiceService : IInvoiceService
         var invoices = await _dbContext.Invoices
             .AsNoTracking()
             .Include(i => i.Files)
-            .Where(i => i.CompanyId == companyId && !i.IsDeleted && distinctIds.Contains(i.Id))
+            .Where(i => i.CompanyId == companyId && !i.Deleted && distinctIds.Contains(i.Id))
             .OrderBy(i => i.IssueDate)
             .ThenBy(i => i.InvoiceNumber)
             .ToListAsync(cancellationToken);
@@ -821,7 +853,7 @@ public sealed class InvoiceService : IInvoiceService
                 var safeTax = SanitizePathSegment(invoice.SellerTaxCode);
                 var folderPrefix = $"{invoice.IssueDate:yyyy}/{invoice.IssueDate:MM}/{safeTax}";
 
-                foreach (var file in invoice.Files.OrderBy(f => f.FileType))
+                foreach (var file in invoice.ActiveFiles.OrderBy(f => f.FileType))
                 {
                     var bytes = await DownloadAllBytesAsync(file.ObjectKey, cancellationToken);
                     var baseName = SanitizeFileName(file.OriginalFilename);

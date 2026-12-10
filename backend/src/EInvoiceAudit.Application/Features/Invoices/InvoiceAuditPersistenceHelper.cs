@@ -101,7 +101,7 @@ internal static class InvoiceAuditPersistenceHelper
             .Include(i => i.Items)
             .Include(i => i.Files)
             .Include(i => i.AuditChecks)
-            .Where(i => i.CompanyId == companyId && !i.IsDeleted);
+            .Where(i => i.CompanyId == companyId && !i.Deleted);
 
         if (excludeInvoiceId.HasValue)
         {
@@ -174,7 +174,6 @@ internal static class InvoiceAuditPersistenceHelper
         invoice.TotalVat = parsed.Totals.TotalVat ?? parsed.Items.Sum(x => x.VatAmount ?? 0m);
         invoice.TotalAmount = parsed.Totals.TotalAmount ?? (invoice.TotalBeforeTax - invoice.TotalDiscount + invoice.TotalVat);
         invoice.RelatedInvoiceRef = auditResult.RelatedInvoiceDirective?.RelatedInvoiceRefJson;
-        invoice.UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     public static List<InvoiceItem> BuildInvoiceItems(Guid invoiceId, ParsedInvoice parsed)
@@ -234,6 +233,64 @@ internal static class InvoiceAuditPersistenceHelper
         return list;
     }
 
+    public static async Task<int> NextAuditRunNoAsync(
+        IAppDbContext dbContext,
+        Guid invoiceId,
+        CancellationToken cancellationToken)
+    {
+        var lastRunNo = await dbContext.AuditChecks
+            .IgnoreQueryFilters()
+            .Where(check => check.InvoiceId == invoiceId)
+            .MaxAsync(check => (int?)check.RunNo, cancellationToken);
+
+        return (lastRunNo ?? 0) + 1;
+    }
+
+    public static async Task SupersedeAuditRecordsAsync(
+        IAppDbContext dbContext,
+        Invoice invoice,
+        IReadOnlyCollection<AuditCheck> newChecks,
+        Func<AuditCheck, bool> supersededChecks,
+        IReadOnlyCollection<InvoiceItem>? replacementItems,
+        CancellationToken cancellationToken)
+    {
+        var runNo = await NextAuditRunNoAsync(dbContext, invoice.Id, cancellationToken);
+
+        foreach (var check in invoice.ActiveAuditChecks.Where(supersededChecks).ToList())
+        {
+            check.MarkDeleted();
+        }
+
+        if (replacementItems is not null)
+        {
+            foreach (var item in invoice.ActiveItems.ToList())
+            {
+                item.MarkDeleted();
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var check in newChecks)
+        {
+            check.RunNo = runNo;
+            dbContext.AuditChecks.Add(check);
+            if (!invoice.AuditChecks.Contains(check))
+            {
+                invoice.AuditChecks.Add(check);
+            }
+        }
+
+        foreach (var item in replacementItems ?? Array.Empty<InvoiceItem>())
+        {
+            dbContext.InvoiceItems.Add(item);
+            if (!invoice.Items.Contains(item))
+            {
+                invoice.Items.Add(item);
+            }
+        }
+    }
+
     public static AuditStatus ComputeOverallStatus(IEnumerable<AuditCheck> checks, bool hasXml, bool hasValidKey = true)
     {
         if (!hasXml)
@@ -285,7 +342,6 @@ internal static class InvoiceAuditPersistenceHelper
         if (original is not null && original.LifecycleStatus != directive.OriginalTargetStatus)
         {
             original.LifecycleStatus = directive.OriginalTargetStatus;
-            original.UpdatedAt = DateTimeOffset.UtcNow;
         }
     }
 
@@ -335,9 +391,9 @@ internal static class InvoiceAuditPersistenceHelper
             RelatedInvoiceRef: invoice.RelatedInvoiceRef,
             AuditStatus: invoice.AuditStatus.ToString(),
             LookupPortalHint: lookupHint,
-            CreatedAt: invoice.CreatedAt,
-            UpdatedAt: invoice.UpdatedAt,
-            Items: invoice.Items
+            CreatedAt: invoice.CreatedDate,
+            UpdatedAt: invoice.UpdatedDate ?? invoice.CreatedDate,
+            Items: invoice.ActiveItems
                 .OrderBy(i => i.LineNo)
                 .Select(i => new InvoiceItemDto(
                     i.Id,
@@ -352,7 +408,7 @@ internal static class InvoiceAuditPersistenceHelper
                     i.VatAmount,
                     i.LineTotal))
                 .ToList(),
-            Files: invoice.Files
+            Files: invoice.ActiveFiles
                 .OrderBy(f => f.UploadedAt)
                 .Select(f => new InvoiceFileDto(
                     f.Id,
@@ -363,7 +419,7 @@ internal static class InvoiceAuditPersistenceHelper
                     f.UploadedBy,
                     f.UploadedAt))
                 .ToList(),
-            AuditChecks: invoice.AuditChecks
+            AuditChecks: invoice.ActiveAuditChecks
                 .OrderBy(c => c.CheckCode)
                 .Select(c => new AuditCheckDto(
                     c.Id,

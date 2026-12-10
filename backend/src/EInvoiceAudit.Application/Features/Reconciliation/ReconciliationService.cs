@@ -93,7 +93,7 @@ public sealed class ReconciliationService : IReconciliationService
         var internalInvoices = await _dbContext.Invoices
             .AsNoTracking()
             .Where(i => i.CompanyId == companyId &&
-                        !i.IsDeleted &&
+                        !i.Deleted &&
                         i.Direction == request.Direction &&
                         i.IssueDate >= request.PeriodFrom &&
                         i.IssueDate <= request.PeriodTo)
@@ -252,7 +252,6 @@ public sealed class ReconciliationService : IReconciliationService
             SummaryJson = JsonSerializer.Serialize(summary, JsonOptions),
             DetailsJson = JsonSerializer.Serialize(details, JsonOptions),
             CreatedBy = userId,
-            CreatedAt = DateTimeOffset.UtcNow
         };
 
         _dbContext.ReconciliationSessions.Add(session);
@@ -286,7 +285,7 @@ public sealed class ReconciliationService : IReconciliationService
         var sessions = await _dbContext.ReconciliationSessions
             .AsNoTracking()
             .Where(s => s.CompanyId == companyId)
-            .OrderByDescending(s => s.CreatedAt)
+            .OrderByDescending(s => s.CreatedDate)
             .Take(50)
             .ToListAsync(cancellationToken);
 
@@ -301,7 +300,7 @@ public sealed class ReconciliationService : IReconciliationService
                 s.PeriodFrom,
                 s.PeriodTo,
                 summary,
-                s.CreatedAt);
+                s.CreatedDate);
         }).ToList();
     }
 
@@ -352,7 +351,7 @@ public sealed class ReconciliationService : IReconciliationService
             Direction: session.Direction.ToString(),
             PeriodFrom: session.PeriodFrom,
             PeriodTo: session.PeriodTo,
-            CreatedAt: session.CreatedAt,
+            CreatedAt: session.CreatedDate,
             Summary: summary,
             Matched: matched,
             MissingInInternal: missingInInternal,

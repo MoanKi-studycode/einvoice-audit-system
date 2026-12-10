@@ -8,6 +8,8 @@ public interface IInvoiceService
 
     Task<InvoiceDetailDto> GetByIdAsync(Guid invoiceId, CancellationToken cancellationToken = default);
 
+    Task<InvoiceAuditHistoryDto> GetAuditHistoryAsync(Guid invoiceId, CancellationToken cancellationToken = default);
+
     Task<InvoiceDetailDto> AttachXmlAsync(Guid invoiceId, UploadFileInput file, CancellationToken cancellationToken = default);
 
     Task<InvoiceDetailDto> UpdateManualKeyAsync(Guid invoiceId, ManualKeyRequest request, CancellationToken cancellationToken = default);
