@@ -9,6 +9,7 @@ using ClosedXML.Excel;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
+using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -899,8 +900,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             using var wb = new XLWorkbook(ms);
             var ws = wb.Worksheet("BangKeHoaDon");
             ws.Cell(6, 5).GetString().Should().Be($"C{tag}2");
-            ws.Cell(7, 1).GetString().Should().Be("TỔNG CỘNG");
-            ws.Cell(7, 15).GetValue<decimal>().Should().Be(165000m);
+            ws.Cell(7, 1).GetString().Should().Be("TỔNG CỘNG (VND)");
+            ws.Cell(7, ClosedXmlReportService.LastVndColumn).GetValue<decimal>().Should().Be(165000m);
         }
         finally
         {
