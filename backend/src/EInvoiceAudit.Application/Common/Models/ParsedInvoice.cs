@@ -36,12 +36,18 @@ public sealed record ParsedRelatedInvoice(
     public bool IsAdjustment => Nature == 2;
 }
 
+public sealed record ParsedVatRateSummary(
+    string? VatRate,
+    decimal? TaxableAmount,
+    decimal? VatAmount);
+
 public sealed record ParsedTotals(
     decimal? TotalBeforeTax,
     decimal? TotalVat,
     decimal? TotalDiscount,
     decimal? TotalAmount,
-    string? TotalAmountInWords);
+    string? TotalAmountInWords,
+    IReadOnlyList<ParsedVatRateSummary>? VatRateSummaries = null);
 
 public sealed record ParsedInvoice(
     string? Version,
