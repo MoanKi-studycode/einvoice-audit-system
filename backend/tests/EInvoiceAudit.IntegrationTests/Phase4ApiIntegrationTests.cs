@@ -918,6 +918,10 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             excelResp.StatusCode.Should().Be(HttpStatusCode.OK);
             excelResp.Content.Headers.ContentType!.MediaType.Should()
                 .Be("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+            var exportedFileName = excelResp.Content.Headers.ContentDisposition?.FileNameStar
+                                   ?? excelResp.Content.Headers.ContentDisposition?.FileName?.Trim('"');
+            exportedFileName.Should().StartWith("BangKeHoaDon_DauVao_20260801-20260831_DaXacThuc_");
+            exportedFileName.Should().EndWith(".xlsx");
 
             var excelBytes = await excelResp.Content.ReadAsByteArrayAsync();
             using var ms = new MemoryStream(excelBytes);
