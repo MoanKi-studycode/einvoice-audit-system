@@ -197,7 +197,15 @@ public sealed class ReportService : IReportService
             GeneratedAtUtc: nowUtc,
             Rows: rows));
 
-        var fileName = $"bang_ke_hoa_don_{fromDate:yyyyMMdd}_{toDate:yyyyMMdd}.xlsx";
+        var directionSegment = query.Direction switch
+        {
+            InvoiceDirection.INPUT => "DauVao",
+            InvoiceDirection.OUTPUT => "DauRa",
+            _ => "TatCa"
+        };
+        var scopeSegment = query.OnlyVerified ? "DaXacThuc" : "TatCaTrangThai";
+        var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
+        var fileName = $"BangKeHoaDon_{directionSegment}_{fromDate:yyyyMMdd}-{toDate:yyyyMMdd}_{scopeSegment}_{nowVn:yyyyMMdd_HHmm}.xlsx";
 
         await _auditLogService.WriteAsync(
             companyId,
