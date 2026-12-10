@@ -551,6 +551,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     LifecycleStatus = LifecycleStatus.ORIGINAL,
                     AuditStatus = standaloneStatus
                 };
+                targetInvoice.RecalculateVndTotals();
 
                 targetInvoice.Files.Add(new InvoiceFile
                 {

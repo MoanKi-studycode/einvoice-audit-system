@@ -119,13 +119,16 @@ public sealed class InvoiceService : IInvoiceService
         }
 
         var totalCount = await baseQuery.CountAsync(cancellationToken);
+        var summableQuery = baseQuery
+            .Where(i => !i.Deleted &&
+                        i.LifecycleStatus != LifecycleStatus.REPLACED &&
+                        i.LifecycleStatus != LifecycleStatus.CANCELLED);
         var totalAmountSum = totalCount == 0
             ? 0m
-            : await baseQuery
-                .Where(i => !i.Deleted &&
-                            i.LifecycleStatus != LifecycleStatus.REPLACED &&
-                            i.LifecycleStatus != LifecycleStatus.CANCELLED)
-                .SumAsync(i => (decimal?)i.TotalAmount, cancellationToken) ?? 0m;
+            : await summableQuery.SumAsync(i => i.TotalAmountVnd, cancellationToken) ?? 0m;
+        var unconvertedInvoiceCount = totalCount == 0
+            ? 0
+            : await summableQuery.CountAsync(i => i.TotalAmountVnd == null, cancellationToken);
 
         var orderedQuery = query.IncludeDeleted
             ? baseQuery
@@ -163,10 +166,12 @@ public sealed class InvoiceService : IInvoiceService
             BuyerTaxCode: _dataMaskingService.MaskTaxCode(r.Invoice.BuyerTaxCode, shouldMask),
             BuyerName: r.Invoice.BuyerName,
             CurrencyCode: r.Invoice.CurrencyCode,
+            ExchangeRate: r.Invoice.ExchangeRate,
             TotalBeforeTax: r.Invoice.TotalBeforeTax,
             TotalDiscount: r.Invoice.TotalDiscount,
             TotalVat: r.Invoice.TotalVat,
             TotalAmount: r.Invoice.TotalAmount,
+            TotalAmountVnd: r.Invoice.TotalAmountVnd,
             LifecycleStatus: r.Invoice.LifecycleStatus.ToString(),
             AuditStatus: r.Invoice.AuditStatus.ToString(),
             HasXml: r.HasXml,
@@ -176,7 +181,7 @@ public sealed class InvoiceService : IInvoiceService
             DeletedReason: r.Invoice.DeletedReason,
             DeletedAt: r.Invoice.DeletedAt)).ToList();
 
-        return new InvoiceListResponse(items, totalCount, totalAmountSum, page, pageSize);
+        return new InvoiceListResponse(items, totalCount, totalAmountSum, page, pageSize, unconvertedInvoiceCount);
     }
 
     public async Task<InvoiceDetailDto> GetByIdAsync(Guid invoiceId, CancellationToken cancellationToken = default)
@@ -539,6 +544,7 @@ public sealed class InvoiceService : IInvoiceService
         invoice.InvoiceNumber = normNumber;
         invoice.IssueDate = request.IssueDate;
         invoice.TotalAmount = request.TotalAmount;
+        invoice.RecalculateVndTotals();
         if (!string.IsNullOrWhiteSpace(request.SellerName))
         {
             invoice.SellerName = request.SellerName.Trim();

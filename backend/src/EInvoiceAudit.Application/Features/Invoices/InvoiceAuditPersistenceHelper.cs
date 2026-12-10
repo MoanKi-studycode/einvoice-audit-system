@@ -5,6 +5,7 @@ using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -167,13 +168,14 @@ internal static class InvoiceAuditPersistenceHelper
         invoice.BuyerTaxCode = Truncate(TaxCodeNormalizer.Normalize(parsed.Buyer.TaxCode) ?? parsed.Buyer.TaxCode?.Trim(), 14);
         invoice.BuyerName = Truncate(parsed.Buyer.Name?.Trim(), 255);
         invoice.BuyerAddress = parsed.Buyer.Address;
-        invoice.CurrencyCode = Truncate(parsed.CurrencyCode, 10) ?? "VND";
-        invoice.ExchangeRate = parsed.ExchangeRate;
+        invoice.CurrencyCode = Truncate(VndCurrencyConverter.NormalizeCurrencyCode(parsed.CurrencyCode), 10)!;
+        invoice.ExchangeRate = VndCurrencyConverter.ResolveStoredRate(invoice.CurrencyCode, parsed.ExchangeRate);
         invoice.TotalBeforeTax = parsed.Totals.TotalBeforeTax ?? parsed.Items.Sum(x => x.LineTotal ?? 0m);
         invoice.TotalDiscount = parsed.Totals.TotalDiscount ?? parsed.Items.Sum(x => x.DiscountAmount ?? 0m);
         invoice.TotalVat = parsed.Totals.TotalVat ?? parsed.Items.Sum(x => x.VatAmount ?? 0m);
         invoice.TotalAmount = parsed.Totals.TotalAmount ?? (invoice.TotalBeforeTax - invoice.TotalDiscount + invoice.TotalVat);
         invoice.RelatedInvoiceRef = auditResult.RelatedInvoiceDirective?.RelatedInvoiceRefJson;
+        invoice.RecalculateVndTotals();
     }
 
     public static List<InvoiceItem> BuildInvoiceItems(Guid invoiceId, ParsedInvoice parsed)
@@ -387,6 +389,10 @@ internal static class InvoiceAuditPersistenceHelper
             TotalDiscount: invoice.TotalDiscount,
             TotalVat: invoice.TotalVat,
             TotalAmount: invoice.TotalAmount,
+            TotalBeforeTaxVnd: invoice.TotalBeforeTaxVnd,
+            TotalDiscountVnd: invoice.TotalDiscountVnd,
+            TotalVatVnd: invoice.TotalVatVnd,
+            TotalAmountVnd: invoice.TotalAmountVnd,
             LifecycleStatus: invoice.LifecycleStatus.ToString(),
             RelatedInvoiceRef: invoice.RelatedInvoiceRef,
             AuditStatus: invoice.AuditStatus.ToString(),

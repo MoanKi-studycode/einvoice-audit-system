@@ -4,6 +4,7 @@ using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.Exceptions;
@@ -61,9 +62,11 @@ public sealed class ReportService : IReportService
             .Include(i => i.Items)
             .ToListAsync(cancellationToken);
 
-        var totalBeforeTax = periodInvoices.Sum(i => i.TotalBeforeTax);
-        var totalVat = periodInvoices.Sum(i => i.TotalVat);
-        var totalAmount = periodInvoices.Sum(i => i.TotalAmount);
+        var convertedInvoices = periodInvoices.Where(i => i.HasVndConversion).ToList();
+        var unconvertedInvoiceCount = periodInvoices.Count - convertedInvoices.Count;
+        var totalBeforeTax = convertedInvoices.Sum(i => i.TotalBeforeTaxVnd ?? 0m);
+        var totalVat = convertedInvoices.Sum(i => i.TotalVatVnd ?? 0m);
+        var totalAmount = convertedInvoices.Sum(i => i.TotalAmountVnd ?? 0m);
 
         var totalsByStatus = periodInvoices
             .GroupBy(i => i.AuditStatus)
@@ -71,7 +74,7 @@ public sealed class ReportService : IReportService
             .Select(g => new StatusBreakdownDto(
                 Status: g.Key.ToString(),
                 Count: g.Count(),
-                TotalAmount: g.Sum(x => x.TotalAmount)))
+                TotalAmount: g.Sum(x => x.TotalAmountVnd ?? 0m)))
             .ToList();
 
         var monthlyTrend = periodInvoices
@@ -81,9 +84,9 @@ public sealed class ReportService : IReportService
             .Select(g => new MonthlyTrendPointDto(
                 Month: $"{g.Key.Year:D4}-{g.Key.Month:D2}",
                 InvoiceCount: g.Count(),
-                TotalBeforeTax: g.Sum(x => x.TotalBeforeTax),
-                TotalVat: g.Sum(x => x.TotalVat),
-                TotalAmount: g.Sum(x => x.TotalAmount)))
+                TotalBeforeTax: g.Sum(x => x.TotalBeforeTaxVnd ?? 0m),
+                TotalVat: g.Sum(x => x.TotalVatVnd ?? 0m),
+                TotalAmount: g.Sum(x => x.TotalAmountVnd ?? 0m)))
             .ToList();
 
         var topPartners = periodInvoices
@@ -98,7 +101,7 @@ public sealed class ReportService : IReportService
                 PartnerTaxCode: _dataMaskingService.MaskTaxCode(g.Key.Tax, shouldMask) ?? g.Key.Tax,
                 PartnerName: g.Key.Name,
                 InvoiceCount: g.Count(),
-                TotalAmount: g.Sum(x => x.TotalAmount)))
+                TotalAmount: g.Sum(x => x.TotalAmountVnd ?? 0m)))
             .OrderByDescending(p => p.TotalAmount)
             .Take(10)
             .ToList();
@@ -125,6 +128,7 @@ public sealed class ReportService : IReportService
             TotalBeforeTax: totalBeforeTax,
             TotalVat: totalVat,
             TotalAmount: totalAmount,
+            UnconvertedInvoiceCount: unconvertedInvoiceCount,
             TotalsByStatus: totalsByStatus,
             MonthlyTrend: monthlyTrend,
             TopPartners: topPartners,
@@ -178,10 +182,13 @@ public sealed class ReportService : IReportService
             BuyerTaxCode: _dataMaskingService.MaskTaxCode(inv.BuyerTaxCode, shouldMask),
             BuyerName: inv.BuyerName,
             Mccqt: inv.Mccqt,
-            TotalBeforeTax: inv.TotalBeforeTax,
-            TotalDiscount: inv.TotalDiscount,
-            TotalVat: inv.TotalVat,
-            TotalAmount: inv.TotalAmount,
+            CurrencyCode: inv.CurrencyCode,
+            ExchangeRate: inv.ExchangeRate,
+            TotalAmountOriginal: inv.TotalAmount,
+            TotalBeforeTaxVnd: inv.TotalBeforeTaxVnd,
+            TotalDiscountVnd: inv.TotalDiscountVnd,
+            TotalVatVnd: inv.TotalVatVnd,
+            TotalAmountVnd: inv.TotalAmountVnd,
             LifecycleStatus: inv.LifecycleStatus.ToString(),
             AuditStatus: inv.AuditStatus.ToString())).ToList();
 
@@ -267,14 +274,23 @@ public sealed class ReportService : IReportService
             .Select(item => new
             {
                 item.Invoice.SellerTaxCode,
+                item.Invoice.CurrencyCode,
+                item.Invoice.ExchangeRate,
                 item.ItemName,
                 item.UnitPrice
             })
             .ToListAsync(cancellationToken);
 
         var priorBaseline = historicalItems
+            .Select(x => new
+            {
+                x.SellerTaxCode,
+                x.ItemName,
+                UnitPriceVnd = ToVndUnitPrice(x.UnitPrice, x.CurrencyCode, x.ExchangeRate)
+            })
+            .Where(x => x.UnitPriceVnd.HasValue)
             .GroupBy(x => BuildPriceKey(x.SellerTaxCode, x.ItemName), StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Average(x => x.UnitPrice), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.Average(x => x.UnitPriceVnd!.Value), StringComparer.Ordinal);
 
         var inPeriodEntries = periodInvoices
             .SelectMany(inv => inv.Items
@@ -283,8 +299,10 @@ public sealed class ReportService : IReportService
                 {
                     Invoice = inv,
                     Item = item,
+                    UnitPriceVnd = ToVndUnitPrice(item.UnitPrice, inv.CurrencyCode, inv.ExchangeRate),
                     Key = BuildPriceKey(inv.SellerTaxCode, item.ItemName)
                 }))
+            .Where(e => e.UnitPriceVnd.HasValue)
             .OrderBy(e => e.Invoice.IssueDate)
             .ThenBy(e => e.Invoice.CreatedDate)
             .ToList();
@@ -301,7 +319,7 @@ public sealed class ReportService : IReportService
             {
                 var earlierPrices = inPeriodEntries
                     .Where(other => other.Key == entry.Key && other.Invoice.IssueDate < entry.Invoice.IssueDate)
-                    .Select(other => other.Item.UnitPrice)
+                    .Select(other => other.UnitPriceVnd!.Value)
                     .ToList();
 
                 if (earlierPrices.Count > 0)
@@ -316,7 +334,7 @@ public sealed class ReportService : IReportService
             }
 
             var spikePct = Math.Round(
-                (entry.Item.UnitPrice - baselineAvg.Value) / baselineAvg.Value * 100m,
+                (entry.UnitPriceVnd!.Value - baselineAvg.Value) / baselineAvg.Value * 100m,
                 2,
                 MidpointRounding.AwayFromZero);
 
@@ -330,7 +348,7 @@ public sealed class ReportService : IReportService
                     SellerTaxCode: _dataMaskingService.MaskTaxCode(entry.Invoice.SellerTaxCode, shouldMask) ?? entry.Invoice.SellerTaxCode,
                     SellerName: entry.Invoice.SellerName,
                     ItemName: entry.Item.ItemName,
-                    CurrentUnitPrice: entry.Item.UnitPrice,
+                    CurrentUnitPrice: entry.UnitPriceVnd!.Value,
                     BaselineAveragePrice: Math.Round(baselineAvg.Value, 2, MidpointRounding.AwayFromZero),
                     SpikePercent: spikePct));
             }
@@ -342,6 +360,11 @@ public sealed class ReportService : IReportService
             .Take(50)
             .ToList();
     }
+
+    private static decimal? ToVndUnitPrice(decimal unitPrice, string currencyCode, decimal? exchangeRate) =>
+        VndCurrencyConverter.ResolveEffectiveRate(currencyCode, exchangeRate) is { } rate
+            ? Math.Round(unitPrice * rate, 2, MidpointRounding.AwayFromZero)
+            : null;
 
     private async Task<IReadOnlyList<ExpiringCertAlertDto>> DetectExpiringCertificatesAsync(
         Company company,

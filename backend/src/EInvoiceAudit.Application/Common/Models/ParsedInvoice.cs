@@ -51,7 +51,7 @@ public sealed record ParsedInvoice(
     string InvoiceNumber,
     DateOnly IssueDate,
     string CurrencyCode,
-    decimal ExchangeRate,
+    decimal? ExchangeRate,
     string? LookupCode,
     string? Mccqt,
     string? QrCodeData,
