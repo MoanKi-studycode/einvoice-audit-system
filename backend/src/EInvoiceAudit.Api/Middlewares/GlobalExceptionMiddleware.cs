@@ -134,6 +134,13 @@ public sealed class GlobalExceptionMiddleware
                 "DUPLICATE_INVOICE_FILE",
                 null),
 
+            "ux_audit_checks_invoice_check_code_active" => (
+                StatusCodes.Status409Conflict,
+                "Conflict",
+                "Another verification run for this invoice was saved at the same time. Reload the invoice and retry if needed.",
+                "AUDIT_RUN_CONFLICT",
+                null),
+
             "ux_users_email" => (
                 StatusCodes.Status409Conflict,
                 "Conflict",

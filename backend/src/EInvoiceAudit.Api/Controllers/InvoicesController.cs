@@ -84,6 +84,15 @@ public sealed class InvoicesController : ControllerBase
         return Ok(response);
     }
 
+    [HttpGet("{id:guid}/audit-history")]
+    [ProducesResponseType(typeof(InvoiceAuditHistoryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<InvoiceAuditHistoryDto>> GetAuditHistory(Guid id, CancellationToken cancellationToken)
+    {
+        var response = await _invoiceService.GetAuditHistoryAsync(id, cancellationToken);
+        return Ok(response);
+    }
+
     [HttpPost("{id:guid}/attach-xml")]
     [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
     [Consumes("multipart/form-data")]
