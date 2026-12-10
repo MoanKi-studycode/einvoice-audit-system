@@ -1,9 +1,10 @@
+using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.ValueObjects;
 
 namespace EInvoiceAudit.Domain.Entities;
 
-public class Invoice
+public class Invoice : AuditableEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid CompanyId { get; set; }
@@ -32,18 +33,19 @@ public class Invoice
     public LifecycleStatus LifecycleStatus { get; set; } = LifecycleStatus.ORIGINAL;
     public string? RelatedInvoiceRef { get; set; }
     public AuditStatus AuditStatus { get; set; }
-    public bool IsDeleted { get; set; }
     public string? DeletedReason { get; set; }
     public Guid? DeletedBy { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
-    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public Company Company { get; set; } = null!;
     public User? DeletedByUser { get; set; }
     public ICollection<InvoiceItem> Items { get; set; } = new List<InvoiceItem>();
     public ICollection<InvoiceFile> Files { get; set; } = new List<InvoiceFile>();
     public ICollection<AuditCheck> AuditChecks { get; set; } = new List<AuditCheck>();
+
+    public IEnumerable<InvoiceItem> ActiveItems => Items.Where(item => !item.Deleted);
+    public IEnumerable<InvoiceFile> ActiveFiles => Files.Where(file => !file.Deleted);
+    public IEnumerable<AuditCheck> ActiveAuditChecks => AuditChecks.Where(check => !check.Deleted);
 
     public InvoiceKey GetInvoiceKey() => new(SellerTaxCode, TemplateCode, SerialCode, InvoiceNumber);
 }

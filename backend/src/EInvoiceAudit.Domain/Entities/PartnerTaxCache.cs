@@ -1,6 +1,8 @@
+using EInvoiceAudit.Domain.Common;
+
 namespace EInvoiceAudit.Domain.Entities;
 
-public class PartnerTaxCache
+public class PartnerTaxCache : AuditableEntity
 {
     public string TaxCode { get; set; } = string.Empty;
     public string? LegalName { get; set; }

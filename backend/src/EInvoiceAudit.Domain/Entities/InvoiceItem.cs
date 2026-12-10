@@ -1,6 +1,8 @@
+using EInvoiceAudit.Domain.Common;
+
 namespace EInvoiceAudit.Domain.Entities;
 
-public class InvoiceItem
+public class InvoiceItem : AuditableEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid InvoiceId { get; set; }

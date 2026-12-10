@@ -1,8 +1,9 @@
+using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Domain.Entities;
 
-public class ReconciliationSession
+public class ReconciliationSession : AuditableEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid CompanyId { get; set; }
@@ -13,7 +14,6 @@ public class ReconciliationSession
     public string SummaryJson { get; set; } = "{}";
     public string DetailsJson { get; set; } = "{}";
     public Guid CreatedBy { get; set; }
-    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public Company Company { get; set; } = null!;
     public User CreatedByUser { get; set; } = null!;
