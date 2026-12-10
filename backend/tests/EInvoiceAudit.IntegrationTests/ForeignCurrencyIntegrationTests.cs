@@ -110,6 +110,7 @@ public class ForeignCurrencyIntegrationTests : IClassFixture<ApiWebApplicationFa
             usdDetail.TotalAmountVnd.Should().Be(27_940_000m);
             var usdMath = usdDetail.AuditChecks.Single(c => c.CheckCode == "MATH");
             usdMath.Status.Should().Be("PASS");
+            ReadDetail(usdMath.DetailsJson, "vatRateSummary").Should().Be("MATCHED");
 
             var missingRateInvoiceId = await UploadXmlAsync(client, token, "usd-no-rate.xml", BuildUnsignedXml("00000012", "USD", string.Empty));
             var missingRateDetail = await GetJsonAsync<InvoiceDetailDto>(client, token, $"/api/v1/invoices/{missingRateInvoiceId}");
