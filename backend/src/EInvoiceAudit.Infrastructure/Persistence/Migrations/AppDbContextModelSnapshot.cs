@@ -447,18 +447,18 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_invoice_files");
 
-                    b.HasIndex("InvoiceId")
-                        .HasDatabaseName("ix_invoice_files_invoice_id");
-
                     b.HasIndex("ObjectKey")
-                        .IsUnique()
-                        .HasDatabaseName("ux_invoice_files_object_key");
+                        .HasDatabaseName("ix_invoice_files_object_key");
 
                     b.HasIndex("Sha256Hash")
                         .HasDatabaseName("ix_invoice_files_sha256");
 
                     b.HasIndex("UploadedBy")
                         .HasDatabaseName("ix_invoice_files_uploaded_by");
+
+                    b.HasIndex("InvoiceId", "ObjectKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_invoice_files_invoice_object_key");
 
                     b.ToTable("invoice_files", null, t =>
                         {
