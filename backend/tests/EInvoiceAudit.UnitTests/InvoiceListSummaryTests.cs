@@ -173,7 +173,7 @@ public class InvoiceListSummaryTests
 
         response.Id.Should().Be(deletedInvoice.Id);
         response.IsDeleted.Should().BeFalse();
-        deletedInvoice.IsDeleted.Should().BeFalse();
+        deletedInvoice.Deleted.Should().BeFalse();
         deletedInvoice.DeletedReason.Should().BeNull();
         deletedInvoice.DeletedBy.Should().BeNull();
         deletedInvoice.DeletedAt.Should().BeNull();
@@ -206,7 +206,7 @@ public class InvoiceListSummaryTests
         var ex = (await act.Should().ThrowAsync<DomainException>()).Which;
         ex.StatusCode.Should().Be(403);
         ex.ErrorCode.Should().Be("FORBIDDEN");
-        deletedInvoice.IsDeleted.Should().BeTrue();
+        deletedInvoice.Deleted.Should().BeTrue();
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public class InvoiceListSummaryTests
         var ex = (await act.Should().ThrowAsync<DuplicateInvoiceException>()).Which;
         ex.StatusCode.Should().Be(409);
         ex.ErrorCode.Should().Be("DUPLICATE_INVOICE");
-        deletedDuplicate.IsDeleted.Should().BeTrue();
+        deletedDuplicate.Deleted.Should().BeTrue();
         auditLog.Entries.Should().BeEmpty();
     }
 
@@ -311,8 +311,8 @@ public class InvoiceListSummaryTests
         TotalAmount = totalAmount,
         LifecycleStatus = lifecycleStatus,
         AuditStatus = AuditStatus.VERIFIED,
-        IsDeleted = isDeleted,
-        CreatedAt = DateTimeOffset.UtcNow
+        Deleted = isDeleted,
+        CreatedDate = DateTimeOffset.UtcNow
     };
 
     private sealed class FakeCurrentUser : ICurrentUser
@@ -370,6 +370,10 @@ public class InvoiceListSummaryTests
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+
+        public Task<TResult> ExecuteInTransactionAsync<TResult>(
+            Func<CancellationToken, Task<TResult>> operation,
+            CancellationToken cancellationToken = default) => operation(cancellationToken);
     }
 
     private sealed class InMemoryDbSet<T> : DbSet<T>, IQueryable<T>, IAsyncEnumerable<T>
@@ -440,7 +444,8 @@ public class InvoiceListSummaryTests
         {
             if (node.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) &&
                 (node.Method.Name == nameof(EntityFrameworkQueryableExtensions.AsNoTracking) ||
-                 node.Method.Name == nameof(EntityFrameworkQueryableExtensions.Include)) &&
+                 node.Method.Name == nameof(EntityFrameworkQueryableExtensions.Include) ||
+                 node.Method.Name == nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters)) &&
                 node.Arguments.Count >= 1)
             {
                 return Visit(node.Arguments[0]);

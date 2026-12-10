@@ -387,7 +387,7 @@ public class Phase4ServicesTests
             TotalAmount = 100000m,
             LifecycleStatus = LifecycleStatus.ORIGINAL,
             AuditStatus = AuditStatus.VERIFIED,
-            IsDeleted = false
+            Deleted = false
         };
 
         var check = new AuditCheck
@@ -446,6 +446,10 @@ public class Phase4ServicesTests
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
+
+        public Task<TResult> ExecuteInTransactionAsync<TResult>(
+            Func<CancellationToken, Task<TResult>> operation,
+            CancellationToken cancellationToken = default) => operation(cancellationToken);
     }
 
     private sealed class InMemoryDbSet<T> : DbSet<T>, IQueryable<T>, IAsyncEnumerable<T>

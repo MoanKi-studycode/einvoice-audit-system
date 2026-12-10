@@ -186,7 +186,7 @@ public class InvoiceUploadWorkflowTests
 
         var existingSha256 = Convert.ToHexString(SHA256.HashData(SampleXmlBytes)).ToLowerInvariant();
         var softDeletedInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
-        softDeletedInvoice.IsDeleted = true;
+        softDeletedInvoice.Deleted = true;
         var archivedFile = new InvoiceFile
         {
             Id = Guid.NewGuid(),
@@ -263,9 +263,8 @@ public class InvoiceUploadWorkflowTests
         TotalAmount = 300000m,
         LifecycleStatus = LifecycleStatus.ORIGINAL,
         AuditStatus = hasXml ? AuditStatus.VERIFIED : AuditStatus.PENDING_XML,
-        IsDeleted = false,
-        CreatedAt = DateTimeOffset.UtcNow,
-        UpdatedAt = DateTimeOffset.UtcNow
+        Deleted = false,
+        CreatedDate = DateTimeOffset.UtcNow
     };
 
     private static ParsedInvoice BuildParsedInvoice() => new(
@@ -482,6 +481,10 @@ public class InvoiceUploadWorkflowTests
 
             return Task.FromResult(1);
         }
+
+        public Task<TResult> ExecuteInTransactionAsync<TResult>(
+            Func<CancellationToken, Task<TResult>> operation,
+            CancellationToken cancellationToken = default) => operation(cancellationToken);
     }
 
     private sealed class InMemoryDbSet<T> : DbSet<T>, IQueryable<T>, IAsyncEnumerable<T>
@@ -560,7 +563,8 @@ public class InvoiceUploadWorkflowTests
         {
             if (node.Method.DeclaringType == typeof(EntityFrameworkQueryableExtensions) &&
                 (node.Method.Name == nameof(EntityFrameworkQueryableExtensions.AsNoTracking) ||
-                 node.Method.Name == nameof(EntityFrameworkQueryableExtensions.Include)) &&
+                 node.Method.Name == nameof(EntityFrameworkQueryableExtensions.Include) ||
+                 node.Method.Name == nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters)) &&
                 node.Arguments.Count >= 1)
             {
                 return Visit(node.Arguments[0]);
