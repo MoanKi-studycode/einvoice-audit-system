@@ -72,9 +72,6 @@ public static class DependencyInjection
         services.Configure<SignatureVerifierOptions>(options =>
         {
             options.VnCaCertsPath = configuration["VN_CA_CERTS_PATH"] ?? "/app/certs/vn-ca";
-            // Production default is Online (OCSP/CRL). NoCheck/Offline must be configured explicitly and
-            // never yields a PASS for CA_CHAIN (see CertificateChainValidator). Invalid values fail fast
-            // instead of silently falling back, so a typo cannot weaken certificate revocation checks.
             var rawRevocationMode = configuration["CA_REVOCATION_MODE"];
             if (!string.IsNullOrWhiteSpace(rawRevocationMode))
             {

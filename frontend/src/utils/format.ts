@@ -36,7 +36,6 @@ export function formatNumber(value: number | null | undefined): string {
   return numberFormatter.format(value);
 }
 
-/** Formats a DateOnly string ("YYYY-MM-DD") to Vietnamese date ("DD/MM/YYYY"). */
 export function formatDate(dateStr: string | null | undefined): string {
   if (!dateStr) {
     return '—';
@@ -45,7 +44,6 @@ export function formatDate(dateStr: string | null | undefined): string {
   return parsed.isValid() ? parsed.format('DD/MM/YYYY') : dateStr;
 }
 
-/** Converts a UTC TIMESTAMPTZ string to Asia/Ho_Chi_Minh (UTC+7) for display. */
 export function formatDateTimeVn(utcIso: string | null | undefined): string {
   if (!utcIso) {
     return '—';

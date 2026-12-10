@@ -94,11 +94,9 @@ public class ReconciliationServiceTests
             FileName: "gdt-bang-ke.xlsx",
             FileContent: gdtExcelBytes));
 
-        // 3 invoices matched: invAlreadyCancelledLocally, invAlreadyReplacedLocally, invNormalMatched
         response.Summary.MatchedCount.Should().Be(3);
         response.Matched.Select(m => m.InvoiceNumber).Should().BeEquivalentTo(new[] { "00000003", "00000004", "00000005" });
 
-        // 3 invoices flagged in MissingOrMismatchInGdt: 1 cancelled mismatch, 1 replaced mismatch, 1 amount mismatch
         response.Summary.MissingOrMismatchInGdtCount.Should().Be(3);
         response.Summary.MissingInInternalCount.Should().Be(0);
 

@@ -42,7 +42,7 @@ public class XmlInvoiceParserTests
         var bytes = SampleDataLocator.TryReadBytes("k058_gmts_lanltn-1026-K26DAB66606012.xml");
         if (bytes is null)
         {
-            return; // Optional real fixture; CI covered by synthetic tests below
+            return;
         }
 
         var invoice = _parser.Parse(bytes);

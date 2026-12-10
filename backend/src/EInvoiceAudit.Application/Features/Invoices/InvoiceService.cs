@@ -230,7 +230,6 @@ public sealed class InvoiceService : IInvoiceService
 
         var parsed = auditResult.Invoice;
 
-        // Enforce invoice key match when target invoice already has a non-placeholder key (PENDING_XML)
         if (!InvoiceAuditPersistenceHelper.IsManualPlaceholder(invoice))
         {
             var lookupMatches = !string.IsNullOrWhiteSpace(invoice.LookupCode) &&
@@ -256,7 +255,6 @@ public sealed class InvoiceService : IInvoiceService
             }
         }
 
-        // Prevent duplicate against another active invoice
         var duplicateOther = await InvoiceAuditPersistenceHelper.FindMatchingActiveInvoiceAsync(
             _dbContext,
             companyId,
@@ -375,7 +373,6 @@ public sealed class InvoiceService : IInvoiceService
                 }
                 catch
                 {
-                    // Swallow rollback cleanup failure so the original persistence exception is preserved.
                 }
             }
 
@@ -419,7 +416,6 @@ public sealed class InvoiceService : IInvoiceService
         var normNumber = request.InvoiceNumber.Trim();
         var key = new InvoiceKey(normTaxCode, normTemplate, normSerial, normNumber);
 
-        // Check if another active invoice already has this key
         var existingOther = await InvoiceAuditPersistenceHelper.FindMatchingActiveInvoiceAsync(
             _dbContext,
             companyId,
@@ -448,14 +444,12 @@ public sealed class InvoiceService : IInvoiceService
             var otherHasXml = existingOther.Files.Any(f => f.FileType == InvoiceFileType.XML);
             var otherHasPdf = existingOther.Files.Any(f => f.FileType == InvoiceFileType.PDF);
 
-            // Auto-pair: move PDF from MANUAL_REVIEW/PENDING_XML placeholder onto the existing XML invoice
             if (!currentHasXml && currentPdf is not null && otherHasXml && !otherHasPdf)
             {
                 currentPdf.InvoiceId = existingOther.Id;
                 existingOther.Files.Add(currentPdf);
                 invoice.Files.Remove(currentPdf);
 
-                // Soft-delete the now-merged placeholder record (never hard-delete)
                 invoice.IsDeleted = true;
                 invoice.DeletedReason = $"Auto-paired into invoice {existingOther.Id} via manual key input.";
                 invoice.DeletedBy = userId;
@@ -645,7 +639,6 @@ public sealed class InvoiceService : IInvoiceService
         var now = DateTimeOffset.UtcNow;
         var reason = request.Reason.Trim();
 
-        // Soft-delete ONLY (AGENTS.md Section 4.4: hard delete is strictly prohibited)
         invoice.IsDeleted = true;
         invoice.DeletedReason = reason;
         invoice.DeletedBy = userId;
@@ -699,7 +692,6 @@ public sealed class InvoiceService : IInvoiceService
                 400);
         }
 
-        // Prevent violating ux_invoices_unique_active against another active invoice
         var hasExactKeyConflict = await _dbContext.Invoices
             .AsNoTracking()
             .AnyAsync(i => i.CompanyId == companyId &&

@@ -35,9 +35,6 @@ public sealed class InvoiceFileConfiguration : IEntityTypeConfiguration<InvoiceF
             .HasMaxLength(512)
             .IsRequired();
 
-        // Object keys in MinIO are content-addressed ({companyId}/{yyyy}/{MM}/{sha256}.{ext}).
-        // Soft-deleted invoices retain their immutable invoice_files rows, so re-uploading the same
-        // file for a new active invoice legitimately references the same MinIO object key.
         builder.HasIndex(x => x.ObjectKey)
             .HasDatabaseName("ix_invoice_files_object_key");
 

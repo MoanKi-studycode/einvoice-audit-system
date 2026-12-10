@@ -9,16 +9,6 @@ using EInvoiceAudit.Domain.ValueObjects;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-/// <summary>
-/// Accounting math rules (PRD UC-06):
-/// <list type="bullet">
-/// <item>Per line: <c>|qty × unitPrice − discount − lineTotal| ≤ tolerance</c>; per-line VAT vs <c>TSuat</c>.</item>
-/// <item>Totals: <c>|Σ lineTotal − totalDiscount + totalVat − totalAmount| ≤ tolerance</c>.</item>
-/// <item>INPUT invoices: buyer tax code must equal company tax code / legacy tax code (WARNING otherwise).</item>
-/// <item>OUTPUT invoices: seller tax code must equal company tax code / legacy tax code (WARNING otherwise).</item>
-/// <item><c>TTHDLQuan</c>: emits a lifecycle directive (replacement → original REPLACED, adjustment → ADJUSTED).</item>
-/// </list>
-/// </summary>
 public sealed partial class MathRuleEngine : IMathRuleEngine
 {
     private const int NatureGoods = 1;

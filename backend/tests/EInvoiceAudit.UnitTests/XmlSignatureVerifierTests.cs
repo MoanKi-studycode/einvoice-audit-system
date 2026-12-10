@@ -96,12 +96,10 @@ public class XmlSignatureVerifierTests
         var invoice = _parser.Parse(generated.XmlBytes);
         var verifier = CreateVerifier();
 
-        // Mismatched CN and no legacy tax code -> FAIL
         var failResult = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
         failResult.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
         failResult.Signature.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be("MST_12_TO_10_MAPPING_FAILED");
 
-        // Matching company legacy tax code -> PASS with MST_12_TO_10_MAPPED note
         var legacyResult = verifier.Verify(
             generated.XmlBytes,
             invoice,
@@ -122,7 +120,6 @@ public class XmlSignatureVerifierTests
         trustedResult.Signature.Status.Should().Be(AuditCheckStatus.PASS);
         trustedResult.SigningTime.Status.Should().Be(AuditCheckStatus.PASS);
 
-        // Issue #15: a structurally trusted chain without revocation checking must never be reported as PASS.
         trustedResult.CaChain.Status.Should().Be(AuditCheckStatus.WARNING);
         trustedResult.CaChain.Details.Should().ContainKey("errorCode")
             .WhoseValue.Should().Be(CertificateChainValidator.RevocationNotCheckedErrorCode);
@@ -136,8 +133,6 @@ public class XmlSignatureVerifierTests
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(wrapInTDiep: true);
         var invoice = _parser.Parse(generated.XmlBytes);
 
-        // Self-signed test root publishes no OCSP/CRL endpoint -> Online mode yields RevocationStatusUnknown / OfflineRevocation.
-        // Issue #15: the chain connects to CustomRootTrust, but unknown revocation status MUST surface as WARNING, never PASS.
         var verifierOnline = CreateVerifier(trustedRoots: new[] { generated.RootCa }, revocationMode: X509RevocationMode.Online);
         var result = verifierOnline.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
 
@@ -171,7 +166,6 @@ public class XmlSignatureVerifierTests
         var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
         var originalXml = Encoding.UTF8.GetString(original.XmlBytes);
 
-        // Extract the legitimately signed <DLHDon Id="TESTTXN12345">...</DLHDon> and <DSCKS>...</DSCKS>
         var dlhdonStart = originalXml.IndexOf("<DLHDon ", StringComparison.Ordinal);
         var dlhdonEnd = originalXml.IndexOf("</DLHDon>", StringComparison.Ordinal) + "</DLHDon>".Length;
         var signedDlhdon = originalXml[dlhdonStart..dlhdonEnd];
@@ -181,8 +175,6 @@ public class XmlSignatureVerifierTests
         var dscksEnd = originalXml.IndexOf("</DSCKS>", StringComparison.Ordinal) + "</DSCKS>".Length;
         var signedDscks = originalXml[dscksStart..dscksEnd];
 
-        // Place the legitimate signed <DLHDon Id="TESTTXN12345"> inside a decoy header BEFORE <DLieu><HDon>,
-        // so SignedXml.GetIdElement resolves to the decoy while XmlInvoiceParser reads the tampered <HDon><DLHDon>.
         var wrappedXml =
             $"<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
             $"<TDiep>" +
@@ -208,9 +200,6 @@ public class XmlSignatureVerifierTests
         var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
         var originalXml = Encoding.UTF8.GetString(original.XmlBytes);
 
-        // Move the signed <DLHDon Id="TESTTXN12345"> into a decoy node, and give the real <HDon><DLHDon> a different Id
-        // with a tampered total amount so the signature cryptographically validates against #TESTTXN12345 (the decoy)
-        // while the parser reads #REAL_TAMPERED_ID.
         var dlhdonStart = originalXml.IndexOf("<DLHDon ", StringComparison.Ordinal);
         var dlhdonEnd = originalXml.IndexOf("</DLHDon>", StringComparison.Ordinal) + "</DLHDon>".Length;
         var signedDecoyDlhdon = originalXml[dlhdonStart..dlhdonEnd];

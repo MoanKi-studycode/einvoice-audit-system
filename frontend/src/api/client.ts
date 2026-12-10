@@ -131,7 +131,6 @@ apiClient.interceptors.response.use(
       requestUrl.includes('/auth/refresh') ||
       requestUrl.includes('/auth/logout');
 
-    // Automatic 401 refresh retry using HttpOnly refreshToken cookie
     if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
       originalRequest._retry = true;
       const newToken = await refreshAccessTokenSingleFlight();

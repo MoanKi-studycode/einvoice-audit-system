@@ -161,7 +161,6 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
             .HasForeignKey(x => x.DeletedBy)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Strict Anti-Duplicate Constraint for Active Invoices
         builder.HasIndex(x => new
         {
             x.CompanyId,

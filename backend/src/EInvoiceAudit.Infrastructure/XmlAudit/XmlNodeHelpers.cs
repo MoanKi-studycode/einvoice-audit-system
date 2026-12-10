@@ -3,10 +3,6 @@ using System.Xml;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-/// <summary>
-/// Namespace-agnostic navigation helpers (Vietnamese invoice XML usually has no namespace,
-/// but vendors sometimes add or reset one, e.g. <c>xmlns=""</c> inside <c>SignatureProperties</c>).
-/// </summary>
 public static class XmlNodeHelpers
 {
     public static XmlElement? Child(XmlNode? parent, string localName)
@@ -78,7 +74,6 @@ public static class XmlNodeHelpers
         return null;
     }
 
-    /// <summary>Locates <c>&lt;HDon&gt;</c> as document root or nested under <c>&lt;TDiep&gt;&lt;DLieu&gt;</c>.</summary>
     public static XmlElement? FindInvoiceRoot(XmlDocument document)
     {
         var root = document.DocumentElement;

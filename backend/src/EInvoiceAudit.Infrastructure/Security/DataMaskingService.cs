@@ -5,10 +5,6 @@ using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Infrastructure.Security;
 
-/// <summary>
-/// Masks personal 12-digit CCCD/tax codes and bank account numbers for non-privileged roles
-/// (PRD UC-17 &amp; AGENTS.md Section 4.5).
-/// </summary>
 public sealed class DataMaskingService : IDataMaskingService
 {
     public bool ShouldMask(UserRole? role, CompanySettings settings)
@@ -30,7 +26,6 @@ public sealed class DataMaskingService : IDataMaskingService
             return taxCode;
         }
 
-        // Only mask personal 12-digit CCCD / household personal tax codes; 10-digit corporate tax codes stay readable.
         if (TaxCodeNormalizer.DigitLength(normalized) != 12)
         {
             return taxCode;

@@ -14,10 +14,6 @@ public sealed record PdfExtractionResult(
     string? LookupCode,
     IReadOnlyList<string> Notes)
 {
-    /// <summary>
-    /// True when the PDF contains enough text to build a pairing key
-    /// (seller tax code + serial + invoice number).
-    /// </summary>
     public bool HasPairingKey =>
         !string.IsNullOrWhiteSpace(SellerTaxCode) &&
         !string.IsNullOrWhiteSpace(SerialCode) &&

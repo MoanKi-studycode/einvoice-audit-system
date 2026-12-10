@@ -28,7 +28,6 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
     {
         using var client = _factory.CreateClient();
 
-        // 1. Login with seeded admin
         var loginResponse = await client.PostAsJsonAsync(
             "/api/v1/auth/login",
             new LoginRequest("admin@local.test", "ChangeMe@123"));
@@ -41,7 +40,6 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         loginDto.ExpiresIn.Should().Be(1800);
         loginDto.User.Role.Should().Be("ADMIN");
 
-        // Verify Set-Cookie security attributes
         loginResponse.Headers.TryGetValues("Set-Cookie", out var setCookies).Should().BeTrue();
         var refreshCookieHeader = setCookies!.First(c => c.StartsWith("refreshToken=", StringComparison.Ordinal));
         refreshCookieHeader.ToLowerInvariant().Should().Contain("httponly");
@@ -50,7 +48,6 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
 
         var firstRefreshCookie = refreshCookieHeader.Split(';')[0];
 
-        // Verify LOGIN audit_logs row was written
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -59,7 +56,6 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
             hasLoginLog.Should().BeTrue();
         }
 
-        // 2. Refresh using cookie -> returns new access token and rotates refresh cookie
         using var refreshReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
         refreshReq.Headers.Add("Cookie", firstRefreshCookie);
         var refreshResponse = await client.SendAsync(refreshReq);
@@ -74,20 +70,17 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         var secondRefreshCookie = rotatedCookies!.First(c => c.StartsWith("refreshToken=", StringComparison.Ordinal)).Split(';')[0];
         secondRefreshCookie.Should().NotBe(firstRefreshCookie);
 
-        // 3. Reusing old rotated refresh token MUST return 401 ProblemDetails
         using var replayReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
         replayReq.Headers.Add("Cookie", firstRefreshCookie);
         var replayResponse = await client.SendAsync(replayReq);
         replayResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         replayResponse.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
-        // 4. Logout revokes the second refresh token -> 204 No Content
         using var logoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
         logoutReq.Headers.Add("Cookie", secondRefreshCookie);
         var logoutResponse = await client.SendAsync(logoutReq);
         logoutResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        // 5. Refresh after logout MUST fail with 401
         using var afterLogoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
         afterLogoutReq.Headers.Add("Cookie", secondRefreshCookie);
         var afterLogoutResponse = await client.SendAsync(afterLogoutReq);
@@ -120,14 +113,12 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
                 refreshCookie = setCookies!.First(c => c.StartsWith("refreshToken=", StringComparison.Ordinal)).Split(';')[0];
                 revokedJti = ExtractJtiFromRefreshCookie(refreshCookie);
 
-                // Logout persists the refresh token JTI into revoked_refresh_tokens table
                 using var logoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
                 logoutReq.Headers.Add("Cookie", refreshCookie);
                 var logoutResp = await clientBeforeRestart.SendAsync(logoutReq);
                 logoutResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
             }
 
-            // Confirm the JTI row is physically stored in PostgreSQL
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -139,7 +130,6 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
                 persisted!.UserId.Should().Be(userId);
                 persisted.ExpiresAt.Should().BeAfter(DateTimeOffset.UtcNow);
 
-                // Seed an already-expired revoked token to verify automatic pruning on next revocation
                 db.RevokedRefreshTokens.Add(new RevokedRefreshToken
                 {
                     Jti = expiredJti,
@@ -150,11 +140,9 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
                 await db.SaveChangesAsync();
             }
 
-            // Start a brand-new host/DI container simulating a full backend container restart
             using var restartedFactory = new ApiWebApplicationFactory();
             using var clientAfterRestart = restartedFactory.CreateClient();
 
-            // Reusing the logged-out refresh token MUST still fail with 401 after restart
             using var replayAfterRestartReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
             replayAfterRestartReq.Headers.Add("Cookie", refreshCookie);
             var replayAfterRestartResp = await clientAfterRestart.SendAsync(replayAfterRestartReq);
@@ -164,7 +152,6 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
             var problemDoc = JsonDocument.Parse(await replayAfterRestartResp.Content.ReadAsStringAsync());
             problemDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("INVALID_REFRESH_TOKEN");
 
-            // A subsequent revocation prunes expired rows from PostgreSQL
             var secondLoginResp = await clientAfterRestart.PostAsJsonAsync(
                 "/api/v1/auth/login",
                 new LoginRequest("admin@local.test", "ChangeMe@123"));
@@ -226,12 +213,10 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
     {
         using var client = _factory.CreateClient();
 
-        // Unauthenticated request -> 401 ProblemDetails
         var unauthResponse = await client.GetAsync("/api/v1/auth/me");
         unauthResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         unauthResponse.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
-        // Create temporary ACCOUNTANT and OWNER users in DB
         Guid accountantId = Guid.Empty;
         Guid ownerId = Guid.Empty;
         string accountantEmail = $"acct-{Guid.NewGuid():N}@local.test";
@@ -274,19 +259,16 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
             var accountantToken = await LoginAndGetAccessTokenAsync(client, accountantEmail, "Secret@123");
             var ownerToken = await LoginAndGetAccessTokenAsync(client, ownerEmail, "Secret@123");
 
-            // ADMIN: allowed everywhere
             (await GetWithBearerAsync(client, "/api/v1/auth/me", adminToken)).StatusCode.Should().Be(HttpStatusCode.OK);
             (await GetWithBearerAsync(client, "/test-rbac/admin-only", adminToken)).StatusCode.Should().Be(HttpStatusCode.OK);
             (await GetWithBearerAsync(client, "/test-rbac/accountant-or-admin", adminToken)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // ACCOUNTANT: allowed on me + accountant-or-admin, forbidden on admin-only
             (await GetWithBearerAsync(client, "/api/v1/auth/me", accountantToken)).StatusCode.Should().Be(HttpStatusCode.OK);
             (await GetWithBearerAsync(client, "/test-rbac/accountant-or-admin", accountantToken)).StatusCode.Should().Be(HttpStatusCode.OK);
             var acctAdminResp = await GetWithBearerAsync(client, "/test-rbac/admin-only", accountantToken);
             acctAdminResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             acctAdminResp.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
-            // OWNER: allowed on me, forbidden on accountant-or-admin & admin-only
             (await GetWithBearerAsync(client, "/api/v1/auth/me", ownerToken)).StatusCode.Should().Be(HttpStatusCode.OK);
             (await GetWithBearerAsync(client, "/test-rbac/accountant-or-admin", ownerToken)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await GetWithBearerAsync(client, "/test-rbac/admin-only", ownerToken)).StatusCode.Should().Be(HttpStatusCode.Forbidden);

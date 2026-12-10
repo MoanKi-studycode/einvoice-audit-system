@@ -189,7 +189,6 @@ export function DashboardReportPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      {/* Filter & Export Toolbar */}
       <Card>
         <Row gutter={[12, 12]} align="middle" justify="space-between">
           <Col xs={24} lg={14}>
@@ -243,14 +242,12 @@ export function DashboardReportPage() {
         </div>
       ) : (
         <>
-          {/* Expiring Digital Certificate Alerts */}
           {data.expiringCertAlerts.length > 0 && (
             <Space direction="vertical" size="small" style={{ width: '100%' }}>
               {data.expiringCertAlerts.map(renderCertAlert)}
             </Space>
           )}
 
-          {/* KPI Summary Cards */}
           <Row gutter={[16, 16]}>
             <Col xs={24} sm={12} lg={6}>
               <Card>
@@ -281,7 +278,6 @@ export function DashboardReportPage() {
             </Col>
           </Row>
 
-          {/* Monthly Trend Recharts Visualization */}
           <Card title={`Xu hướng giá trị hóa đơn theo tháng (${formatDate(data.fromDate)} — ${formatDate(data.toDate)})`}>
             {data.monthlyTrend.length === 0 ? (
               <Empty description="Chưa có dữ liệu hóa đơn trong kỳ đã chọn" />
@@ -326,7 +322,6 @@ export function DashboardReportPage() {
             )}
           </Card>
 
-          {/* Status Breakdown & Top Partners */}
           <Row gutter={[16, 16]}>
             <Col xs={24} lg={10}>
               <Card title="Phân bổ theo trạng thái kiểm tra" style={{ height: '100%' }}>
@@ -352,7 +347,6 @@ export function DashboardReportPage() {
             </Col>
           </Row>
 
-          {/* Price Spike Anomalies */}
           <Card
             title={
               <Space>

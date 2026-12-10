@@ -5,10 +5,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
 {
-    /// <inheritdoc />
     public partial class AddRevokedRefreshTokens : Migration
     {
-        /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
@@ -31,7 +29,6 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                 column: "expires_at");
         }
 
-        /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(

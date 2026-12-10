@@ -81,7 +81,6 @@ public class JwtTokenServiceTests
             x.UserId == user.Id &&
             x.ExpiresAt == claims.ExpiresAtUtc);
 
-        // Fresh JwtTokenService instance against the same DB simulates a backend restart
         var serviceAfterRestart = CreateService(db);
         (await serviceAfterRestart.IsRefreshTokenRevokedAsync(claims.Jti)).Should().BeTrue();
     }

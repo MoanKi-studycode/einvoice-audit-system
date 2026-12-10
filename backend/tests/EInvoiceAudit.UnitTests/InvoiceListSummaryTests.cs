@@ -56,11 +56,9 @@ public class InvoiceListSummaryTests
             FromDate: fromDate,
             ToDate: toDate));
 
-        // All 4 active (non-deleted) invoices remain listed for audit visibility
         listResponse.TotalCount.Should().Be(4);
         listResponse.Items.Should().HaveCount(4);
 
-        // TotalAmountSum excludes REPLACED (1,000,000) and CANCELLED (400,000) -> 500,000 + 250,000 = 750,000
         listResponse.TotalAmountSum.Should().Be(750000m);
         reportSummary.TotalAmount.Should().Be(750000m);
         listResponse.TotalAmountSum.Should().Be(reportSummary.TotalAmount);
@@ -132,7 +130,6 @@ public class InvoiceListSummaryTests
         result.Items[0].IsDeleted.Should().BeTrue();
         result.Items[0].DeletedReason.Should().Be("Xóa nhầm hóa đơn");
         result.Items[0].DeletedAt.Should().NotBeNull();
-        // Deleted invoices must NEVER inflate TotalAmountSum
         result.TotalAmountSum.Should().Be(500000m);
     }
 

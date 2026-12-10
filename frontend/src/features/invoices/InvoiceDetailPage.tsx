@@ -448,7 +448,6 @@ export function InvoiceDetailPage() {
         />
       )}
 
-      {/* Inline Attach XML for PENDING_XML / MANUAL_REVIEW without XML */}
       {canWrite && !hasXml && (
         <Card
           title={
@@ -475,7 +474,6 @@ export function InvoiceDetailPage() {
         </Card>
       )}
 
-      {/* Manual Key Form (with side-by-side inline PDF preview when opened) */}
       {showManualReviewForm && (
         <Row gutter={[16, 16]} align="stretch">
           {pdfPreviewOpen && latestPdfFile && (
@@ -617,7 +615,6 @@ export function InvoiceDetailPage() {
         </Row>
       )}
 
-      {/* Standalone Inline PDF Preview for non-MANUAL_REVIEW invoices */}
       {!showManualReviewForm && pdfPreviewOpen && latestPdfFile && (
         <Card
           title={
@@ -655,7 +652,6 @@ export function InvoiceDetailPage() {
         </Card>
       )}
 
-      {/* Invoice Verification Checks */}
       <Card
         title={
           <Space>
@@ -727,7 +723,6 @@ export function InvoiceDetailPage() {
         </Row>
       </Card>
 
-      {/* General Invoice Header Info */}
       <Card title="Thông tin chung hóa đơn">
         <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
           <Descriptions.Item label="Loại hóa đơn">{invoice.invoiceType || '—'}</Descriptions.Item>
@@ -779,7 +774,6 @@ export function InvoiceDetailPage() {
         </Descriptions>
       </Card>
 
-      {/* Line Items */}
       <Card title={`Chi tiết hàng hóa, dịch vụ (${invoice.items.length} dòng)`}>
         <Table<InvoiceItemDto>
           rowKey="id"
@@ -792,7 +786,6 @@ export function InvoiceDetailPage() {
         />
       </Card>
 
-      {/* Immutable Stored Files */}
       <Card title={`Tệp lưu trữ gốc (${invoice.files.length} tệp)`}>
         <Table<InvoiceFileDto>
           rowKey="id"

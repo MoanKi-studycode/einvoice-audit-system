@@ -54,7 +54,6 @@ public class InvoiceUploadWorkflowTests
 
         var service = CreateUploadService(db, storage, companyId, userId);
 
-        // Single-file upload with mismatched direction -> throws DomainException(DIRECTION_MISMATCH)
         var singleAct = () => service.UploadBatchAsync(
             new[] { new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes) },
             InvoiceDirection.OUTPUT);
@@ -65,7 +64,6 @@ public class InvoiceUploadWorkflowTests
         existingInvoice.Direction.Should().Be(InvoiceDirection.INPUT);
         storage.Objects.Should().BeEmpty();
 
-        // Batch upload (2 files) -> rejected entry with DIRECTION_MISMATCH, direction stays INPUT
         var batchResponse = await service.UploadBatchAsync(
             new[]
             {
@@ -119,7 +117,6 @@ public class InvoiceUploadWorkflowTests
             UploadedBy = userId,
             UploadedAt = DateTimeOffset.UtcNow.AddMinutes(-1)
         };
-        // Insert older PDF first so naive FirstOrDefault() would pick the stale tampered one
         existingInvoice.Files.Add(olderPdf);
         existingInvoice.Files.Add(newerPdf);
         db.InvoicesList.Add(existingInvoice);
@@ -138,7 +135,6 @@ public class InvoiceUploadWorkflowTests
         existingInvoice.AuditChecks.Should().Contain(c =>
             c.CheckCode == AuditCheckCode.PDF_CROSSCHECK && c.Status == AuditCheckStatus.PASS);
 
-        // Now verify InvoiceService.RetryChecksAsync also selects the latest PDF (not the stale first one)
         var invoiceService = new InvoiceService(
             db,
             new FakeCurrentUser(companyId, userId),

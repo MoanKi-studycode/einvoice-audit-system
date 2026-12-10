@@ -24,9 +24,6 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
         {
             var overrides = new Dictionary<string, string?>
             {
-                // Deliberate, test-only override: integration tests must be deterministic and must not depend on
-                // external Vietnamese CA OCSP/CRL endpoints. With NoCheck, CA_CHAIN is reported as WARNING
-                // (CA_REVOCATION_NOT_CHECKED) — never PASS (issue #15). Production default is Online.
                 ["CA_REVOCATION_MODE"] = "NoCheck"
             };
             if (vnCaCertsPath is not null)

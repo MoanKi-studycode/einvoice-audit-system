@@ -7,10 +7,6 @@ using static EInvoiceAudit.Infrastructure.XmlAudit.XmlNodeHelpers;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-/// <summary>
-/// Multi-vendor parser for Circular 78 / Decision 1450 &amp; 1510 e-invoice XML
-/// (MISA, VNPT, Viettel, EVN...). Supports direct <c>&lt;HDon&gt;</c> and <c>&lt;TDiep&gt;&lt;DLieu&gt;&lt;HDon&gt;</c>.
-/// </summary>
 public sealed class XmlInvoiceParser : IXmlInvoiceParser
 {
     private const NumberStyles DecimalStyles =

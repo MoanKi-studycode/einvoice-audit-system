@@ -12,12 +12,6 @@ using Microsoft.Extensions.Options;
 
 namespace EInvoiceAudit.UnitTests;
 
-/// <summary>
-/// Issue #15: CA_CHAIN must never fail-open on certificate revocation.
-/// Each test builds a real Root CA + leaf certificate whose CRL Distribution Point points at a
-/// loopback HTTP server owned by the test, so OCSP/CRL behaviour is exercised end-to-end through
-/// <see cref="X509Chain"/> without any dependency on external networks.
-/// </summary>
 public sealed class CertificateChainValidatorTests
 {
     [Fact]
@@ -59,7 +53,6 @@ public sealed class CertificateChainValidatorTests
     [Fact]
     public void Online_Mode_With_Unreachable_Crl_Server_Should_Warn_Revocation_Unknown_Not_Pass()
     {
-        // Reserve a free loopback port, then close it so the CRL Distribution Point refuses connections.
         var deadUrl = $"http://127.0.0.1:{LocalCrlServer.GetFreePort()}/{Guid.NewGuid():N}/root.crl";
         using var pki = TestPki.Create(deadUrl);
 
@@ -143,7 +136,6 @@ public sealed class CertificateChainValidatorTests
         public IReadOnlyList<X509Certificate2> GetIntermediates() => Array.Empty<X509Certificate2>();
     }
 
-    /// <summary>Root CA (with private key, used to sign the CRL) + end-entity signing certificate.</summary>
     private sealed class TestPki : IDisposable
     {
         private TestPki(X509Certificate2 rootWithKey, X509Certificate2 root, X509Certificate2 leaf, byte[] leafSerial)
@@ -192,7 +184,7 @@ public sealed class CertificateChainValidatorTests
                 CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(new[] { crlUrl }));
 
             var leafSerial = RandomNumberGenerator.GetBytes(16);
-            leafSerial[0] &= 0x7F; // positive serial
+            leafSerial[0] &= 0x7F;
             var leaf = leafReq.Create(rootWithKey, notBefore.AddDays(1), notAfter.AddDays(-1), leafSerial);
 
             return new TestPki(rootWithKey, rootPublic, leaf, leafSerial);
@@ -226,7 +218,6 @@ public sealed class CertificateChainValidatorTests
         }
     }
 
-    /// <summary>Minimal loopback HTTP/1.1 server returning a DER CRL (no URL ACL / admin rights required).</summary>
     private sealed class LocalCrlServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

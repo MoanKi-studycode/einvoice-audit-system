@@ -68,7 +68,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         var candidateFiles = new List<ValidatedFile>();
         var rejected = new List<RejectedFileItemDto>();
 
-        // 1. Validate magic bytes, size limits, and expand ZIP archives (fail fast on security violations)
         foreach (var input in files)
         {
             try
@@ -104,7 +103,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             }
         }
 
-        // Process XML files before PDF files so PDFs in the same batch pair immediately with their XMLs
         var orderedCandidates = candidateFiles
             .OrderBy(f => f.Kind == DetectedFileKind.Xml ? 0 : 1)
             .ToList();
@@ -120,7 +118,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 
             var sha256 = InvoiceAuditPersistenceHelper.ComputeSha256Hex(file.Content);
 
-            // Idempotency check (in-batch + persisted active invoice files)
             if (seenHashesInBatch.TryGetValue(sha256, out var batchInvoiceId))
             {
                 skippedDuplicates.Add(new SkippedDuplicateItemDto(
@@ -268,7 +265,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             return;
         }
 
-        // Persist immutable raw XML to MinIO
         await using var xmlStream = new MemoryStream(file.Content, writable: false);
         var stored = await _fileStorage.UploadAsync(
             company.Id,
@@ -286,7 +282,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         {
             if (existing is not null)
             {
-                // Pair XML with existing PENDING_XML / MANUAL_REVIEW invoice that already holds a PDF
                 targetInvoice = existing;
                 InvoiceAuditPersistenceHelper.ApplyParsedXmlToInvoice(targetInvoice, auditResult);
 
@@ -310,7 +305,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     auditResult.Checks,
                     auditResult.SellerCertificate);
 
-                // Cross-check against latest existing PDF if present
                 var existingPdfFile = targetInvoice.Files
                     .OrderByDescending(f => f.UploadedAt)
                     .FirstOrDefault(f => f.FileType == InvoiceFileType.PDF);
@@ -490,7 +484,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             return;
         }
 
-        // Persist immutable raw PDF to MinIO
         await using var pdfStream = new MemoryStream(file.Content, writable: false);
         var stored = await _fileStorage.UploadAsync(
             companyId,
@@ -689,7 +682,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         }
         catch
         {
-            // Swallow rollback cleanup failure so the original persistence exception is preserved.
         }
     }
 

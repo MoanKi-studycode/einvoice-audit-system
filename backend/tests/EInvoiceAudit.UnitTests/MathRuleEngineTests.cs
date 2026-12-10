@@ -52,7 +52,7 @@ public class MathRuleEngineTests
     [Fact]
     public void Evaluate_Valid_Invoice_Within_Tolerance_Should_Pass()
     {
-        var invoice = BuildInvoice(totalAmount: 1100001m); // 1 VND rounding diff <= tolerance 1
+        var invoice = BuildInvoice(totalAmount: 1100001m);
         var context = new MathRuleContext(InvoiceDirection.INPUT, 1m, "0312345678", null);
 
         var result = _engine.Evaluate(invoice, context);

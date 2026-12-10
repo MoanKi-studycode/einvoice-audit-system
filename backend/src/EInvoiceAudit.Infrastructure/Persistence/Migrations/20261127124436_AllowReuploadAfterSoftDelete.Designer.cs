@@ -15,7 +15,6 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
     [Migration("20261127124436_AllowReuploadAfterSoftDelete")]
     partial class AllowReuploadAfterSoftDelete
     {
-        /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618

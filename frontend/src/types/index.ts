@@ -1,5 +1,3 @@
-// Strictly synchronized with Backend C# DTOs (camelCase JSON) — ZERO `any` types
-
 export type UserRole = 'ADMIN' | 'ACCOUNTANT' | 'OWNER';
 
 export type InvoiceDirection = 'INPUT' | 'OUTPUT';
@@ -24,7 +22,6 @@ export type ReconciliationSourceFormat = 'GDT_EXCEL' | 'GDT_ZIP_XML';
 
 export type CertExpirySeverity = 'EXPIRED' | 'CRITICAL' | 'HIGH' | 'MEDIUM';
 
-// RFC 7807 ProblemDetails returned by GlobalExceptionMiddleware
 export interface ProblemDetails {
   type: string;
   title: string;
@@ -33,8 +30,6 @@ export interface ProblemDetails {
   errorCode: string;
   errors?: Record<string, string[]>;
 }
-
-// ---------------- Auth ----------------
 
 export interface LoginRequest {
   email: string;
@@ -64,8 +59,6 @@ export interface CurrentUserMeDto {
   email: string;
   role: UserRole;
 }
-
-// ---------------- Upload & Invoices ----------------
 
 export interface ProcessedFileItemDto {
   filename: string;
@@ -245,8 +238,6 @@ export interface ExportZipRequest {
   invoiceIds: string[];
 }
 
-// ---------------- Reconciliation ----------------
-
 export interface ReconciliationSummaryDto {
   gdtTotalCount: number;
   internalTotalCount: number;
@@ -321,8 +312,6 @@ export interface ReconciliationSessionListItemDto {
   createdAt: string;
 }
 
-// ---------------- Reports ----------------
-
 export interface ReportSummaryQuery {
   direction?: InvoiceDirection;
   fromDate?: string;
@@ -395,8 +384,6 @@ export interface ReportSummaryResponse {
   priceAnomalies: PriceAnomalyDto[];
   expiringCertAlerts: ExpiringCertAlertDto[];
 }
-
-// ---------------- Admin ----------------
 
 export interface CompanySettingsDto {
   roundingTolerance: number;

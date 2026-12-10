@@ -4,10 +4,8 @@
 
 namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
 {
-    /// <inheritdoc />
     public partial class AllowReuploadAfterSoftDelete : Migration
     {
-        /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropIndex(
@@ -30,7 +28,6 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                 unique: true);
         }
 
-        /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropIndex(

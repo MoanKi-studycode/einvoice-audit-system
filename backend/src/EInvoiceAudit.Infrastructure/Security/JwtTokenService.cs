@@ -182,7 +182,6 @@ public sealed class JwtTokenService : IJwtTokenService
             }
             catch (DbUpdateException ex) when (IsDuplicateKeyException(ex))
             {
-                // Concurrent revocation of the same JTI is idempotent.
             }
         }
     }

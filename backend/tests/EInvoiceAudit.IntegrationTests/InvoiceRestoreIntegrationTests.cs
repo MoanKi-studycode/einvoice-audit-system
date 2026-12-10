@@ -108,17 +108,14 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
             var adminToken = await LoginAsync(client, "admin@local.test", "ChangeMe@123");
             var accountantToken = await LoginAsync(client, accountantEmail, "Secret@123");
 
-            // 1. Non-Admin requesting includeDeleted=true -> 403 Forbidden
             var acctListResp = await SendAsync(client, HttpMethod.Get, $"/api/v1/invoices?includeDeleted=true&search={invoiceNumber}", accountantToken);
             acctListResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             acctListResp.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
-            // 2. Non-Admin attempting restore -> 403 Forbidden
             var acctRestoreResp = await SendAsync(client, HttpMethod.Post, $"/api/v1/invoices/{firstInvoiceId}/restore", accountantToken);
             acctRestoreResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             acctRestoreResp.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
-            // 3. Admin listing with includeDeleted=true returns deleted records with DeletedReason and excludes them from TotalAmountSum
             var adminListResp = await SendAsync(client, HttpMethod.Get, $"/api/v1/invoices?includeDeleted=true&search={invoiceNumber}", adminToken);
             adminListResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var adminList = await adminListResp.Content.ReadFromJsonAsync<InvoiceListResponse>();
@@ -131,7 +128,6 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
                 i.DeletedReason == "Kế toán xóa nhầm kỳ" &&
                 i.DeletedAt != null);
 
-            // 4. Admin restores firstInvoiceId -> 200 OK, clears deletion fields, writes RESTORE audit log
             var restoreResp = await SendAsync(client, HttpMethod.Post, $"/api/v1/invoices/{firstInvoiceId}/restore", adminToken);
             restoreResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var restoreDto = await restoreResp.Content.ReadFromJsonAsync<RestoreInvoiceResponse>();
@@ -155,7 +151,6 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
                 hasRestoreLog.Should().BeTrue();
             }
 
-            // 5. Restoring secondDeletedDuplicate with the exact same invoice key as the now-active invoice -> 409 Conflict
             var conflictResp = await SendAsync(client, HttpMethod.Post, $"/api/v1/invoices/{secondConflictInvoiceId}/restore", adminToken);
             conflictResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
             conflictResp.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");

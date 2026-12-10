@@ -36,9 +36,6 @@ public static partial class TaxCodeNormalizer
 
     public static string BasePart(string normalized) => normalized.Split('-')[0];
 
-    /// <summary>
-    /// Equal tax codes, or same 10-digit parent code for a branch (<c>0100109106-001</c> ≈ <c>0100109106</c>).
-    /// </summary>
     public static bool AreEquivalent(string? first, string? second, bool allowBranchMatch = true)
     {
         var a = Normalize(first);

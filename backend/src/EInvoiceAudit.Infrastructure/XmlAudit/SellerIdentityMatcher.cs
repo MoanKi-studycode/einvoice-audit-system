@@ -14,11 +14,6 @@ public sealed record SellerIdentityMatch(
     string? CertificateCommonName,
     string? Note);
 
-/// <summary>
-/// Matches the signer certificate (<c>UID/userId=MST:...</c>, <c>CN</c>) against <c>NBan/MST</c> and <c>NBan/Ten</c>,
-/// including the household-business rule: 12-digit CCCD on the invoice vs 10-digit legacy MST on the certificate
-/// (<c>MST_12_TO_10_MAPPED</c>).
-/// </summary>
 public static partial class SellerIdentityMatcher
 {
     public const string MappedNoteCode = "MST_12_TO_10_MAPPED";

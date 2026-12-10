@@ -4,10 +4,6 @@ using EInvoiceAudit.Application.DTOs;
 
 namespace EInvoiceAudit.Infrastructure.Excel;
 
-/// <summary>
-/// Generates standard Vietnamese accounting invoice statements (<c>.xlsx</c>) using ClosedXML.
-/// All monetary columns use exact <see cref="decimal"/> values.
-/// </summary>
 public sealed class ClosedXmlReportService : IExcelReportGenerator
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
@@ -19,7 +15,6 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
         using var workbook = new XLWorkbook();
         var sheet = workbook.Worksheets.Add("BangKeHoaDon");
 
-        // Title block
         var directionLabel = data.Direction switch
         {
             "INPUT" => "HÓA ĐƠN ĐẦU VÀO",
@@ -44,7 +39,6 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
         sheet.Range(3, 1, 3, 17).Merge();
         sheet.Cell(3, 1).Style.Font.Italic = true;
 
-        // Column headers
         const int headerRow = 5;
         string[] headers =
         {
@@ -78,7 +72,6 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
             cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
         }
 
-        // Data rows
         var currentRow = headerRow + 1;
         decimal sumBeforeTax = 0m;
         decimal sumDiscount = 0m;
@@ -122,7 +115,6 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
             currentRow++;
         }
 
-        // Summary total row
         sheet.Cell(currentRow, 1).Value = "TỔNG CỘNG";
         sheet.Range(currentRow, 1, currentRow, 11).Merge();
         sheet.Cell(currentRow, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;

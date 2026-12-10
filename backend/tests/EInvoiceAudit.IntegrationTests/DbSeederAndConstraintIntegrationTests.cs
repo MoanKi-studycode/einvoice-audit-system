@@ -20,7 +20,6 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
     [Fact]
     public async Task DbSeeder_Should_Be_Idempotent_And_Create_Default_Company_And_Admin()
     {
-        // Trigger host startup
         using var _ = _factory.CreateClient();
 
         using var scope = _factory.Services.CreateScope();
@@ -66,8 +65,6 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
                 createdIds.Add(first.Id);
             }
 
-            // Second active invoice with identical (company_id, seller_tax_code, template_code, serial_code, invoice_number)
-            // MUST violate PostgreSQL partial unique index ux_invoices_unique_active
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -81,7 +78,6 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
                 pgEx.ConstraintName.Should().Be("ux_invoices_unique_active");
             }
 
-            // Soft-delete the first invoice -> inserting a new active invoice with same key MUST succeed
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -102,7 +98,6 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
         }
         finally
         {
-            // Clean up synthetic integration-test rows only
             using var scope = _factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var toClean = await db.Invoices.Where(i => createdIds.Contains(i.Id)).ToListAsync();

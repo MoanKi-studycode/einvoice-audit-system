@@ -37,15 +37,12 @@ public class Phase4ServicesTests
         service.ShouldMask(UserRole.ADMIN, settings).Should().BeFalse();
         service.ShouldMask(UserRole.ACCOUNTANT, settings).Should().BeFalse();
 
-        // 12-digit personal CCCD / household tax code -> masked
         service.MaskTaxCode("056169000243", shouldMask: true).Should().Be("056******243");
         service.MaskTaxCode("056169000243", shouldMask: false).Should().Be("056169000243");
 
-        // 10-digit corporate MST -> NOT personal CCCD, left unmasked
         service.MaskTaxCode("4200433424", shouldMask: true).Should().Be("4200433424");
         service.MaskTaxCode("0100109106-001", shouldMask: true).Should().Be("0100109106-001");
 
-        // Bank account -> masked leaving last 4 digits
         service.MaskBankAccount("19034567890123", shouldMask: true).Should().Be("**********0123");
         service.MaskBankAccount("1234", shouldMask: true).Should().Be("****");
         service.MaskBankAccount("19034567890123", shouldMask: false).Should().Be("19034567890123");
@@ -59,7 +56,6 @@ public class Phase4ServicesTests
         ws.Cell(1, 1).Value = "TỔNG CỤC THUẾ — DANH SÁCH HÓA ĐƠN ĐIỆN TỬ";
         ws.Cell(2, 1).Value = "Kỳ tra cứu: 01/11/2026 - 30/11/2026";
 
-        // Header row at row 4
         ws.Cell(4, 1).Value = "STT";
         ws.Cell(4, 2).Value = "Ký hiệu hóa đơn";
         ws.Cell(4, 3).Value = "Số hóa đơn";
@@ -71,7 +67,6 @@ public class Phase4ServicesTests
         ws.Cell(4, 9).Value = "Tổng tiền thanh toán";
         ws.Cell(4, 10).Value = "Trạng thái hóa đơn";
 
-        // Data row 1 with combined Circular 78 serial (2C26MYY)
         ws.Cell(5, 1).Value = 1;
         ws.Cell(5, 2).Value = "2C26MYY";
         ws.Cell(5, 3).Value = "00000913";
@@ -83,7 +78,6 @@ public class Phase4ServicesTests
         ws.Cell(5, 9).Value = "300.000";
         ws.Cell(5, 10).Value = "Hóa đơn mới";
 
-        // Summary footer row (must be skipped)
         ws.Cell(6, 1).Value = "Tổng cộng";
         ws.Cell(6, 9).Value = 300000m;
 
@@ -137,7 +131,6 @@ public class Phase4ServicesTests
             invoiceNumber: "00000999",
             totalAmount: 450000m);
 
-        // Valid ZIP
         using (var zipStream = new MemoryStream())
         {
             using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: true))
@@ -154,7 +147,6 @@ public class Phase4ServicesTests
             records[0].TotalAmount.Should().Be(450000m);
         }
 
-        // Malicious Zip Slip ZIP
         using (var evilZip = new MemoryStream())
         {
             using (var archive = new ZipArchive(evilZip, ZipArchiveMode.Create, leaveOpen: true))

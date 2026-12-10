@@ -12,9 +12,6 @@ public sealed record MathRuleContext(
     public const decimal DefaultRoundingTolerance = 1m;
 }
 
-/// <summary>
-/// Instruction produced from <c>TTHDLQuan</c>: which original invoice must change lifecycle status.
-/// </summary>
 public sealed record RelatedInvoiceDirective(
     InvoiceKey OriginalInvoiceKey,
     LifecycleStatus OriginalTargetStatus,

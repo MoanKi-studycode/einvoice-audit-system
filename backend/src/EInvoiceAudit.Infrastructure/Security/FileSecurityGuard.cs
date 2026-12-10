@@ -7,9 +7,6 @@ using Microsoft.Extensions.Options;
 
 namespace EInvoiceAudit.Infrastructure.Security;
 
-/// <summary>
-/// Upload gatekeeper: magic-bytes detection, size limits, Zip Bomb and Zip Slip protection.
-/// </summary>
 public sealed class FileSecurityGuard : IFileSecurityGuard
 {
     private const int HeaderProbeLength = 128;
@@ -119,13 +116,11 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
                     $"ZIP archive contains {entries.Count} entries, exceeding the limit of {_limits.MaxZipEntries}.");
             }
 
-            // Pass 1: Zip Slip validation on EVERY entry before anything is extracted.
             foreach (var entry in entries)
             {
                 ValidateEntryPath(entry.FullName);
             }
 
-            // Pass 2: declared-size pre-check (cheap rejection of obvious bombs).
             long declaredTotal = 0;
             foreach (var entry in entries)
             {
@@ -137,7 +132,6 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
                 }
             }
 
-            // Pass 3: streaming extraction with REAL byte counting (declared sizes can lie).
             var files = new List<ValidatedFile>();
             var rejected = new List<RejectedZipEntry>();
             long totalUncompressed = 0;

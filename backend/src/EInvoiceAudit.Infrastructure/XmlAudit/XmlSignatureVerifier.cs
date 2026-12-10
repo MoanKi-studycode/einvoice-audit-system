@@ -13,15 +13,6 @@ using Microsoft.Extensions.Options;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-/// <summary>
-/// XMLDSig verification for Vietnamese e-invoices:
-/// <list type="bullet">
-/// <item><c>&lt;DSCKS&gt;&lt;NBan&gt;&lt;Signature&gt;</c> via <c>SignedXml.CheckSignature(cert, verifySignatureOnly: true)</c> on a document loaded with <c>PreserveWhitespace = true</c>.</item>
-/// <item><c>&lt;DSCKS&gt;&lt;CQT&gt;&lt;Signature&gt;</c> when present (never required for cash-register invoices).</item>
-/// <item><c>SigningTime</c> located by <c>LocalName</c> (handles <c>xmlns=""</c> reset).</item>
-/// <item>Signer identity (incl. <c>MST_12_TO_10_MAPPED</c>) and <c>X509Chain</c> trust.</item>
-/// </list>
-/// </summary>
 public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 {
     public const string MissingInvoiceReferenceErrorCode = "SIGNATURE_MISSING_INVOICE_REFERENCE";
@@ -58,7 +49,6 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         ArgumentNullException.ThrowIfNull(invoice);
         context ??= SignatureVerificationContext.Empty;
 
-        // PreserveWhitespace = true is enforced by SecureXmlLoader (required for C14N digest integrity).
         var document = SecureXmlLoader.Load(xmlContent);
         var hdon = XmlNodeHelpers.FindInvoiceRoot(document)
             ?? throw new DomainException("INVALID_INVOICE_XML", "Invoice root element <HDon> was not found.", 400);
@@ -138,7 +128,6 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             return withOffset.ToUniversalTime();
         }
 
-        // Vietnamese vendors emit local time without offset → interpret as Asia/Ho_Chi_Minh (UTC+7).
         if (DateTime.TryParseExact(value, LocalDateTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
         {
             return new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), VietnamOffset).ToUniversalTime();

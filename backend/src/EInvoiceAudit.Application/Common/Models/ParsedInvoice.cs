@@ -22,9 +22,6 @@ public sealed record ParsedInvoiceItem(
     decimal? VatAmount,
     decimal? LineTotal);
 
-/// <summary>
-/// Parsed <c>TTHDLQuan</c> (related invoice information) block for replacement/adjustment invoices.
-/// </summary>
 public sealed record ParsedRelatedInvoice(
     int? Nature,
     string? RelatedInvoiceType,
@@ -34,10 +31,8 @@ public sealed record ParsedRelatedInvoice(
     DateOnly? IssueDate,
     string? Note)
 {
-    /// <summary>TCHDon = 1 → replacement invoice (hóa đơn thay thế).</summary>
     public bool IsReplacement => Nature == 1;
 
-    /// <summary>TCHDon = 2 → adjustment invoice (hóa đơn điều chỉnh).</summary>
     public bool IsAdjustment => Nature == 2;
 }
 
@@ -70,10 +65,6 @@ public sealed record ParsedInvoice(
     bool IsWrappedInTDiep,
     IReadOnlyList<string> ParseWarnings)
 {
-    /// <summary>
-    /// Cash-register e-invoice (PRD UC-04): <c>KHMSHDon = 2</c> or <c>MCCQT</c> starts with <c>M2-</c>.
-    /// These invoices carry ONLY the seller signature and no tax-authority (CQT) signature.
-    /// </summary>
     public bool IsCashRegisterInvoice =>
         string.Equals(TemplateCode, "2", StringComparison.Ordinal) ||
         (Mccqt?.StartsWith("M2-", StringComparison.OrdinalIgnoreCase) ?? false);

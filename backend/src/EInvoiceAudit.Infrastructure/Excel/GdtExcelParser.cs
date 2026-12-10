@@ -8,10 +8,6 @@ using EInvoiceAudit.Domain.Exceptions;
 
 namespace EInvoiceAudit.Infrastructure.Excel;
 
-/// <summary>
-/// Parses General Department of Taxation (hoadondientu.gdt.gov.vn) Excel statements using ClosedXML
-/// by flexibly matching normalized Vietnamese/English column headers.
-/// </summary>
 public sealed partial class GdtExcelParser : IGdtExcelParser
 {
     private const int MaxHeaderScanRows = 25;
@@ -77,7 +73,6 @@ public sealed partial class GdtExcelParser : IGdtExcelParser
                 var rawNumber = ReadString(row, columns.InvoiceNumberCol);
                 var rawSerial = ReadString(row, columns.SerialCodeCol);
 
-                // Skip footer/summary rows (e.g., "Tổng cộng") or blank lines
                 if (string.IsNullOrWhiteSpace(rawSellerTax) && string.IsNullOrWhiteSpace(rawNumber))
                 {
                     continue;
@@ -92,7 +87,6 @@ public sealed partial class GdtExcelParser : IGdtExcelParser
                 var templateCode = ReadString(row, columns.TemplateCodeCol)?.Trim().ToUpperInvariant() ?? string.Empty;
                 var serialCode = rawSerial.Trim().ToUpperInvariant();
 
-                // Split combined Circular 78 serial like "2C26MYY" if TemplateCode column is absent
                 var combinedMatch = Circular78CombinedSerialRegex().Match(serialCode);
                 if (combinedMatch.Success)
                 {

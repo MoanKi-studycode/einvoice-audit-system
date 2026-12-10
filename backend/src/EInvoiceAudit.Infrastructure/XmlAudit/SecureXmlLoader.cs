@@ -3,10 +3,6 @@ using EInvoiceAudit.Domain.Exceptions;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-/// <summary>
-/// Single entry point for loading untrusted XML (AGENTS.md §4.1): DTD prohibited, no resolver,
-/// entity/document size caps, and <c>PreserveWhitespace = true</c> for C14N digest integrity.
-/// </summary>
 public static class SecureXmlLoader
 {
     private const int DoctypeProbeBytes = 4096;

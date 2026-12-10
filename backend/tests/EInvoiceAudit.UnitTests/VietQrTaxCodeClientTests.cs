@@ -65,7 +65,6 @@ public class VietQrTaxCodeClientTests
         handler.Requests[0].RequestUri!.ToString().Should().Be("https://api.vietqr.io/v2/business/0100109106");
         handler.Requests[0].Content.Should().BeNull();
 
-        // Subsequent call with different seller name uses cache and flags WARNING
         var mismatch = await client.VerifySellerAsync("0100109106", "CÔNG TY MA KHÔNG TỒN TẠI");
         mismatch.Status.Should().Be(AuditCheckStatus.WARNING);
         mismatch.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be("SELLER_NAME_MISMATCH");

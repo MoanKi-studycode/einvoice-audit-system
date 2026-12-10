@@ -37,11 +37,6 @@ internal sealed record GeneratedSignedInvoice(
     X509Certificate2 RootCa,
     X509Certificate2 SignerCert);
 
-/// <summary>
-/// Builds realistic Circular 78 XML invoices signed with real RSA-SHA256 XMLDSig
-/// (including <c>xmlns=""</c> reset inside <c>SignatureProperties</c>) so tests work
-/// both with real <c>sample-data/</c> fixtures and standalone on CI.
-/// </summary>
 internal static class SignedInvoiceXmlFactory
 {
     public static GeneratedSignedInvoice CreateSignedCashRegisterInvoice(
@@ -137,7 +132,6 @@ internal static class SignedInvoiceXmlFactory
             signedXml.AddReference(dataRef);
         }
 
-        // Object with xmlns="" reset inside SignatureProperties (matches real MISA XML)
         var propsDoc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
         propsDoc.LoadXml($"<SignatureProperties xmlns=\"\"><SignatureProperty Target=\"#seller\"><SigningTime>{signingTimeLocal}</SigningTime></SignatureProperty></SignatureProperties>");
         var signingTimeObj = new DataObject
@@ -205,7 +199,6 @@ internal static class SignedInvoiceXmlFactory
         return new GeneratedSignedInvoice(bytes, rootPublic, leafPublicOnly);
     }
 
-    /// <summary>Creates a valid single-page blank PDF (no text operators) to simulate a scanned/image-only PDF.</summary>
     public static byte[] CreateBlankScannedPdf()
     {
         var sb = new StringBuilder();

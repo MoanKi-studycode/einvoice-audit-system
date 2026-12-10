@@ -13,10 +13,6 @@ public interface ITrustedCaStore
     IReadOnlyList<X509Certificate2> GetIntermediates();
 }
 
-/// <summary>
-/// Loads Vietnamese CA certificates once from <c>VN_CA_CERTS_PATH</c>.
-/// Self-signed certificates become trust anchors; others are treated as intermediates.
-/// </summary>
 public sealed class FileSystemTrustedCaStore : ITrustedCaStore
 {
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)

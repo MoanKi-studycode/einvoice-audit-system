@@ -173,11 +173,9 @@ public sealed class MinioFileStorageService : IFileStorage
         }
         catch (ObjectNotFoundException)
         {
-            // Object already absent — idempotent rollback cleanup.
         }
         catch (BucketNotFoundException)
         {
-            // Bucket absent — nothing to remove.
         }
     }
 

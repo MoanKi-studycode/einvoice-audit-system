@@ -6,10 +6,6 @@ using EInvoiceAudit.Domain.Exceptions;
 
 namespace EInvoiceAudit.Infrastructure.Excel;
 
-/// <summary>
-/// Parses a GDT batch ZIP archive containing circular 78 XML e-invoices,
-/// reusing <see cref="IFileSecurityGuard"/> (Zip Slip / Zip Bomb protection) and <see cref="IXmlInvoiceParser"/>.
-/// </summary>
 public sealed class GdtZipXmlParser : IGdtZipXmlParser
 {
     private readonly IFileSecurityGuard _fileSecurityGuard;

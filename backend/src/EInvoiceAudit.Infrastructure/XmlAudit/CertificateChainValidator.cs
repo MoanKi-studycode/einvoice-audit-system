@@ -16,19 +16,6 @@ public interface ICertificateChainValidator
         DateTimeOffset? signingTimeUtc);
 }
 
-/// <summary>
-/// <c>X509Chain</c> validation against the local VN CA trust store (<c>CustomRootTrust</c>)
-/// at <c>VerificationTime = SigningTime</c>. Revocation status is reported explicitly and never
-/// silently upgraded to PASS:
-/// <list type="bullet">
-/// <item>Certificate revoked by its CA → FAIL (<c>CA_CERT_REVOKED</c>).</item>
-/// <item>Other cryptographic chain defects (bad signature, expired at signing time, distrust) → FAIL (<c>CA_CHAIN_INVALID</c>).</item>
-/// <item>Chain trusted but OCSP/CRL unreachable → WARNING (<c>CA_REVOCATION_UNKNOWN</c>).</item>
-/// <item>Chain trusted but revocation checking disabled by configuration (<c>NoCheck</c>) → WARNING (<c>CA_REVOCATION_NOT_CHECKED</c>).</item>
-/// <item>Missing anchors / chain cannot be built → WARNING (<c>CA_UNVERIFIED_OFFLINE</c>).</item>
-/// </list>
-/// PASS is returned only when the chain is trusted AND revocation was verified online/offline-cache with no error.
-/// </summary>
 public sealed class CertificateChainValidator : ICertificateChainValidator
 {
     public const string OfflineErrorCode = "CA_UNVERIFIED_OFFLINE";
@@ -161,7 +148,6 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
         var revocationMode = _options.RevocationMode.ToString();
 
-        // 1. Revoked by the issuing CA → FAIL regardless of any other status.
         if ((flags & X509ChainStatusFlags.Revoked) != 0)
         {
             _logger.LogWarning(
@@ -181,7 +167,6 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationCheck", RevocationCheckRevoked)));
         }
 
-        // 2. Other cryptographic / policy chain defects → FAIL.
         if ((flags & HardFailureFlags) != 0)
         {
             return AuditCheckResult.Fail(
@@ -197,13 +182,10 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
         var endsAtTrustedRoot = EndsAtTrustedRoot(chain, roots);
 
-        // 3. Chain fully trusted with no status flags.
         if (built && flags == X509ChainStatusFlags.NoError && endsAtTrustedRoot)
         {
             if (_options.RevocationMode == X509RevocationMode.NoCheck)
             {
-                // Revocation checking deliberately disabled: the chain is structurally trusted but we cannot
-                // claim the certificate is not revoked, so this is never a PASS.
                 return AuditCheckResult.Warning(
                     AuditCheckCode.CA_CHAIN,
                     "Certificate chain is trusted by the Vietnamese CA trust store at signing time, but certificate revocation (OCSP/CRL) checking is disabled by configuration (CA_REVOCATION_MODE=NoCheck).",
@@ -225,7 +207,6 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationCheck", RevocationCheckVerified)));
         }
 
-        // 4. Chain trusted, but the ONLY problem is that OCSP/CRL could not be reached → WARNING (needs review).
         if (flags != X509ChainStatusFlags.NoError &&
             (flags & ~RevocationUnknownFlags) == X509ChainStatusFlags.NoError &&
             endsAtTrustedRoot)
@@ -242,7 +223,6 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationCheck", RevocationCheckUnavailable)));
         }
 
-        // 5. Untrusted root, partial chain, missing intermediates, etc.
         return AuditCheckResult.Warning(
             AuditCheckCode.CA_CHAIN,
             $"CA chain could not be fully verified (missing Root/Intermediate CA or OCSP/CRL offline): {flags}.",

@@ -6,13 +6,6 @@ using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Infrastructure.Pdf;
 
-/// <summary>
-/// Cross-checks extracted PDF values against the verified XML invoice (PRD UC-08):
-/// <list type="bullet">
-/// <item>Any mismatch in <c>total_amount</c>, <c>invoice_number</c>, <c>seller_tax_code</c>, or <c>serial_code</c> → <c>FAIL</c> (<c>PDF_XML_TAMPER_MISMATCH</c>).</item>
-/// <item>Scanned / image-only PDF (<c>!HasExtractableText</c>) → <c>WARNING</c> + <c>RequiresManualReview = true</c> (never crashes).</item>
-/// </list>
-/// </summary>
 public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
 {
     public const string TamperMismatchCode = "PDF_XML_TAMPER_MISMATCH";
@@ -45,7 +38,6 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
         var mismatches = new List<string>();
         var missingFields = new List<string>();
 
-        // 1. Total Amount (CRITICAL tamper vector)
         if (pdf.TotalAmount is { } pdfTotal && xmlInvoice.Totals.TotalAmount is { } xmlTotal)
         {
             if (Math.Abs(pdfTotal - xmlTotal) > tolerance)
@@ -59,7 +51,6 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
             missingFields.Add("total_amount");
         }
 
-        // 2. Invoice Number (compare leading-zero-trimmed numbers so "00000913" == "913")
         if (!string.IsNullOrWhiteSpace(pdf.InvoiceNumber))
         {
             if (!InvoiceNumbersMatch(pdf.InvoiceNumber, xmlInvoice.InvoiceNumber))
@@ -72,7 +63,6 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
             missingFields.Add("invoice_number");
         }
 
-        // 3. Seller Tax Code
         if (!string.IsNullOrWhiteSpace(pdf.SellerTaxCode) && !string.IsNullOrWhiteSpace(xmlInvoice.Seller.TaxCode))
         {
             if (!TaxCodeNormalizer.AreEquivalent(pdf.SellerTaxCode, xmlInvoice.Seller.TaxCode, allowBranchMatch: false))
@@ -85,7 +75,6 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
             missingFields.Add("seller_tax_code");
         }
 
-        // 4. Serial Code (supports both "C26MYY" and combined Circular 78 "2C26MYY")
         if (!string.IsNullOrWhiteSpace(pdf.SerialCode))
         {
             if (!SerialCodesMatch(pdf.SerialCode, xmlInvoice.TemplateCode, xmlInvoice.SerialCode))

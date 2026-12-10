@@ -40,7 +40,6 @@ public class MinioFileStorageServiceTests
         stored.FileSizeBytes.Should().Be(payload.LongLength);
         stored.ObjectKey.Should().Be($"{companyId:D}/2026/11/{expectedSha256}.xml");
 
-        // Second upload should reuse cached bucket check without calling MakeBucketAsync again
         await using var secondStream = new MemoryStream(payload);
         await service.UploadAsync(companyId, "xml", "application/xml", secondStream, timestamp);
         fake.MakeBucketCalls.Should().Be(1);
@@ -88,7 +87,6 @@ public class MinioFileStorageServiceTests
         await service.DeleteIfExistsAsync(stored.ObjectKey);
         (await service.ExistsAsync(stored.ObjectKey)).Should().BeFalse();
 
-        // Calling again on already-deleted object must be idempotent (no exception)
         await service.DeleteIfExistsAsync(stored.ObjectKey);
         await service.DeleteIfExistsAsync("non-existent/key.xml");
     }

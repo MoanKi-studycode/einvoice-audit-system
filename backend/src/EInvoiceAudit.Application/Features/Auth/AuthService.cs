@@ -102,7 +102,6 @@ public sealed class AuthService : IAuthService
             throw new UnauthorizedDomainException("User account is inactive or no longer exists.", "USER_INACTIVE");
         }
 
-        // Rotate refresh token: revoke previous jti and issue fresh access + refresh tokens
         await _jwtTokenService.RevokeRefreshTokenAsync(
             claims.Jti,
             claims.UserId,

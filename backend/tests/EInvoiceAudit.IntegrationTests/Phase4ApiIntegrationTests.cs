@@ -30,8 +30,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
     {
         using var client = _factory.CreateClient();
 
-        // Create an isolated temporary Company + ADMIN user so real invoices in the user's default company
-        // (e.g. from E2E smoke tests) never cause SHA-256 or unique-key collisions.
         Guid testCompanyId = Guid.Empty;
         Guid testUserId = Guid.Empty;
         var testEmail = $"upload-e2e-{Guid.NewGuid():N}@local.test";
@@ -76,11 +74,9 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
 
-            // Seed partner_tax_cache so VietQR doesn't stall waiting for external network
             await SeedPartnerTaxCacheAsync("056169000243", "HỘ KINH DOANH LẠI THỊ NGỌC LAN");
             createdCacheTaxCodes.Add("056169000243");
 
-            // 1. Upload PDF alone -> PENDING_XML
             var pdfOnlyResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
@@ -96,7 +92,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var invoice913Id = pdfOnlyResult.Processed[0].InvoiceId;
             createdInvoiceIds.Add(invoice913Id);
 
-            // 2. Re-upload identical PDF -> SHA-256 idempotency (DUPLICATE_FILE_SKIPPED)
             var dupPdfResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
@@ -110,7 +105,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             dupPdfResult.SkippedDuplicates[0].Outcome.Should().Be("DUPLICATE_FILE_SKIPPED");
             dupPdfResult.SkippedDuplicates[0].InvoiceId.Should().Be(invoice913Id);
 
-            // 3. Upload matching XML -> auto-pairs with existing PENDING_XML invoice & runs 5-layer + PDF cross-check
             var xmlPairResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
@@ -123,7 +117,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             xmlPairResult.Processed[0].InvoiceId.Should().Be(invoice913Id);
             xmlPairResult.Processed[0].AuditStatus.Should().NotBe("PENDING_XML").And.NotBe("INVALID");
 
-            // 4. Inspect full detail of paired invoice
             var detailResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{invoice913Id}", adminToken);
             detailResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var detail = await detailResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
@@ -134,7 +127,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             detail.AuditChecks.Should().Contain(c => c.CheckCode == "SIGNATURE" && c.Status == "PASS");
             detail.AuditChecks.Should().Contain(c => c.CheckCode == "PDF_CROSSCHECK" && c.Status == "PASS");
 
-            // 5. Upload a ZIP batch containing XML + PDF + non-invoice PNG
             byte[] batchZipBytes;
             using (var ms = new MemoryStream())
             {
@@ -162,7 +154,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var invoice914Id = zipUploadResult.Processed[0].InvoiceId;
             createdInvoiceIds.Add(invoice914Id);
 
-            // 6. Upload blank scanned PDF -> MANUAL_REVIEW, then update via PATCH /manual-key -> PENDING_XML
             var blankPdfBytes = CreateBlankScannedPdf();
             var scannedResp = await PostMultipartUploadAsync(
                 client,
@@ -199,7 +190,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             updatedManual.SellerTaxCode.Should().Be("0312345678");
             updatedManual.TotalAmount.Should().Be(250000m);
 
-            // 7. Malicious Zip Slip upload -> MUST return 400 ProblemDetails (ZIP_SLIP_DETECTED)
             byte[] zipSlipBytes;
             using (var ms = new MemoryStream())
             {
@@ -222,7 +212,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var zipSlipDoc = JsonDocument.Parse(await zipSlipResp.Content.ReadAsStringAsync());
             zipSlipDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("ZIP_SLIP_DETECTED");
 
-            // 8. List invoices with filter + totalAmountSum
             var listResp = await SendWithBearerAsync(
                 client,
                 HttpMethod.Get,
@@ -234,7 +223,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             listDto.TotalAmountSum.Should().BeGreaterThan(0m);
             listDto.Items.Should().Contain(i => i.Id == invoice913Id && i.HasXml && i.HasPdf);
 
-            // 9. Authenticated original file download
             var xmlFileId = detail.Files.First(f => f.FileType == "XML").Id;
             var downloadResp = await SendWithBearerAsync(
                 client,
@@ -246,7 +234,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var downloadedBytes = await downloadResp.Content.ReadAsByteArrayAsync();
             downloadedBytes.Should().Equal(sampleXml913);
 
-            // 10. Export ZIP organized as YYYY/MM/{SellerTaxCode}/
             var exportZipResp = await SendJsonWithBearerAsync(
                 client,
                 HttpMethod.Post,
@@ -263,7 +250,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 exportedArchive.Entries.Should().OnlyContain(e => e.FullName.Contains("/056169000243/"));
             }
 
-            // 11. Retry checks endpoint
             var retryResp = await SendWithBearerAsync(
                 client,
                 HttpMethod.Post,
@@ -271,7 +257,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 adminToken);
             retryResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // 11b. Upload 2C26MYY_00000915.pdf alone -> PENDING_XML, test POST /attach-xml with mismatched XML (400) then matching XML (200)
             var samplePdf915 = ReadSampleFile("2C26MYY_00000915.pdf");
             var sampleXml915 = ReadSampleFile("2C26MYY_00000915.xml");
             var pdf915Resp = await PostMultipartUploadAsync(
@@ -284,20 +269,17 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var invoice915Id = pdf915Result!.Processed[0].InvoiceId;
             createdInvoiceIds.Add(invoice915Id);
 
-            // Mismatched XML (913 XML attached to 915 invoice) -> 400 INVOICE_KEY_MISMATCH
             var badAttachResp = await PostAttachXmlAsync(client, adminToken, invoice915Id, "2C26MYY_00000913.xml", sampleXml913);
             badAttachResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             var badAttachDoc = JsonDocument.Parse(await badAttachResp.Content.ReadAsStringAsync());
             badAttachDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("INVOICE_KEY_MISMATCH");
 
-            // Matching XML (915 XML attached to 915 invoice) -> 200 OK + paired & cross-checked
             var goodAttachResp = await PostAttachXmlAsync(client, adminToken, invoice915Id, "2C26MYY_00000915.xml", sampleXml915);
             goodAttachResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var attached915 = await goodAttachResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
             attached915!.Files.Should().HaveCount(2);
             attached915.AuditChecks.Should().Contain(c => c.CheckCode == "PDF_CROSSCHECK" && c.Status == "PASS");
 
-            // 12. Soft-delete: empty reason -> 400; valid reason -> 200 + row remains in DB + audit_logs written
             var badDeleteResp = await SendJsonWithBearerAsync(
                 client,
                 HttpMethod.Delete,
@@ -314,7 +296,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 new SoftDeleteInvoiceRequest("Hóa đơn nhập nhầm kỳ kiểm thử"));
             deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // After soft-delete, GET returns 404, but DB row MUST still exist with is_deleted = true
             var afterDeleteGet = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{scannedInvoiceId}", adminToken);
             afterDeleteGet.StatusCode.Should().Be(HttpStatusCode.NotFound);
 
@@ -417,7 +398,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
 
-            // 1. Upload XML + PDF pair mistakenly as INPUT
             var firstUploadResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
@@ -437,7 +417,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var firstInvoiceId = firstUpload.Processed[0].InvoiceId;
             createdInvoiceIds.Add(firstInvoiceId);
 
-            // 2. Soft-delete the mistakenly uploaded INPUT invoice
             var deleteResp = await SendJsonWithBearerAsync(
                 client,
                 HttpMethod.Delete,
@@ -447,10 +426,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
             deleteResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // 3. Re-upload the exact same XML + PDF pair as OUTPUT -> must succeed.
-            //    The test host runs with CA_REVOCATION_MODE=NoCheck (no external OCSP/CRL), so per issue #15 the
-            //    CA_CHAIN check is honestly reported as WARNING (CA_REVOCATION_NOT_CHECKED) and the invoice is WARNING,
-            //    never silently VERIFIED. All other 5 audit layers must PASS.
             var reuploadResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
@@ -472,7 +447,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             createdInvoiceIds.Add(secondInvoiceId);
             reupload.Processed.Should().OnlyContain(p => p.AuditStatus == "WARNING");
 
-            // 4. Inspect full detail of the re-uploaded OUTPUT invoice
             var detailResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{secondInvoiceId}", adminToken);
             detailResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var detail = await detailResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
@@ -489,7 +463,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             caChain.DetailsJson.Should().Contain("CA_REVOCATION_NOT_CHECKED");
             caChain.DetailsJson.Should().Contain("DISABLED_BY_CONFIG");
 
-            // 5. Confirm both soft-deleted original and new active invoice + their immutable files coexist in DB
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -605,7 +578,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 createdInvoiceIds.AddRange(new[] { invMatched.Id, invAmountMismatch.Id, invMissingInGdt.Id });
             }
 
-            // Build GDT Excel with: invMatched (1,100,000), invAmountMismatch (600,000 -> mismatch), gdtOnly (999,000 -> missingInInternal)
             byte[] gdtExcelBytes;
             using (var wb = new XLWorkbook())
             {
@@ -686,11 +658,9 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             result.MissingOrMismatchInGdt.Should().Contain(m => m.InvoiceNumber == $"00{tag}2" && m.ReasonCode == "AMOUNT_MISMATCH");
             result.MissingOrMismatchInGdt.Should().Contain(m => m.InvoiceNumber == $"00{tag}3" && m.ReasonCode == "MISSING_IN_GDT");
 
-            // Verify persisted in reconciliation_sessions
             var getSessionResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/reconciliation/sessions/{result.SessionId}", adminToken);
             getSessionResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // Also verify GDT_ZIP_XML reconciliation format using real sample XML
             var sampleXml913 = ReadSampleFile("2C26MYY_00000913.xml");
             byte[] gdtZipBytes;
             using (var zipMs = new MemoryStream())
@@ -742,7 +712,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var companyId = (await db.Users.FirstAsync(u => u.Email.ToLower() == "admin@local.test")).CompanyId;
 
-                // Prior-period baseline invoice (July 2026): unit_price = 100,000
                 var baselineInv = new Invoice
                 {
                     CompanyId = companyId,
@@ -772,7 +741,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     }
                 };
 
-                // Current-period invoice (August 2026): unit_price = 150,000 (+50% spike > 15% threshold)
                 var spikedInv = new Invoice
                 {
                     CompanyId = companyId,
@@ -802,7 +770,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     }
                 };
 
-                // REPLACED invoice in August 2026 (MUST be excluded from summary and Excel!)
                 var replacedInv = new Invoice
                 {
                     CompanyId = companyId,
@@ -820,7 +787,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     AuditStatus = AuditStatus.VERIFIED
                 };
 
-                // WARNING invoice in August 2026 (included in summary, excluded from export-excel?onlyVerified=true)
                 var warningInv = new Invoice
                 {
                     CompanyId = companyId,
@@ -838,7 +804,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     AuditStatus = AuditStatus.WARNING
                 };
 
-                // OUTPUT invoice with certificate expiring in 10 days -> should trigger ExpiringCertAlert (threshold 14, severity HIGH)
                 var expiringDate = DateTimeOffset.UtcNow.AddDays(10);
                 var expiringThumbprint = $"TESTTHUMB{tag}";
                 var outgoingCertInv = new Invoice
@@ -880,7 +845,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 createdInvoiceIds.AddRange(new[] { baselineInv.Id, spikedInv.Id, replacedInv.Id, warningInv.Id, outgoingCertInv.Id });
             }
 
-            // 1. Summary for August 2026 INPUT
             var summaryResp = await SendWithBearerAsync(
                 client,
                 HttpMethod.Get,
@@ -891,24 +855,20 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var summary = await summaryResp.Content.ReadFromJsonAsync<ReportSummaryResponse>();
             summary.Should().NotBeNull();
 
-            // Must include spikedInv (165k) + warningInv (55k) = 220k, and EXCLUDE replacedInv (990k)!
             summary!.TotalInvoices.Should().Be(2);
             summary.TotalAmount.Should().Be(220000m);
 
-            // Price anomaly detection (+50% > 15%)
             summary.PriceAnomalies.Should().Contain(a =>
                 a.ItemName == $"Giấy in A4 {tag}" &&
                 a.CurrentUnitPrice == 150000m &&
                 a.BaselineAveragePrice == 100000m &&
                 a.SpikePercent == 50m);
 
-            // Expiring cert alert (10 days -> threshold 14, HIGH)
             summary.ExpiringCertAlerts.Should().Contain(c =>
                 c.CertificateThumbprint == $"TESTTHUMB{tag}" &&
                 c.AlertThresholdDays == 14 &&
                 c.Severity == "HIGH");
 
-            // 2. Excel export with onlyVerified=true -> MUST contain only spikedInv (165k), excluding warningInv & replacedInv
             var excelResp = await SendWithBearerAsync(
                 client,
                 HttpMethod.Get,
@@ -950,7 +910,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
         try
         {
-            // 1. GET & PUT /api/v1/admin/company
             var getCompanyResp = await SendWithBearerAsync(client, HttpMethod.Get, "/api/v1/admin/company", adminToken);
             getCompanyResp.StatusCode.Should().Be(HttpStatusCode.OK);
             originalCompany = await getCompanyResp.Content.ReadFromJsonAsync<CompanyProfileDto>();
@@ -969,7 +928,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     Settings: new CompanySettingsDto(1m, 15m, new[] { 30, 14, 7 }, MaskSensitiveFieldsForOwner: true)));
             updateCompanyResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // 2. POST /api/v1/admin/users -> create OWNER user, then PATCH user
             var createOwnerResp = await SendJsonWithBearerAsync(
                 client,
                 HttpMethod.Post,
@@ -988,12 +946,10 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 new UpdateUserRequest("Company Owner Updated", null, true, null));
             patchOwnerResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // 3. OWNER cannot access /api/v1/admin/* (403 Forbidden)
             var ownerToken = await LoginAndGetAccessTokenAsync(client, ownerEmail, "OwnerPass@123");
             var ownerAdminCheck = await SendWithBearerAsync(client, HttpMethod.Get, "/api/v1/admin/audit-logs", ownerToken);
             ownerAdminCheck.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-            // 4. Data Masking check: 12-digit personal tax code + bank account masked for OWNER, unmasked for ADMIN
             Guid sensitiveInvoiceId;
             using (var scope = _factory.Services.CreateScope())
             {
@@ -1034,13 +990,11 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             adminDetail!.SellerTaxCode.Should().Be("056169000243");
             adminDetail.SellerBankAccount.Should().Be("19034567890123");
 
-            // 5. GET /api/v1/admin/audit-logs returns paginated logs for ADMIN
             var logsResp = await SendWithBearerAsync(client, HttpMethod.Get, "/api/v1/admin/audit-logs?action=CONFIG_UPDATE&page=1&pageSize=10", adminToken);
             logsResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var logs = await logsResp.Content.ReadFromJsonAsync<AuditLogListResponse>();
             logs!.TotalCount.Should().BeGreaterThanOrEqualTo(1);
 
-            // 6. Verify Swagger OpenAPI spec exposes all Phase 4 endpoints
             var swaggerResp = await client.GetAsync("/swagger/v1/swagger.json");
             swaggerResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var swaggerJson = await swaggerResp.Content.ReadAsStringAsync();

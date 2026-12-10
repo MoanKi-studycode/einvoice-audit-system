@@ -5,7 +5,6 @@ namespace EInvoiceAudit.Application.Common.Text;
 
 public static class VietnameseTextNormalizer
 {
-    // Ordered longest-first so the most specific prefix is stripped.
     private static readonly string[] LegalPrefixes =
     {
         "HO KINH DOANH CA THE",
@@ -48,7 +47,6 @@ public static class VietnameseTextNormalizer
         return builder.ToString().Normalize(NormalizationForm.FormC);
     }
 
-    /// <summary>Uppercase, diacritic-free, punctuation-free, single-spaced representation.</summary>
     public static string NormalizeName(string? text)
     {
         var plain = RemoveDiacritics(text).ToUpperInvariant();
@@ -74,11 +72,6 @@ public static class VietnameseTextNormalizer
         return normalizedName;
     }
 
-    /// <summary>
-    /// Case/diacritic-insensitive name comparison. Legal-form prefixes ("HỘ KINH DOANH", "CÔNG TY TNHH"...)
-    /// are ignored, and a whole-word containment of at least two words is accepted
-    /// (e.g. certificate CN "LẠI THỊ NGỌC LAN" vs seller "HỘ KINH DOANH LẠI THỊ NGỌC LAN").
-    /// </summary>
     public static bool NamesMatch(string? first, string? second)
     {
         var a = NormalizeName(first);

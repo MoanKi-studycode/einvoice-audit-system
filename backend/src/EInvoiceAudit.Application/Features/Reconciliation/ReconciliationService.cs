@@ -101,7 +101,6 @@ public sealed class ReconciliationService : IReconciliationService
             .ThenBy(i => i.InvoiceNumber)
             .ToListAsync(cancellationToken);
 
-        // Build 1-to-1 lookup keyed by normalized (sellerTaxCode, templateCode, serialCode, normalizedInvoiceNumber)
         var gdtByKey = new Dictionary<string, GdtInvoiceRecord>(StringComparer.OrdinalIgnoreCase);
         foreach (var rec in gdtRecords)
         {

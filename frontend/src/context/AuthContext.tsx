@@ -65,7 +65,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [clearSession]);
 
-  // Attempt silent session restore via HttpOnly refreshToken cookie on page reload
   useEffect(() => {
     let active = true;
     const bootstrap = async () => {
@@ -123,7 +122,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authApi.logout();
     } catch {
-      // Ignore network errors during logout cleanup
     } finally {
       clearSession();
     }

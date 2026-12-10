@@ -9,14 +9,6 @@ using Microsoft.Extensions.Options;
 
 namespace EInvoiceAudit.Infrastructure.External;
 
-/// <summary>
-/// Looks up business tax codes via VietQR Business API (PRD UC-07 &amp; AGENTS.md §4.5):
-/// <list type="bullet">
-/// <item>Checks <c>partner_tax_cache</c> first (30-day TTL).</item>
-/// <item>Transmits ONLY the tax code string (<c>GET {BaseUrl}/{taxCode}</c>) — never invoice payload or buyer info.</item>
-/// <item>5-second timeout with graceful <c>UNVERIFIED_EXTERNAL</c> fallback on HTTP 429/5xx or timeout.</item>
-/// </list>
-/// </summary>
 public sealed class VietQrTaxCodeClient : IVietQrClient
 {
     private readonly HttpClient _httpClient;
@@ -50,7 +42,6 @@ public sealed class VietQrTaxCodeClient : IVietQrClient
                 FailureReason: "INVALID_TAX_CODE_FORMAT");
         }
 
-        // 1. Check 30-day cache first
         var cached = await _cacheRepository.GetAsync(normalized, cancellationToken);
         var cacheExpiry = DateTimeOffset.UtcNow.AddDays(-Math.Max(1, _options.CacheTtlDays));
         if (cached is not null && cached.FetchedAtUtc >= cacheExpiry)
@@ -64,7 +55,6 @@ public sealed class VietQrTaxCodeClient : IVietQrClient
                 FailureReason: null);
         }
 
-        // 2. Call VietQR API sending ONLY the tax code string in the URL path
         var baseUrl = (_options.BaseUrl ?? "https://api.vietqr.io/v2/business").TrimEnd('/');
         var requestUri = $"{baseUrl}/{Uri.EscapeDataString(normalized)}";
 
@@ -185,7 +175,6 @@ public sealed class VietQrTaxCodeClient : IVietQrClient
 
             if (!string.Equals(code, "00", StringComparison.Ordinal))
             {
-                // VietQR returns code != "00" (e.g., "01" / "51") when tax code is not found
                 if (string.Equals(code, "01", StringComparison.Ordinal) ||
                     string.Equals(code, "51", StringComparison.Ordinal) ||
                     (root.TryGetProperty("data", out var emptyData) && emptyData.ValueKind == JsonValueKind.Null))

@@ -4,9 +4,6 @@ using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-/// <summary>
-/// Orchestrates the XML audit pipeline: Parser → Signature/SigningTime/CA Chain → Math Rules → VietQR Tax Code.
-/// </summary>
 public sealed class XmlAuditEngine : IXmlAuditEngine
 {
     private readonly IXmlInvoiceParser _parser;

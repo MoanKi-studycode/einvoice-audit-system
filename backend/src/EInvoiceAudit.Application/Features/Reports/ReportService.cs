@@ -43,7 +43,6 @@ public sealed class ReportService : IReportService
 
         var (fromDate, toDate) = ResolveDateRange(query.FromDate, query.ToDate);
 
-        // Exclude soft-deleted and REPLACED / CANCELLED invoices from financial aggregations (PRD UC-14)
         var periodQuery = _dbContext.Invoices
             .AsNoTracking()
             .Where(i => i.CompanyId == companyId &&
@@ -244,7 +243,6 @@ public sealed class ReportService : IReportService
             return Array.Empty<PriceAnomalyDto>();
         }
 
-        // Load historical baseline prices strictly before the selected period for the same sellers
         var sellerTaxCodes = periodInvoices
             .Select(i => i.SellerTaxCode)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -278,7 +276,6 @@ public sealed class ReportService : IReportService
             .GroupBy(x => BuildPriceKey(x.SellerTaxCode, x.ItemName), StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Average(x => x.UnitPrice), StringComparer.Ordinal);
 
-        // Also index items inside the current period by date so intra-period spikes (when no prior-period data exists) are detected
         var inPeriodEntries = periodInvoices
             .SelectMany(inv => inv.Items
                 .Where(item => item.UnitPrice > 0m && !string.IsNullOrWhiteSpace(item.ItemName))
@@ -355,7 +352,6 @@ public sealed class ReportService : IReportService
         var sortedThresholds = alertDays.OrderBy(d => d).ToList();
         var nowUtc = DateTimeOffset.UtcNow;
 
-        // Scan certificates used on the company's outgoing invoices (PRD UC-15)
         var outgoingChecks = await _dbContext.AuditChecks
             .AsNoTracking()
             .Where(c => c.Invoice.CompanyId == company.Id &&
@@ -373,7 +369,6 @@ public sealed class ReportService : IReportService
             })
             .ToListAsync(cancellationToken);
 
-        // Combine SIGNATURE + SIGNING_TIME details per invoice and track latest usage timestamp per certificate
         var certsByKey = new Dictionary<string, CertCandidate>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var invoiceGroup in outgoingChecks.GroupBy(x => x.InvoiceId))
@@ -415,7 +410,6 @@ public sealed class ReportService : IReportService
                 }
                 catch (JsonException)
                 {
-                    // Ignore malformed details JSON
                 }
             }
 
@@ -452,7 +446,6 @@ public sealed class ReportService : IReportService
             }
         }
 
-        // Keep only the active (most recently expiring / used) certificate per subject/CN
         var activeCerts = certsByKey.Values
             .GroupBy(BuildCertSubjectKey, StringComparer.OrdinalIgnoreCase)
             .Select(group => group
@@ -470,7 +463,6 @@ public sealed class ReportService : IReportService
                 continue;
             }
 
-            // Suppress EXPIRED alerts for superseded historical certificates once a newer healthy certificate is in use
             if (daysRemaining <= 0)
             {
                 var hasNewerHealthyCert = activeCerts.Any(other =>

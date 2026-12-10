@@ -10,11 +10,6 @@ using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace EInvoiceAudit.Infrastructure.Pdf;
 
-/// <summary>
-/// Extracts Vietnamese e-invoice metadata from PDF files using <c>UglyToad.PdfPig</c> + Regex.
-/// Never throws on scanned / image-only PDFs — returns <c>HasExtractableText = false</c> so the
-/// caller routes the record to <c>MANUAL_REVIEW</c> (PRD UC-02 &amp; UC-08).
-/// </summary>
 public sealed partial class PdfPigInvoiceExtractor : IPdfParser
 {
     private readonly ILogger<PdfPigInvoiceExtractor> _logger;
@@ -48,7 +43,6 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
     [GeneratedRegex(@"Mã\s*tra\s*cứu\s*[:：]\s*([A-Z0-9_-]{4,100})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LookupCodeRegex();
 
-    // Ordered from highest-priority invoice grand total to sales-invoice subtotal
     private static readonly Regex[] TotalAmountPatterns =
     {
         new(@"Tổng\s*(?:cộng\s*)?tiền\s*thanh\s*toán\s*(?:\([^)]*\))?\s*[:：]?\s*([\d.,]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant),
@@ -111,13 +105,11 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
             return EmptyResult(pageCount, notes);
         }
 
-        // First "Mã số thuế:" before footer belongs to the seller
         var sellerTaxCode = ExtractSellerTaxCode(rawText);
         var templateCode = ExtractGroup(TemplateLabelRegex(), rawText)?.ToUpperInvariant();
         var rawSerial = ExtractGroup(SerialLabelRegex(), rawText)?.ToUpperInvariant();
         var serialCode = rawSerial;
 
-        // Circular 78 PDFs often display combined "Ký hiệu: 2C26MYY" (Template "2" + Serial "C26MYY")
         if (rawSerial is not null)
         {
             var combinedMatch = Circular78CombinedSerialRegex().Match(rawSerial);
@@ -164,10 +156,6 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
             Notes: notes);
     }
 
-    /// <summary>
-    /// Parses Vietnamese/international monetary strings (e.g., <c>1.300.000</c>, <c>300.000</c>,
-    /// <c>1.300.000,50</c>, <c>1,300,000.50</c>) into <see cref="decimal"/>.
-    /// </summary>
     public static decimal? ParseVietnameseAmount(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -187,7 +175,6 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
         string normalized;
         if (hasDot && hasComma)
         {
-            // Whichever separator appears last is the decimal separator
             var lastDot = cleaned.LastIndexOf('.');
             var lastComma = cleaned.LastIndexOf(',');
             normalized = lastComma > lastDot
