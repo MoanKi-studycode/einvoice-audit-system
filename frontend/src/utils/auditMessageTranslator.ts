@@ -72,6 +72,7 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   totalVat: 'Tổng tiền thuế GTGT',
   roundingTolerance: 'Sai số làm tròn cho phép',
   violations: 'Chi tiết sai lệch',
+  vatRateSummary: 'Đối chiếu bảng tổng hợp theo thuế suất',
   currencyCode: 'Loại tiền (DVTTe)',
   exchangeRate: 'Tỷ giá (TGia)',
   totalAmountVnd: 'Tổng tiền quy đổi VND',
@@ -220,6 +221,13 @@ function translateMathViolation(raw: string, currencyCode = 'VND'): string {
   if (totalAmount) {
     const [, goodsSum, discount, vat, computed, declared] = totalAmount;
     return `Tổng tiền thanh toán tính toán (${formatAmountFromRaw(goodsSum, currencyCode)} − ${formatAmountFromRaw(discount, currencyCode)} + ${formatAmountFromRaw(vat, currencyCode)} = ${formatAmountFromRaw(computed, currencyCode)}) không khớp tổng tiền trên hóa đơn (${formatAmountFromRaw(declared, currencyCode)}).`;
+  }
+
+  const rateSummary = /^VAT_RATE_SUMMARY_MISMATCH:\s*TSuat\s+(\S+)\s+lines ThTien\s+(\S+)\s*\/\s*TThue\s+(\S+)\s*!=\s*LTSuat ThTien\s+(\S+)\s*\/\s*TThue\s+(\S+)$/i.exec(raw);
+  if (rateSummary) {
+    const [, rate, lineBase, lineVat, declaredBase, declaredVat] = rateSummary;
+    const declaredVatText = declaredVat === '-' ? 'không ghi' : formatAmountFromRaw(declaredVat, currencyCode);
+    return `Bảng tổng hợp theo thuế suất ${rate} (<LTSuat>) không khớp chi tiết hàng hóa: các dòng hàng cộng lại ${formatAmountFromRaw(lineBase, currencyCode)} tiền chưa thuế / ${formatAmountFromRaw(lineVat, currencyCode)} tiền thuế, nhưng bảng tổng hợp ghi ${formatAmountFromRaw(declaredBase, currencyCode)} / ${declaredVatText}. Cần kiểm tra lại mức thuế suất khai trên hóa đơn (ví dụ thuế suất giảm 8%).`;
   }
 
   return raw;
@@ -464,11 +472,12 @@ function translateMathCheck(check: AuditCheckDto, details: AuditDetailsMap): str
   }
 
   if (check.status === 'PASS') {
+    const rateSummaryNote = details.vatRateSummary === 'MATCHED' ? ' Bảng tổng hợp theo từng thuế suất (<LTSuat>) khớp chi tiết hàng hóa.' : '';
     if (details.declaredTotal && currencyCode !== 'VND' && details.totalAmountVnd) {
-      return `Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán (${formatAmountFromRaw(details.declaredTotal, currencyCode)}, quy đổi ${formatAmountFromRaw(details.totalAmountVnd)} theo tỷ giá ${details.exchangeRate ?? '—'}) khớp chính xác.`;
+      return `Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán (${formatAmountFromRaw(details.declaredTotal, currencyCode)}, quy đổi ${formatAmountFromRaw(details.totalAmountVnd)} theo tỷ giá ${details.exchangeRate ?? '—'}) khớp chính xác.${rateSummaryNote}`;
     }
     if (details.declaredTotal) {
-      return `Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán (${formatAmountFromRaw(details.declaredTotal, currencyCode)}) khớp chính xác.`;
+      return `Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán (${formatAmountFromRaw(details.declaredTotal, currencyCode)}) khớp chính xác.${rateSummaryNote}`;
     }
     return 'Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán hoàn toàn khớp chính xác.';
   }
@@ -575,6 +584,20 @@ function formatDetailValue(key: string, value: string, currencyCode: string): st
   if (key === 'exchangeRate') {
     const rate = parseNumericString(value);
     return rate !== null ? formatNumber(rate) : value;
+  }
+  if (key === 'vatRateSummary') {
+    switch (value) {
+      case 'MATCHED':
+        return 'Khớp chi tiết hàng hóa';
+      case 'MISMATCHED':
+        return 'Không khớp chi tiết hàng hóa';
+      case 'SKIPPED':
+        return 'Bỏ qua (có dòng hàng không ghi thuế suất)';
+      case 'NOT_PRESENT':
+        return 'Hóa đơn không có bảng tổng hợp';
+      default:
+        return value;
+    }
   }
   if (DATETIME_DETAIL_KEYS.has(key)) {
     return formatDateTimeVn(value);
