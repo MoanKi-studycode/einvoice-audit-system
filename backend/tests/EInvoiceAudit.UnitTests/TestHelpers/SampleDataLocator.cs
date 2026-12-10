@@ -32,6 +32,13 @@ internal static class SampleDataLocator
     }
 }
 
+internal enum SigningTimePlacement
+{
+    SignedObject,
+    UnsignedObject,
+    Absent
+}
+
 internal sealed record GeneratedSignedInvoice(
     byte[] XmlBytes,
     X509Certificate2 RootCa,
@@ -54,7 +61,9 @@ internal static class SignedInvoiceXmlFactory
         string? mccqt = "M2-26-76AH1-00003000992",
         bool includeDlhdonReference = true,
         bool useEmptyEnvelopedReference = false,
-        bool includeCqtSignature = false)
+        bool includeCqtSignature = false,
+        SigningTimePlacement signingTimePlacement = SigningTimePlacement.SignedObject,
+        string? conflictingSignedSigningTimeLocal = null)
     {
         var notBefore = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero);
         var notAfter = new DateTimeOffset(2028, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -132,17 +141,20 @@ internal static class SignedInvoiceXmlFactory
             signedXml.AddReference(dataRef);
         }
 
-        var propsDoc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
-        propsDoc.LoadXml($"<SignatureProperties xmlns=\"\"><SignatureProperty Target=\"#seller\"><SigningTime>{signingTimeLocal}</SigningTime></SignatureProperty></SignatureProperties>");
-        var signingTimeObj = new DataObject
+        if (signingTimePlacement != SigningTimePlacement.Absent)
         {
-            Id = "SigningTime",
-            Data = propsDoc.ChildNodes
-        };
-        signedXml.AddObject(signingTimeObj);
+            signedXml.AddObject(BuildSigningTimeObject("SigningTime", signingTimeLocal));
+            if (signingTimePlacement == SigningTimePlacement.SignedObject)
+            {
+                signedXml.AddReference(new Reference("#SigningTime") { DigestMethod = SignedXml.XmlDsigSHA256Url });
+            }
+        }
 
-        var timeRef = new Reference("#SigningTime") { DigestMethod = SignedXml.XmlDsigSHA256Url };
-        signedXml.AddReference(timeRef);
+        if (conflictingSignedSigningTimeLocal is not null)
+        {
+            signedXml.AddObject(BuildSigningTimeObject("SigningTimeConflict", conflictingSignedSigningTimeLocal));
+            signedXml.AddReference(new Reference("#SigningTimeConflict") { DigestMethod = SignedXml.XmlDsigSHA256Url });
+        }
 
         var keyInfo = new KeyInfo();
         keyInfo.AddClause(new KeyInfoX509Data(leafCertPublic));
@@ -197,6 +209,50 @@ internal static class SignedInvoiceXmlFactory
         leafCertPublic.Dispose();
 
         return new GeneratedSignedInvoice(bytes, rootPublic, leafPublicOnly);
+    }
+
+    public static byte[] InjectUnsignedSigningTimeObject(byte[] signedXmlBytes, string forgedSigningTimeLocal, string objectId)
+    {
+        var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
+        doc.LoadXml(Encoding.UTF8.GetString(signedXmlBytes));
+
+        var namespaces = new XmlNamespaceManager(doc.NameTable);
+        namespaces.AddNamespace("ds", SignedXml.XmlDsigNamespaceUrl);
+        var sellerSignature = (XmlElement)doc.SelectSingleNode("//DSCKS/NBan/ds:Signature", namespaces)!;
+        var firstObject = sellerSignature.SelectSingleNode("ds:Object", namespaces);
+
+        var forgedObject = doc.CreateElement("Object", SignedXml.XmlDsigNamespaceUrl);
+        forgedObject.SetAttribute("Id", objectId);
+        var forgedProperties = doc.CreateElement("SignatureProperties", string.Empty);
+        var forgedProperty = doc.CreateElement("SignatureProperty", string.Empty);
+        forgedProperty.SetAttribute("Target", "#seller");
+        var forgedSigningTime = doc.CreateElement("SigningTime", string.Empty);
+        forgedSigningTime.InnerText = forgedSigningTimeLocal;
+        forgedProperty.AppendChild(forgedSigningTime);
+        forgedProperties.AppendChild(forgedProperty);
+        forgedObject.AppendChild(forgedProperties);
+
+        if (firstObject is null)
+        {
+            sellerSignature.AppendChild(forgedObject);
+        }
+        else
+        {
+            sellerSignature.InsertBefore(forgedObject, firstObject);
+        }
+
+        return Encoding.UTF8.GetBytes(doc.OuterXml);
+    }
+
+    private static DataObject BuildSigningTimeObject(string objectId, string signingTimeLocal)
+    {
+        var propsDoc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
+        propsDoc.LoadXml($"<SignatureProperties xmlns=\"\"><SignatureProperty Target=\"#seller\"><SigningTime>{signingTimeLocal}</SigningTime></SignatureProperty></SignatureProperties>");
+        return new DataObject
+        {
+            Id = objectId,
+            Data = propsDoc.ChildNodes
+        };
     }
 
     public static byte[] CreateBlankScannedPdf()
