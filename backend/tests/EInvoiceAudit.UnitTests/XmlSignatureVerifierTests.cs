@@ -111,17 +111,43 @@ public class XmlSignatureVerifierTests
     }
 
     [Fact]
-    public void Verify_Should_Pass_CaChain_When_Custom_Root_Ca_Is_Trusted()
+    public void Verify_Should_Warn_CaChain_Revocation_Not_Checked_When_Trusted_Root_But_NoCheck_Mode()
     {
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(wrapInTDiep: true);
         var invoice = _parser.Parse(generated.XmlBytes);
 
-        var verifierWithRoot = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+        var verifierWithRoot = CreateVerifier(trustedRoots: new[] { generated.RootCa }, revocationMode: X509RevocationMode.NoCheck);
         var trustedResult = verifierWithRoot.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
 
         trustedResult.Signature.Status.Should().Be(AuditCheckStatus.PASS);
         trustedResult.SigningTime.Status.Should().Be(AuditCheckStatus.PASS);
-        trustedResult.CaChain.Status.Should().Be(AuditCheckStatus.PASS);
+
+        // Issue #15: a structurally trusted chain without revocation checking must never be reported as PASS.
+        trustedResult.CaChain.Status.Should().Be(AuditCheckStatus.WARNING);
+        trustedResult.CaChain.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(CertificateChainValidator.RevocationNotCheckedErrorCode);
+        trustedResult.CaChain.Details.Should().ContainKey("revocationCheck")
+            .WhoseValue.Should().Be(CertificateChainValidator.RevocationCheckDisabled);
+    }
+
+    [Fact]
+    public void Verify_Should_Warn_CaChain_Revocation_Unknown_In_Online_Mode_When_Certificate_Has_No_Reachable_Ocsp_Crl()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(wrapInTDiep: true);
+        var invoice = _parser.Parse(generated.XmlBytes);
+
+        // Self-signed test root publishes no OCSP/CRL endpoint -> Online mode yields RevocationStatusUnknown / OfflineRevocation.
+        // Issue #15: the chain connects to CustomRootTrust, but unknown revocation status MUST surface as WARNING, never PASS.
+        var verifierOnline = CreateVerifier(trustedRoots: new[] { generated.RootCa }, revocationMode: X509RevocationMode.Online);
+        var result = verifierOnline.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+        result.SigningTime.Status.Should().Be(AuditCheckStatus.PASS);
+        result.CaChain.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.CaChain.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(CertificateChainValidator.RevocationUnknownErrorCode);
+        result.CaChain.Details.Should().ContainKey("revocationCheck")
+            .WhoseValue.Should().Be(CertificateChainValidator.RevocationCheckUnavailable);
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EInvoiceAudit.IntegrationTests;
@@ -17,6 +18,24 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+
+        var vnCaCertsPath = LocateVnCaCertsDirectory();
+        builder.ConfigureAppConfiguration((_, configBuilder) =>
+        {
+            var overrides = new Dictionary<string, string?>
+            {
+                // Deliberate, test-only override: integration tests must be deterministic and must not depend on
+                // external Vietnamese CA OCSP/CRL endpoints. With NoCheck, CA_CHAIN is reported as WARNING
+                // (CA_REVOCATION_NOT_CHECKED) — never PASS (issue #15). Production default is Online.
+                ["CA_REVOCATION_MODE"] = "NoCheck"
+            };
+            if (vnCaCertsPath is not null)
+            {
+                overrides["VN_CA_CERTS_PATH"] = vnCaCertsPath;
+            }
+
+            configBuilder.AddInMemoryCollection(overrides);
+        });
 
         builder.ConfigureServices(services =>
         {
@@ -28,6 +47,23 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
                 services.AddTransient<IStartupFilter, RollForwardResponseBodyStartupFilter>();
             }
         });
+    }
+
+    private static string? LocateVnCaCertsDirectory()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "certs", "vn-ca");
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
     }
 
     private sealed class RollForwardResponseBodyStartupFilter : IStartupFilter
