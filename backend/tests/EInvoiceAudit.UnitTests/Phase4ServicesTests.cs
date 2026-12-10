@@ -179,10 +179,16 @@ public class Phase4ServicesTests
             {
                 new ExcelReportRow(1, "OUTPUT", "2", "C26MYY", "00000913", new DateOnly(2026, 11, 25),
                     "056169000243", "HKD Lan", "4200433424", "ĐH Nha Trang", "M2-26-76AH1-00003000992",
-                    300000m, 0m, 0m, 300000m, "ORIGINAL", "VERIFIED"),
+                    "VND", 1m, 300000m, 300000m, 0m, 0m, 300000m, "ORIGINAL", "VERIFIED"),
                 new ExcelReportRow(2, "OUTPUT", "2", "C26MYY", "00000914", new DateOnly(2026, 11, 26),
                     "056169000243", "HKD Lan", "4200433424", "ĐH Nha Trang", "M2-26-76AH1-00003000993",
-                    1300000m, 0m, 0m, 1300000m, "ORIGINAL", "VERIFIED")
+                    "VND", 1m, 1300000m, 1300000m, 0m, 0m, 1300000m, "ORIGINAL", "VERIFIED"),
+                new ExcelReportRow(3, "OUTPUT", "1", "C26TUS", "00000001", new DateOnly(2026, 11, 27),
+                    "056169000243", "HKD Lan", "0312345678", "Foreign Buyer", null,
+                    "USD", 25400m, 1100m, 25400000m, 0m, 2540000m, 27940000m, "ORIGINAL", "VERIFIED"),
+                new ExcelReportRow(4, "OUTPUT", "1", "C26TUS", "00000002", new DateOnly(2026, 11, 28),
+                    "056169000243", "HKD Lan", "0312345678", "Foreign Buyer", null,
+                    "EUR", null, 500m, null, null, null, null, "ORIGINAL", "WARNING")
             });
 
         var bytes = generator.GenerateInvoiceStatement(reportData);
@@ -192,10 +198,27 @@ public class Phase4ServicesTests
         using var wb = new XLWorkbook(ms);
         var ws = wb.Worksheet("BangKeHoaDon");
         ws.Cell(1, 1).GetString().Should().Contain("BẢNG KÊ HÓA ĐƠN ĐẦU RA");
+        ws.Cell(5, ClosedXmlReportService.CurrencyColumn).GetString().Should().Be("Loại tiền");
+        ws.Cell(5, ClosedXmlReportService.ExchangeRateColumn).GetString().Should().Be("Tỷ giá");
+        ws.Cell(5, ClosedXmlReportService.OriginalAmountColumn).GetString().Should().Be("Tổng tiền nguyên tệ");
+        ws.Cell(5, ClosedXmlReportService.LastVndColumn).GetString().Should().Be("Tổng tiền thanh toán (VND)");
         ws.Cell(6, 5).GetString().Should().Be("00000913");
         ws.Cell(7, 5).GetString().Should().Be("00000914");
-        ws.Cell(8, 1).GetString().Should().Be("TỔNG CỘNG");
-        ws.Cell(8, 15).GetValue<decimal>().Should().Be(1600000m);
+
+        ws.Cell(8, ClosedXmlReportService.CurrencyColumn).GetString().Should().Be("USD");
+        ws.Cell(8, ClosedXmlReportService.ExchangeRateColumn).GetValue<decimal>().Should().Be(25400m);
+        ws.Cell(8, ClosedXmlReportService.OriginalAmountColumn).GetValue<decimal>().Should().Be(1100m);
+        ws.Cell(8, ClosedXmlReportService.LastVndColumn).GetValue<decimal>().Should().Be(27940000m);
+
+        ws.Cell(9, ClosedXmlReportService.CurrencyColumn).GetString().Should().Be("EUR");
+        ws.Cell(9, ClosedXmlReportService.OriginalAmountColumn).GetValue<decimal>().Should().Be(500m);
+        ws.Cell(9, ClosedXmlReportService.FirstVndColumn).GetString().Should().Be(ClosedXmlReportService.MissingRateLabel);
+
+        ws.Cell(10, 1).GetString().Should().Be("TỔNG CỘNG (VND)");
+        ws.Cell(10, ClosedXmlReportService.FirstVndColumn).GetValue<decimal>().Should().Be(27000000m);
+        ws.Cell(10, ClosedXmlReportService.FirstVndColumn + 2).GetValue<decimal>().Should().Be(2540000m);
+        ws.Cell(10, ClosedXmlReportService.LastVndColumn).GetValue<decimal>().Should().Be(29540000m);
+        ws.Cell(13, 1).GetString().Should().Contain("1 hóa đơn ngoại tệ thiếu tỷ giá");
     }
 
     [Fact]

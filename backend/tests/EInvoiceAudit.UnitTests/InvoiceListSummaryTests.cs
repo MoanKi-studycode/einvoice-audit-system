@@ -65,6 +65,56 @@ public class InvoiceListSummaryTests
     }
 
     [Fact]
+    public async Task ListAsync_And_Report_Should_Convert_Foreign_Currency_To_Vnd_And_Exclude_Invoices_Without_Exchange_Rate()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+
+        db.InvoicesList.AddRange(new[]
+        {
+            CreateInvoice(companyId, "00000101", 10000000m, LifecycleStatus.ORIGINAL),
+            CreateInvoice(companyId, "00000102", 1000m, LifecycleStatus.ORIGINAL, currencyCode: "USD", exchangeRate: 25400m, totalVat: 100m),
+            CreateInvoice(companyId, "00000103", 500m, LifecycleStatus.ORIGINAL, currencyCode: "EUR", exchangeRate: null),
+            CreateInvoice(companyId, "00000104", 200m, LifecycleStatus.ORIGINAL, currencyCode: "USD", exchangeRate: 0m)
+        });
+
+        var currentUser = new FakeCurrentUser(companyId, userId);
+        var masking = new DataMaskingService();
+        var invoiceService = CreateInvoiceService(db, currentUser, masking);
+        var reportService = new ReportService(db, currentUser, null!, masking, null!);
+        var fromDate = new DateOnly(2026, 11, 1);
+        var toDate = new DateOnly(2026, 11, 30);
+
+        var listResponse = await invoiceService.ListAsync(new InvoiceListQuery(
+            Direction: InvoiceDirection.INPUT,
+            Status: null,
+            FromDate: fromDate,
+            ToDate: toDate,
+            Search: null,
+            Page: 1,
+            PageSize: 20));
+        var reportSummary = await reportService.GetSummaryAsync(new ReportSummaryQuery(
+            Direction: InvoiceDirection.INPUT,
+            FromDate: fromDate,
+            ToDate: toDate));
+
+        listResponse.TotalAmountSum.Should().Be(35400000m);
+        listResponse.UnconvertedInvoiceCount.Should().Be(2);
+        reportSummary.TotalAmount.Should().Be(35400000m);
+        reportSummary.TotalVat.Should().Be(2540000m);
+        reportSummary.UnconvertedInvoiceCount.Should().Be(2);
+        reportSummary.TopPartners.Single().TotalAmount.Should().Be(35400000m);
+
+        var usdRow = listResponse.Items.Single(i => i.InvoiceNumber == "00000102");
+        usdRow.CurrencyCode.Should().Be("USD");
+        usdRow.ExchangeRate.Should().Be(25400m);
+        usdRow.TotalAmount.Should().Be(1000m);
+        usdRow.TotalAmountVnd.Should().Be(25400000m);
+        listResponse.Items.Single(i => i.InvoiceNumber == "00000103").TotalAmountVnd.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ListAsync_TotalAmountSum_Should_Return_Zero_When_All_Matching_Invoices_Are_Replaced_Or_Cancelled()
     {
         var companyId = Guid.NewGuid();
@@ -294,7 +344,25 @@ public class InvoiceListSummaryTests
         string invoiceNumber,
         decimal totalAmount,
         LifecycleStatus lifecycleStatus,
-        bool isDeleted = false) => new()
+        bool isDeleted = false,
+        string currencyCode = "VND",
+        decimal? exchangeRate = 1m,
+        decimal totalVat = 0m)
+    {
+        var invoice = BuildInvoiceEntity(companyId, invoiceNumber, totalAmount, lifecycleStatus, isDeleted, currencyCode, exchangeRate, totalVat);
+        invoice.RecalculateVndTotals();
+        return invoice;
+    }
+
+    private static Invoice BuildInvoiceEntity(
+        Guid companyId,
+        string invoiceNumber,
+        decimal totalAmount,
+        LifecycleStatus lifecycleStatus,
+        bool isDeleted,
+        string currencyCode,
+        decimal? exchangeRate,
+        decimal totalVat) => new()
     {
         Id = Guid.NewGuid(),
         CompanyId = companyId,
@@ -305,8 +373,10 @@ public class InvoiceListSummaryTests
         IssueDate = new DateOnly(2026, 11, 25),
         SellerTaxCode = "0100109106",
         SellerName = "NCC TEST",
-        TotalBeforeTax = totalAmount,
-        TotalVat = 0m,
+        CurrencyCode = currencyCode,
+        ExchangeRate = exchangeRate,
+        TotalBeforeTax = totalAmount - totalVat,
+        TotalVat = totalVat,
         TotalDiscount = 0m,
         TotalAmount = totalAmount,
         LifecycleStatus = lifecycleStatus,
