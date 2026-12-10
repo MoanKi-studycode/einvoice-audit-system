@@ -65,6 +65,7 @@ flowchart LR
 * **Soft delete only.** The same interceptor turns every EF Core `Remove` of an auditable entity into `deleted = true` plus `updated_date`/`updated_user`. A global query filter `WHERE deleted = false` is applied to every auditable entity; code that must see history (restore, audit history, duplicate-hash lookup, cache revival) uses `IgnoreQueryFilters()` and filters children explicitly.
 * **Partial unique indexes.** Every uniqueness rule applies to live rows only (`WHERE deleted = false`), so re-running checks or re-attaching files never collides with superseded rows.
 * **Audit runs.** `audit_checks.run_no` numbers each verification run of an invoice. Re-running checks (retry-checks, attach-xml, PDF pairing, manual-key pairing) marks the previous active checks (and, when new XML lines are parsed, the previous `invoice_items`) as `deleted = true` in a first `SaveChanges`, then inserts the new run with `run_no = max(run_no) + 1` in the same transaction. `GET /api/v1/invoices/{id}` shows only the current run; `GET /api/v1/invoices/{id}/audit-history` returns all runs.
+* **Foreign-currency invoices (Issue #18).** `total_*` columns keep the amounts exactly as printed on the invoice (nguyên tệ). `total_*_vnd` columns are recalculated by `Invoice.RecalculateVndTotals()` on every save (`InvoiceVndTotalsSaveChangesInterceptor`): VND or empty `DVTTe` → rate 1; foreign currency with `TGia > 0` → `ROUND(amount × TGia, 0)` (half away from zero); foreign currency without a valid `TGia` → `NULL` plus a `MATH` WARNING `EXCHANGE_RATE_MISSING`. Every sum (invoice list `totalAmountSum`, report summary, top partners, monthly trend, Excel statement) adds only `total_*_vnd`, and reports `unconvertedInvoiceCount` instead of adding original-currency amounts to VND.
 * **Exceptions.**
   * `audit_logs` is append-only: rows are never updated or deleted, so it keeps its own `created_at` and `user_id` and has no `deleted`/`updated_*` columns.
   * `revoked_refresh_tokens` is a security deny-list, not business data. Rows whose `expires_at` has passed are hard-deleted in batches by `JwtTokenService` each time a refresh token is revoked. This is the only allowed hard delete; the rows carry no business history, and the table has no audit columns.
@@ -125,12 +126,16 @@ CREATE TABLE invoices (
     buyer_tax_code VARCHAR(14),
     buyer_name VARCHAR(255),
     buyer_address TEXT,
-    currency_code VARCHAR(10) NOT NULL DEFAULT 'VND',
-    exchange_rate DECIMAL(18, 4) NOT NULL DEFAULT 1.0000,
-    total_before_tax DECIMAL(18, 2) NOT NULL DEFAULT 0,
+    currency_code VARCHAR(10) NOT NULL DEFAULT 'VND', -- DVTTe, normalized (empty/VNĐ -> VND)
+    exchange_rate DECIMAL(18, 4),               -- TGia as declared; 1 for VND; NULL when a foreign invoice has no TGia
+    total_before_tax DECIMAL(18, 2) NOT NULL DEFAULT 0,  -- original currency (nguyên tệ)
     total_discount DECIMAL(18, 2) NOT NULL DEFAULT 0,
     total_vat DECIMAL(18, 2) NOT NULL DEFAULT 0,
     total_amount DECIMAL(18, 2) NOT NULL DEFAULT 0,
+    total_before_tax_vnd DECIMAL(18, 2),        -- converted to VND; NULL = cannot convert (missing/invalid TGia)
+    total_discount_vnd DECIMAL(18, 2),
+    total_vat_vnd DECIMAL(18, 2),
+    total_amount_vnd DECIMAL(18, 2),
     lifecycle_status VARCHAR(20) NOT NULL DEFAULT 'ORIGINAL'
         CHECK (lifecycle_status IN ('ORIGINAL', 'REPLACED', 'ADJUSTED', 'CANCELLED')),
     related_invoice_ref JSONB,                  -- TTHDLQuan parsed metadata
