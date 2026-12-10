@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
+using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.ValueObjects;
 
@@ -116,6 +117,7 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
             warnings.Add("TOTAL_AMOUNT_MISSING: <TgTTTBSo> not present");
         }
 
+        EvaluateExchangeRate(invoice, warnings);
         EvaluateBuyerTaxCode(invoice, context, warnings, notes);
         EvaluateSellerTaxCode(invoice, context, warnings, notes);
         var directive = BuildRelatedInvoiceDirective(invoice, notes);
@@ -127,7 +129,12 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
             ["sumLineTotals"] = goodsSum.ToString("0.##", CultureInfo.InvariantCulture),
             ["totalDiscount"] = totalDiscount.ToString("0.##", CultureInfo.InvariantCulture),
             ["totalVat"] = totalVat.ToString("0.##", CultureInfo.InvariantCulture),
-            ["roundingTolerance"] = tolerance.ToString("0.##", CultureInfo.InvariantCulture)
+            ["roundingTolerance"] = tolerance.ToString("0.##", CultureInfo.InvariantCulture),
+            ["currencyCode"] = VndCurrencyConverter.NormalizeCurrencyCode(invoice.CurrencyCode),
+            ["exchangeRate"] = invoice.ExchangeRate?.ToString("0.####", CultureInfo.InvariantCulture),
+            ["totalAmountVnd"] = totals.TotalAmount is { } original
+                ? VndCurrencyConverter.ToVnd(original, invoice.CurrencyCode, invoice.ExchangeRate)?.ToString("0.##", CultureInfo.InvariantCulture)
+                : null
         };
 
         if (violations.Count > 0)
@@ -185,6 +192,18 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
 
         rate = percent / 100m;
         return true;
+    }
+
+    private static void EvaluateExchangeRate(ParsedInvoice invoice, List<string> warnings)
+    {
+        var currencyCode = VndCurrencyConverter.NormalizeCurrencyCode(invoice.CurrencyCode);
+        if (VndCurrencyConverter.ResolveEffectiveRate(currencyCode, invoice.ExchangeRate) is not null)
+        {
+            return;
+        }
+
+        var declared = invoice.ExchangeRate?.ToString("0.####", CultureInfo.InvariantCulture) ?? "missing";
+        warnings.Add($"EXCHANGE_RATE_MISSING: DVTTe {currencyCode} requires TGia > 0 (TGia={declared}); totals are excluded from VND summaries");
     }
 
     private static void EvaluateBuyerTaxCode(ParsedInvoice invoice, MathRuleContext context, List<string> warnings, List<string> notes)

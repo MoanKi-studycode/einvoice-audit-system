@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
+using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Exceptions;
 using static EInvoiceAudit.Infrastructure.XmlAudit.XmlNodeHelpers;
 
@@ -74,8 +75,8 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
             SerialCode: serialCode,
             InvoiceNumber: invoiceNumber,
             IssueDate: issueDate,
-            CurrencyCode: Text(ttchung, "DVTTe") ?? "VND",
-            ExchangeRate: Decimal(ttchung, "TGia", warnings) ?? 1m,
+            CurrencyCode: VndCurrencyConverter.NormalizeCurrencyCode(Text(ttchung, "DVTTe")),
+            ExchangeRate: Decimal(ttchung, "TGia", warnings),
             LookupCode: dlhdon.GetAttribute("Id") is { Length: > 0 } id ? id : null,
             Mccqt: Text(hdon, "MCCQT"),
             QrCodeData: Text(hdon, "DLQRCode"),
