@@ -25,11 +25,15 @@ public class Invoice : AuditableEntity
     public string? BuyerName { get; set; }
     public string? BuyerAddress { get; set; }
     public string CurrencyCode { get; set; } = "VND";
-    public decimal ExchangeRate { get; set; } = 1.0000m;
+    public decimal? ExchangeRate { get; set; } = 1.0000m;
     public decimal TotalBeforeTax { get; set; }
     public decimal TotalDiscount { get; set; }
     public decimal TotalVat { get; set; }
     public decimal TotalAmount { get; set; }
+    public decimal? TotalBeforeTaxVnd { get; set; }
+    public decimal? TotalDiscountVnd { get; set; }
+    public decimal? TotalVatVnd { get; set; }
+    public decimal? TotalAmountVnd { get; set; }
     public LifecycleStatus LifecycleStatus { get; set; } = LifecycleStatus.ORIGINAL;
     public string? RelatedInvoiceRef { get; set; }
     public AuditStatus AuditStatus { get; set; }
@@ -46,6 +50,17 @@ public class Invoice : AuditableEntity
     public IEnumerable<InvoiceItem> ActiveItems => Items.Where(item => !item.Deleted);
     public IEnumerable<InvoiceFile> ActiveFiles => Files.Where(file => !file.Deleted);
     public IEnumerable<AuditCheck> ActiveAuditChecks => AuditChecks.Where(check => !check.Deleted);
+
+    public bool HasVndConversion => TotalAmountVnd.HasValue;
+
+    public void RecalculateVndTotals()
+    {
+        CurrencyCode = VndCurrencyConverter.NormalizeCurrencyCode(CurrencyCode);
+        TotalBeforeTaxVnd = VndCurrencyConverter.ToVnd(TotalBeforeTax, CurrencyCode, ExchangeRate);
+        TotalDiscountVnd = VndCurrencyConverter.ToVnd(TotalDiscount, CurrencyCode, ExchangeRate);
+        TotalVatVnd = VndCurrencyConverter.ToVnd(TotalVat, CurrencyCode, ExchangeRate);
+        TotalAmountVnd = VndCurrencyConverter.ToVnd(TotalAmount, CurrencyCode, ExchangeRate);
+    }
 
     public InvoiceKey GetInvoiceKey() => new(SellerTaxCode, TemplateCode, SerialCode, InvoiceNumber);
 }
