@@ -17,6 +17,10 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 {
     public const string MissingInvoiceReferenceErrorCode = "SIGNATURE_MISSING_INVOICE_REFERENCE";
     public const string MissingCqtSignatureErrorCode = "CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE";
+    public const string SigningTimeMissingErrorCode = "SIGNING_TIME_MISSING";
+    public const string SigningTimeNotSignedErrorCode = "SIGNING_TIME_NOT_SIGNED";
+    public const string SigningTimeAmbiguousErrorCode = "SIGNING_TIME_AMBIGUOUS";
+    public const string SigningTimeUnparseableErrorCode = "SIGNING_TIME_UNPARSEABLE";
 
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
     private static readonly string[] LocalDateTimeFormats =
@@ -67,14 +71,16 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                     AuditDetails.Of(("errorCode", "SELLER_SIGNATURE_MISSING"))),
                 AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
                     "SigningTime cannot be evaluated because the seller signature is missing.",
-                    AuditDetails.Of(("errorCode", "SIGNING_TIME_MISSING"))),
+                    AuditDetails.Of(("errorCode", SigningTimeMissingErrorCode))),
                 _chainValidator.Validate(null, Array.Empty<X509Certificate2>(), null),
                 null, null, notes);
         }
 
         using var seller = VerifySignatureElement(document, sellerSignature, dlhdon);
-        var signingTimeRaw = XmlNodeHelpers.FindDescendant(sellerSignature, "SigningTime")?.InnerText?.Trim();
-        var signingTimeUtc = ParseSigningTime(signingTimeRaw);
+        var signingTimeLocation = SignedSigningTimeLocator.Locate(document, sellerSignature);
+        var trustedSigningTimeUtc = signingTimeLocation.Coverage == SigningTimeCoverage.Signed
+            ? ParseSigningTime(signingTimeLocation.SignedValue)
+            : null;
 
         using var cqt = cqtSignature is not null
             ? VerifySignatureElement(document, cqtSignature, dlhdon)
@@ -101,15 +107,15 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         }
 
         var signatureCheck = BuildSignatureCheck(invoice, context, seller, cqt, notes);
-        var signingTimeCheck = BuildSigningTimeCheck(invoice, signingTimeRaw, signingTimeUtc, seller.Certificate);
-        var caChainCheck = _chainValidator.Validate(seller.Certificate, seller.EmbeddedCertificates, signingTimeUtc);
+        var signingTimeCheck = BuildSigningTimeCheck(invoice, signingTimeLocation, trustedSigningTimeUtc, seller.Certificate);
+        var caChainCheck = _chainValidator.Validate(seller.Certificate, seller.EmbeddedCertificates, trustedSigningTimeUtc);
         var certificateInfo = seller.Certificate is null ? null : BuildCertificateInfo(seller.Certificate);
 
         return new SignatureVerificationResult(
             signatureCheck,
             signingTimeCheck,
             caChainCheck,
-            signingTimeUtc,
+            trustedSigningTimeUtc,
             certificateInfo,
             notes);
     }
@@ -366,27 +372,40 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 
     private AuditCheckResult BuildSigningTimeCheck(
         ParsedInvoice invoice,
-        string? signingTimeRaw,
-        DateTimeOffset? signingTimeUtc,
+        SigningTimeLocation location,
+        DateTimeOffset? trustedSigningTimeUtc,
         X509Certificate2? certificate)
     {
-        if (signingTimeUtc is null)
+        var untrustedLocationCheck = BuildUntrustedSigningTimeCheck(location);
+        if (untrustedLocationCheck is not null)
         {
-            return AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
-                signingTimeRaw is null
-                    ? "SigningTime was not found in the seller signature."
-                    : $"SigningTime value '{signingTimeRaw}' could not be parsed.",
-                AuditDetails.Of(("errorCode", signingTimeRaw is null ? "SIGNING_TIME_MISSING" : "SIGNING_TIME_UNPARSEABLE")));
+            return untrustedLocationCheck;
         }
 
-        var signingTime = signingTimeUtc.Value;
-        var localDate = DateOnly.FromDateTime(signingTime.ToOffset(VietnamOffset).DateTime);
-        var details = new Dictionary<string, string?>(StringComparer.Ordinal)
+        if (trustedSigningTimeUtc is null)
         {
-            ["signingTimeUtc"] = signingTime.ToString("O", CultureInfo.InvariantCulture),
-            ["signingTimeLocal"] = signingTime.ToOffset(VietnamOffset).ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture),
-            ["issueDate"] = invoice.IssueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-        };
+            return AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                $"Signed SigningTime value '{location.SignedValue}' could not be parsed.",
+                WithIgnoredUnsignedSigningTimes(
+                    new Dictionary<string, string?>(StringComparer.Ordinal)
+                    {
+                        ["errorCode"] = SigningTimeUnparseableErrorCode,
+                        ["signingTimeCoverage"] = location.Coverage.ToString()
+                    },
+                    location));
+        }
+
+        var signingTime = trustedSigningTimeUtc.Value;
+        var localDate = DateOnly.FromDateTime(signingTime.ToOffset(VietnamOffset).DateTime);
+        var details = WithIgnoredUnsignedSigningTimes(
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["signingTimeUtc"] = signingTime.ToString("O", CultureInfo.InvariantCulture),
+                ["signingTimeLocal"] = signingTime.ToOffset(VietnamOffset).ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture),
+                ["issueDate"] = invoice.IssueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["signingTimeCoverage"] = location.Coverage.ToString()
+            },
+            location);
 
         if (certificate is null)
         {
@@ -429,6 +448,43 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         return AuditCheckResult.Pass(AuditCheckCode.SIGNING_TIME,
             "SigningTime is within the certificate validity period and consistent with the issue date.",
             details);
+    }
+
+    private static AuditCheckResult? BuildUntrustedSigningTimeCheck(SigningTimeLocation location) =>
+        location.Coverage switch
+        {
+            SigningTimeCoverage.Missing => AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                "SigningTime was not found in the seller signature.",
+                AuditDetails.Of(
+                    ("errorCode", SigningTimeMissingErrorCode),
+                    ("signingTimeCoverage", location.Coverage.ToString()))),
+            SigningTimeCoverage.NotSigned => AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                "SigningTime is present but is not covered by any <Reference> in the seller <SignedInfo>; the unsigned value is untrusted and ignored, and the CA chain is evaluated at the current time.",
+                AuditDetails.Of(
+                    ("errorCode", SigningTimeNotSignedErrorCode),
+                    ("signingTimeCoverage", location.Coverage.ToString()),
+                    ("unsignedSigningTime", location.FirstUnsignedValue),
+                    ("ignoredUnsignedSigningTimeCount", location.UnsignedCount.ToString(CultureInfo.InvariantCulture)))),
+            SigningTimeCoverage.Ambiguous => AuditCheckResult.Warning(AuditCheckCode.SIGNING_TIME,
+                "The seller signature covers multiple conflicting SigningTime values; none of them can be trusted.",
+                AuditDetails.Of(
+                    ("errorCode", SigningTimeAmbiguousErrorCode),
+                    ("signingTimeCoverage", location.Coverage.ToString()),
+                    ("ignoredUnsignedSigningTimeCount", location.UnsignedCount.ToString(CultureInfo.InvariantCulture)))),
+            _ => null
+        };
+
+    private static Dictionary<string, string?> WithIgnoredUnsignedSigningTimes(
+        Dictionary<string, string?> details,
+        SigningTimeLocation location)
+    {
+        if (location.UnsignedCount > 0)
+        {
+            details["ignoredUnsignedSigningTimeCount"] = location.UnsignedCount.ToString(CultureInfo.InvariantCulture);
+            details["unsignedSigningTime"] = location.FirstUnsignedValue;
+        }
+
+        return details;
     }
 
     private static SignerCertificateInfo BuildCertificateInfo(X509Certificate2 certificate) => new(
