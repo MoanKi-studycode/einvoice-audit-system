@@ -28,7 +28,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.HasIndex(x => x.Email)
             .IsUnique()
-            .HasDatabaseName("ux_users_email");
+            .HasDatabaseName("ux_users_email")
+            .HasFilter("deleted = FALSE");
 
         builder.Property(x => x.PasswordHash)
             .HasColumnType("text")
@@ -47,14 +48,9 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasDefaultValue(true)
             .IsRequired();
 
-        builder.Property(x => x.CreatedAt)
-            .HasColumnType("timestamptz")
-            .HasDefaultValueSql("NOW()")
-            .IsRequired();
-
         builder.HasOne(x => x.Company)
             .WithMany(c => c.Users)
             .HasForeignKey(x => x.CompanyId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.ClientNoAction);
     }
 }

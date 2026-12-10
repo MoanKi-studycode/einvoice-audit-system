@@ -3,12 +3,15 @@ using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.External;
 using EInvoiceAudit.Infrastructure.Pdf;
 using EInvoiceAudit.Infrastructure.Persistence;
+using EInvoiceAudit.Infrastructure.Persistence.Interceptors;
 using EInvoiceAudit.Infrastructure.Security;
 using EInvoiceAudit.Infrastructure.Storage;
 using EInvoiceAudit.Infrastructure.XmlAudit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Minio;
 
@@ -22,13 +25,21 @@ public static class DependencyInjection
     {
         var connectionString = BuildPostgresConnectionString(configuration);
 
-        services.AddDbContext<AppDbContext>(options =>
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<AuditableEntitySaveChangesInterceptor>();
+        services.AddScoped<ApplicationReferentialIntegrityInterceptor>();
+
+        services.AddDbContext<AppDbContext>((serviceProvider, options) =>
         {
             options.UseNpgsql(connectionString, npgsql =>
             {
                 npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName);
             });
             options.UseSnakeCaseNamingConvention();
+            options.ReplaceService<IMigrationsSqlGenerator, NoPhysicalForeignKeyMigrationsSqlGenerator>();
+            options.AddInterceptors(
+                serviceProvider.GetRequiredService<AuditableEntitySaveChangesInterceptor>(),
+                serviceProvider.GetRequiredService<ApplicationReferentialIntegrityInterceptor>());
         });
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());

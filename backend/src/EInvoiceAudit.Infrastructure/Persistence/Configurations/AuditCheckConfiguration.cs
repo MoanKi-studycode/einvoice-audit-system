@@ -48,9 +48,21 @@ public sealed class AuditCheckConfiguration : IEntityTypeConfiguration<AuditChec
             .HasDefaultValueSql("NOW()")
             .IsRequired();
 
+        builder.Property(x => x.RunNo)
+            .HasDefaultValue(1)
+            .IsRequired();
+
+        builder.HasIndex(x => new { x.InvoiceId, x.CheckCode })
+            .IsUnique()
+            .HasDatabaseName("ux_audit_checks_invoice_check_code_active")
+            .HasFilter("deleted = FALSE");
+
+        builder.HasIndex(x => new { x.InvoiceId, x.RunNo })
+            .HasDatabaseName("ix_audit_checks_invoice_run_no");
+
         builder.HasOne(x => x.Invoice)
             .WithMany(i => i.AuditChecks)
             .HasForeignKey(x => x.InvoiceId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.ClientNoAction);
     }
 }

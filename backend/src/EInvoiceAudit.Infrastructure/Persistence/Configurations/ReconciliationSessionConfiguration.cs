@@ -55,19 +55,14 @@ public sealed class ReconciliationSessionConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.CreatedBy)
             .IsRequired();
 
-        builder.Property(x => x.CreatedAt)
-            .HasColumnType("timestamptz")
-            .HasDefaultValueSql("NOW()")
-            .IsRequired();
-
         builder.HasOne(x => x.Company)
             .WithMany(c => c.ReconciliationSessions)
             .HasForeignKey(x => x.CompanyId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.ClientNoAction);
 
         builder.HasOne(x => x.CreatedByUser)
             .WithMany()
             .HasForeignKey(x => x.CreatedBy)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.ClientNoAction);
     }
 }

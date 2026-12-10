@@ -40,7 +40,8 @@ public sealed class InvoiceFileConfiguration : IEntityTypeConfiguration<InvoiceF
 
         builder.HasIndex(x => new { x.InvoiceId, x.ObjectKey })
             .IsUnique()
-            .HasDatabaseName("ux_invoice_files_invoice_object_key");
+            .HasDatabaseName("ux_invoice_files_invoice_object_key")
+            .HasFilter("deleted = FALSE");
 
         builder.Property(x => x.Sha256Hash)
             .HasColumnName("sha256_hash")
@@ -62,12 +63,12 @@ public sealed class InvoiceFileConfiguration : IEntityTypeConfiguration<InvoiceF
         builder.HasOne(x => x.Invoice)
             .WithMany(i => i.Files)
             .HasForeignKey(x => x.InvoiceId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.ClientNoAction);
 
         builder.HasOne(x => x.UploadedByUser)
             .WithMany()
             .HasForeignKey(x => x.UploadedBy)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.ClientNoAction);
 
         builder.HasIndex(x => x.Sha256Hash)
             .HasDatabaseName("ix_invoice_files_sha256");

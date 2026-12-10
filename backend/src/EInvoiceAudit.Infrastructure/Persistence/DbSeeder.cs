@@ -37,9 +37,7 @@ public sealed class DbSeeder
                 Name = _configuration["SEED_COMPANY_NAME"] ?? "Default Enterprise",
                 TaxCode = _configuration["SEED_COMPANY_TAX_CODE"] ?? "0000000000",
                 Address = _configuration["SEED_COMPANY_ADDRESS"] ?? "Vietnam",
-                SettingsJson = Company.DefaultSettingsJson,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
+                SettingsJson = Company.DefaultSettingsJson
             };
 
             _dbContext.Companies.Add(company);
@@ -64,7 +62,6 @@ public sealed class DbSeeder
                 FullName = "System Administrator",
                 Role = UserRole.ADMIN,
                 IsActive = true,
-                CreatedAt = DateTimeOffset.UtcNow
             };
 
             _dbContext.Users.Add(admin);

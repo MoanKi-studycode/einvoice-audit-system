@@ -32,15 +32,5 @@ public sealed class CompanyConfiguration : IEntityTypeConfiguration<Company>
             .HasColumnType("jsonb")
             .HasDefaultValueSql("""'{"roundingTolerance": 1, "priceSpikeThresholdPct": 15, "certExpiryAlertDays": [30, 14, 7]}'::jsonb""")
             .IsRequired();
-
-        builder.Property(x => x.CreatedAt)
-            .HasColumnType("timestamptz")
-            .HasDefaultValueSql("NOW()")
-            .IsRequired();
-
-        builder.Property(x => x.UpdatedAt)
-            .HasColumnType("timestamptz")
-            .HasDefaultValueSql("NOW()")
-            .IsRequired();
     }
 }

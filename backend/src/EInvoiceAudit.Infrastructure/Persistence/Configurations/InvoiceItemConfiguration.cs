@@ -61,9 +61,14 @@ public sealed class InvoiceItemConfiguration : IEntityTypeConfiguration<InvoiceI
         builder.HasOne(x => x.Invoice)
             .WithMany(i => i.Items)
             .HasForeignKey(x => x.InvoiceId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.ClientNoAction);
 
         builder.HasIndex(x => new { x.ItemName, x.InvoiceId })
-            .HasDatabaseName("ix_invoice_items_price_history");
+            .HasDatabaseName("ix_invoice_items_price_history")
+            .HasFilter("deleted = FALSE");
+
+        builder.HasIndex(x => new { x.InvoiceId, x.LineNo })
+            .HasDatabaseName("ix_invoice_items_invoice_line_active")
+            .HasFilter("deleted = FALSE");
     }
 }

@@ -33,6 +33,7 @@ public sealed class PartnerTaxCacheRepository : IPartnerTaxCacheRepository
     public async Task UpsertAsync(PartnerTaxCacheEntry entry, CancellationToken cancellationToken = default)
     {
         var existing = await _dbContext.PartnerTaxCaches
+            .IgnoreQueryFilters()
             .FirstOrDefaultAsync(x => x.TaxCode == entry.TaxCode, cancellationToken);
 
         if (existing is null)
@@ -48,6 +49,7 @@ public sealed class PartnerTaxCacheRepository : IPartnerTaxCacheRepository
         }
         else
         {
+            existing.Deleted = false;
             existing.LegalName = entry.LegalName;
             existing.Address = entry.Address;
             existing.RawResponseJson = entry.RawResponseJson;

@@ -131,35 +131,21 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
             .HasMaxLength(20)
             .IsRequired();
 
-        builder.Property(x => x.IsDeleted)
-            .HasDefaultValue(false)
-            .IsRequired();
-
         builder.Property(x => x.DeletedReason)
             .HasColumnType("text");
 
         builder.Property(x => x.DeletedAt)
             .HasColumnType("timestamptz");
 
-        builder.Property(x => x.CreatedAt)
-            .HasColumnType("timestamptz")
-            .HasDefaultValueSql("NOW()")
-            .IsRequired();
-
-        builder.Property(x => x.UpdatedAt)
-            .HasColumnType("timestamptz")
-            .HasDefaultValueSql("NOW()")
-            .IsRequired();
-
         builder.HasOne(x => x.Company)
             .WithMany(c => c.Invoices)
             .HasForeignKey(x => x.CompanyId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.ClientNoAction);
 
         builder.HasOne(x => x.DeletedByUser)
             .WithMany()
             .HasForeignKey(x => x.DeletedBy)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.ClientNoAction);
 
         builder.HasIndex(x => new
         {
@@ -171,7 +157,7 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         })
             .IsUnique()
             .HasDatabaseName("ux_invoices_unique_active")
-            .HasFilter("is_deleted = FALSE");
+            .HasFilter("deleted = FALSE");
 
         builder.HasIndex(x => new
         {
@@ -182,6 +168,10 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         })
             .IsDescending(false, false, true, false)
             .HasDatabaseName("ix_invoices_company_date_status")
-            .HasFilter("is_deleted = FALSE");
+            .HasFilter("deleted = FALSE");
+
+        builder.Ignore(x => x.ActiveItems);
+        builder.Ignore(x => x.ActiveFiles);
+        builder.Ignore(x => x.ActiveAuditChecks);
     }
 }
