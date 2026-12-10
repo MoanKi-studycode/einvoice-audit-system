@@ -46,6 +46,7 @@ import {
   getAuditCheckLabel,
 } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
+import { AuditHistoryCard } from './AuditHistoryCard';
 import type { AuditCheckDto, InvoiceFileDto, InvoiceItemDto, ManualKeyRequest } from '../../types';
 import {
   formatAuditDetailEntries,
@@ -144,6 +145,7 @@ export function InvoiceDetailPage() {
     mutationFn: () => invoicesApi.retryChecks(id!),
     onSuccess: (updated) => {
       queryClient.setQueryData(['invoice', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['invoice-audit-history', id] });
       void queryClient.invalidateQueries({ queryKey: ['invoices'] });
       message.success('Đã chạy lại kiểm tra xác minh hóa đơn.');
     },
@@ -153,6 +155,7 @@ export function InvoiceDetailPage() {
     mutationFn: (file: File) => invoicesApi.attachXml(id!, file),
     onSuccess: (updated) => {
       queryClient.setQueryData(['invoice', id], updated);
+      void queryClient.invalidateQueries({ queryKey: ['invoice-audit-history', id] });
       void queryClient.invalidateQueries({ queryKey: ['invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['reports-summary'] });
       message.success('Đã đính kèm tệp XML gốc và hoàn tất kiểm tra hóa đơn.');
@@ -168,6 +171,7 @@ export function InvoiceDetailPage() {
         navigate(`/invoices/${updated.id}`, { replace: true });
       } else {
         queryClient.setQueryData(['invoice', id], updated);
+        void queryClient.invalidateQueries({ queryKey: ['invoice-audit-history', id] });
         message.success('Đã cập nhật khóa hóa đơn thủ công.');
       }
     },
@@ -722,6 +726,8 @@ export function InvoiceDetailPage() {
           })}
         </Row>
       </Card>
+
+      <AuditHistoryCard invoiceId={invoice.id} />
 
       <Card title="Thông tin chung hóa đơn">
         <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>

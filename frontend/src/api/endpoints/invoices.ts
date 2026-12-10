@@ -3,6 +3,7 @@ import { extractFilenameFromContentDisposition } from '../../utils/format';
 import type {
   BatchUploadResponse,
   ExportZipRequest,
+  InvoiceAuditHistoryDto,
   InvoiceDetailDto,
   InvoiceDirection,
   InvoiceListQuery,
@@ -40,6 +41,11 @@ export const invoicesApi = {
 
   async getById(id: string): Promise<InvoiceDetailDto> {
     const { data } = await apiClient.get<InvoiceDetailDto>(`/invoices/${id}`);
+    return data;
+  },
+
+  async getAuditHistory(id: string): Promise<InvoiceAuditHistoryDto> {
+    const { data } = await apiClient.get<InvoiceAuditHistoryDto>(`/invoices/${id}/audit-history`);
     return data;
   },
 

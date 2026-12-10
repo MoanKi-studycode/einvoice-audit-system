@@ -1,6 +1,7 @@
 import axios, { AxiosError, AxiosHeaders, InternalAxiosRequestConfig } from 'axios';
 import { notification } from 'antd';
 import type { ProblemDetails, RefreshResponse } from '../types';
+import { translateProblemDetail } from '../utils/apiErrorTranslator';
 
 interface RetriableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
@@ -104,9 +105,10 @@ function showProblemNotification(problem: ProblemDetails | null, fallbackMessage
           .join(' | ')
       : '';
 
+    const detail = translateProblemDetail(problem.errorCode, problem.detail);
     notification.error({
       message: `${problem.title} (${problem.errorCode})`,
-      description: validationSummary ? `${problem.detail} — ${validationSummary}` : problem.detail,
+      description: validationSummary ? `${detail} — ${validationSummary}` : detail,
       duration: 6,
     });
     return;

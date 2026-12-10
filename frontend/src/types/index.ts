@@ -170,6 +170,30 @@ export interface AuditCheckDto {
   checkedAt: string;
 }
 
+export interface AuditHistoryCheckDto {
+  id: string;
+  runNo: number;
+  checkCode: AuditCheckCode;
+  status: AuditCheckStatus;
+  message: string;
+  detailsJson: string | null;
+  checkedAt: string;
+  isCurrent: boolean;
+  supersededAt: string | null;
+}
+
+export interface AuditRunDto {
+  runNo: number;
+  checkedAt: string;
+  containsCurrentChecks: boolean;
+  checks: AuditHistoryCheckDto[];
+}
+
+export interface InvoiceAuditHistoryDto {
+  invoiceId: string;
+  runs: AuditRunDto[];
+}
+
 export interface InvoiceDetailDto {
   id: string;
   companyId: string;
