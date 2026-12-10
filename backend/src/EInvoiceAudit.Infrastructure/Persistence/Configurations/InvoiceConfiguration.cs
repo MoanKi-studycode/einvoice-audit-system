@@ -93,9 +93,7 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
             .IsRequired();
 
         builder.Property(x => x.ExchangeRate)
-            .HasColumnType("decimal(18,4)")
-            .HasDefaultValue(1.0000m)
-            .IsRequired();
+            .HasColumnType("decimal(18,4)");
 
         builder.Property(x => x.TotalBeforeTax)
             .HasColumnType("decimal(18,2)")
@@ -116,6 +114,18 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
             .HasColumnType("decimal(18,2)")
             .HasDefaultValue(0m)
             .IsRequired();
+
+        builder.Property(x => x.TotalBeforeTaxVnd)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(x => x.TotalDiscountVnd)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(x => x.TotalVatVnd)
+            .HasColumnType("decimal(18,2)");
+
+        builder.Property(x => x.TotalAmountVnd)
+            .HasColumnType("decimal(18,2)");
 
         builder.Property(x => x.LifecycleStatus)
             .HasConversion<string>()
@@ -173,5 +183,6 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         builder.Ignore(x => x.ActiveItems);
         builder.Ignore(x => x.ActiveFiles);
         builder.Ignore(x => x.ActiveAuditChecks);
+        builder.Ignore(x => x.HasVndConversion);
     }
 }

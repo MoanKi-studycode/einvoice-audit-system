@@ -26,6 +26,7 @@ public static class DependencyInjection
         var connectionString = BuildPostgresConnectionString(configuration);
 
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<InvoiceVndTotalsSaveChangesInterceptor>();
         services.AddScoped<AuditableEntitySaveChangesInterceptor>();
         services.AddScoped<ApplicationReferentialIntegrityInterceptor>();
 
@@ -38,6 +39,7 @@ public static class DependencyInjection
             options.UseSnakeCaseNamingConvention();
             options.ReplaceService<IMigrationsSqlGenerator, NoPhysicalForeignKeyMigrationsSqlGenerator>();
             options.AddInterceptors(
+                serviceProvider.GetRequiredService<InvoiceVndTotalsSaveChangesInterceptor>(),
                 serviceProvider.GetRequiredService<AuditableEntitySaveChangesInterceptor>(),
                 serviceProvider.GetRequiredService<ApplicationReferentialIntegrityInterceptor>());
         });
