@@ -43,6 +43,22 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnName("checked_at")
                         .HasDefaultValueSql("NOW()");
 
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
+
                     b.Property<string>("DetailsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("details_json");
@@ -56,17 +72,36 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("message");
 
+                    b.Property<int>("RunNo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("run_no");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(25)
                         .HasColumnType("character varying(25)")
                         .HasColumnName("status");
 
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
                     b.HasKey("Id")
                         .HasName("pk_audit_checks");
 
-                    b.HasIndex("InvoiceId")
-                        .HasDatabaseName("ix_audit_checks_invoice_id");
+                    b.HasIndex("InvoiceId", "CheckCode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_audit_checks_invoice_check_code_active")
+                        .HasFilter("deleted = FALSE");
+
+                    b.HasIndex("InvoiceId", "RunNo")
+                        .HasDatabaseName("ix_audit_checks_invoice_run_no");
 
                     b.ToTable("audit_checks", null, t =>
                         {
@@ -147,11 +182,21 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("address");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
+                    b.Property<DateTimeOffset>("CreatedDate")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamptz")
-                        .HasColumnName("created_at")
+                        .HasColumnName("created_date")
                         .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
 
                     b.Property<string>("LegacyTaxCode")
                         .HasMaxLength(14)
@@ -177,11 +222,13 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(14)")
                         .HasColumnName("tax_code");
 
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
+                    b.Property<DateTimeOffset?>("UpdatedDate")
                         .HasColumnType("timestamptz")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("NOW()");
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
 
                     b.HasKey("Id")
                         .HasName("pk_companies");
@@ -221,11 +268,15 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
+                    b.Property<DateTimeOffset>("CreatedDate")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamptz")
-                        .HasColumnName("created_at")
+                        .HasColumnName("created_date")
                         .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
 
                     b.Property<string>("CurrencyCode")
                         .IsRequired()
@@ -234,6 +285,12 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasDefaultValue("VND")
                         .HasColumnName("currency_code");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
 
                     b.Property<DateTimeOffset?>("DeletedAt")
                         .HasColumnType("timestamptz")
@@ -269,12 +326,6 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .HasColumnName("invoice_type");
-
-                    b.Property<bool>("IsDeleted")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("is_deleted");
 
                     b.Property<DateOnly>("IssueDate")
                         .HasColumnType("date")
@@ -363,11 +414,13 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("total_vat");
 
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
+                    b.Property<DateTimeOffset?>("UpdatedDate")
                         .HasColumnType("timestamptz")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("NOW()");
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
 
                     b.HasKey("Id")
                         .HasName("pk_invoices");
@@ -378,12 +431,12 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasIndex("CompanyId", "Direction", "IssueDate", "AuditStatus")
                         .IsDescending(false, false, true, false)
                         .HasDatabaseName("ix_invoices_company_date_status")
-                        .HasFilter("is_deleted = FALSE");
+                        .HasFilter("deleted = FALSE");
 
                     b.HasIndex("CompanyId", "SellerTaxCode", "TemplateCode", "SerialCode", "InvoiceNumber")
                         .IsUnique()
                         .HasDatabaseName("ux_invoices_unique_active")
-                        .HasFilter("is_deleted = FALSE");
+                        .HasFilter("deleted = FALSE");
 
                     b.ToTable("invoices", null, t =>
                         {
@@ -402,6 +455,22 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
 
                     b.Property<long>("FileSizeBytes")
                         .HasColumnType("bigint")
@@ -434,6 +503,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("char(64)")
                         .HasColumnName("sha256_hash");
 
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
                     b.Property<DateTimeOffset>("UploadedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamptz")
@@ -458,7 +535,8 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("InvoiceId", "ObjectKey")
                         .IsUnique()
-                        .HasDatabaseName("ux_invoice_files_invoice_object_key");
+                        .HasDatabaseName("ux_invoice_files_invoice_object_key")
+                        .HasFilter("deleted = FALSE");
 
                     b.ToTable("invoice_files", null, t =>
                         {
@@ -473,6 +551,22 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
 
                     b.Property<decimal>("DiscountAmount")
                         .ValueGeneratedOnAdd()
@@ -522,6 +616,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("unit_price");
 
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
                     b.Property<decimal>("VatAmount")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,2)")
@@ -536,11 +638,13 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_invoice_items");
 
-                    b.HasIndex("InvoiceId")
-                        .HasDatabaseName("ix_invoice_items_invoice_id");
+                    b.HasIndex("InvoiceId", "LineNo")
+                        .HasDatabaseName("ix_invoice_items_invoice_line_active")
+                        .HasFilter("deleted = FALSE");
 
                     b.HasIndex("ItemName", "InvoiceId")
-                        .HasDatabaseName("ix_invoice_items_price_history");
+                        .HasDatabaseName("ix_invoice_items_price_history")
+                        .HasFilter("deleted = FALSE");
 
                     b.ToTable("invoice_items", (string)null);
                 });
@@ -556,6 +660,22 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("address");
 
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
+
                     b.Property<DateTimeOffset>("FetchedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamptz")
@@ -570,6 +690,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.Property<string>("RawResponseJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("raw_response_json");
+
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
 
                     b.HasKey("TaxCode")
                         .HasName("pk_partner_tax_cache");
@@ -589,15 +717,25 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamptz")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("NOW()");
-
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
 
                     b.Property<string>("DetailsJson")
                         .IsRequired()
@@ -628,6 +766,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("summary_json");
+
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
 
                     b.HasKey("Id")
                         .HasName("pk_reconciliation_sessions");
@@ -688,11 +834,21 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
+                    b.Property<DateTimeOffset>("CreatedDate")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamptz")
-                        .HasColumnName("created_at")
+                        .HasColumnName("created_date")
                         .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
 
                     b.Property<string>("Email")
                         .IsRequired()
@@ -723,6 +879,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("role");
 
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
                     b.HasKey("Id")
                         .HasName("pk_users");
 
@@ -731,7 +895,8 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique()
-                        .HasDatabaseName("ux_users_email");
+                        .HasDatabaseName("ux_users_email")
+                        .HasFilter("deleted = FALSE");
 
                     b.ToTable("users", null, t =>
                         {
@@ -744,7 +909,7 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasOne("EInvoiceAudit.Domain.Entities.Invoice", "Invoice")
                         .WithMany("AuditChecks")
                         .HasForeignKey("InvoiceId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_audit_checks_invoices_invoice_id");
 
@@ -756,14 +921,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasOne("EInvoiceAudit.Domain.Entities.Company", "Company")
                         .WithMany("Invoices")
                         .HasForeignKey("CompanyId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_invoices_companies_company_id");
 
                     b.HasOne("EInvoiceAudit.Domain.Entities.User", "DeletedByUser")
                         .WithMany()
                         .HasForeignKey("DeletedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .HasConstraintName("fk_invoices_users_deleted_by");
 
                     b.Navigation("Company");
@@ -776,14 +941,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasOne("EInvoiceAudit.Domain.Entities.Invoice", "Invoice")
                         .WithMany("Files")
                         .HasForeignKey("InvoiceId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_invoice_files_invoices_invoice_id");
 
                     b.HasOne("EInvoiceAudit.Domain.Entities.User", "UploadedByUser")
                         .WithMany()
                         .HasForeignKey("UploadedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_invoice_files_users_uploaded_by");
 
@@ -797,7 +962,7 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasOne("EInvoiceAudit.Domain.Entities.Invoice", "Invoice")
                         .WithMany("Items")
                         .HasForeignKey("InvoiceId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_invoice_items_invoices_invoice_id");
 
@@ -809,14 +974,14 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasOne("EInvoiceAudit.Domain.Entities.Company", "Company")
                         .WithMany("ReconciliationSessions")
                         .HasForeignKey("CompanyId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_reconciliation_sessions_companies_company_id");
 
                     b.HasOne("EInvoiceAudit.Domain.Entities.User", "CreatedByUser")
                         .WithMany()
                         .HasForeignKey("CreatedBy")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_reconciliation_sessions_users_created_by");
 
@@ -830,7 +995,7 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.HasOne("EInvoiceAudit.Domain.Entities.Company", "Company")
                         .WithMany("Users")
                         .HasForeignKey("CompanyId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_users_companies_company_id");
 
