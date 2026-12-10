@@ -310,10 +310,8 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("direction");
 
-                    b.Property<decimal>("ExchangeRate")
-                        .ValueGeneratedOnAdd()
+                    b.Property<decimal?>("ExchangeRate")
                         .HasColumnType("decimal(18,4)")
-                        .HasDefaultValue(1.0000m)
                         .HasColumnName("exchange_rate");
 
                     b.Property<string>("InvoiceNumber")
@@ -396,11 +394,19 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("total_amount");
 
+                    b.Property<decimal?>("TotalAmountVnd")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("total_amount_vnd");
+
                     b.Property<decimal>("TotalBeforeTax")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("total_before_tax");
+
+                    b.Property<decimal?>("TotalBeforeTaxVnd")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("total_before_tax_vnd");
 
                     b.Property<decimal>("TotalDiscount")
                         .ValueGeneratedOnAdd()
@@ -408,11 +414,19 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("total_discount");
 
+                    b.Property<decimal?>("TotalDiscountVnd")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("total_discount_vnd");
+
                     b.Property<decimal>("TotalVat")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("total_vat");
+
+                    b.Property<decimal?>("TotalVatVnd")
+                        .HasColumnType("decimal(18,2)")
+                        .HasColumnName("total_vat_vnd");
 
                     b.Property<DateTimeOffset?>("UpdatedDate")
                         .HasColumnType("timestamptz")
