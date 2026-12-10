@@ -372,6 +372,18 @@ function translateSigningTimeCheck(check: AuditCheckDto, details: AuditDetailsMa
 function translateCaChainCheck(check: AuditCheckDto, details: AuditDetailsMap): string {
   const errorCode = details.errorCode;
 
+  if (errorCode === 'CA_CERT_REVOKED') {
+    return 'Chứng thư số của người bán (hoặc của CA trung gian) ĐÃ BỊ THU HỒI bởi tổ chức cung cấp chữ ký số. Hóa đơn không đủ điều kiện hợp lệ — đề nghị liên hệ người bán để được lập lại hóa đơn bằng chứng thư số còn hiệu lực.';
+  }
+
+  if (errorCode === 'CA_REVOCATION_UNKNOWN') {
+    return 'Chuỗi chứng thư số được tin cậy, nhưng hệ thống chưa xác minh được chứng thư có bị thu hồi hay không do không kết nối được máy chủ tra cứu thu hồi (OCSP/CRL) của nhà cung cấp chữ ký số. Vui lòng bấm "Chạy lại hậu kiểm" sau ít phút hoặc tra cứu thủ công trước khi kê khai.';
+  }
+
+  if (errorCode === 'CA_REVOCATION_NOT_CHECKED') {
+    return 'Chuỗi chứng thư số được tin cậy, nhưng hệ thống đang được cấu hình TẮT kiểm tra thu hồi chứng thư (OCSP/CRL). Chưa thể khẳng định chứng thư còn hiệu lực — vui lòng liên hệ quản trị viên hệ thống.';
+  }
+
   if (errorCode === 'CA_CHAIN_INVALID') {
     const statusText = details.chainStatus ? ` (${details.chainStatus})` : '';
     return `Chuỗi chứng thư số KHÔNG HỢP LỆ tại thời điểm ký — chứng thư có thể đã bị thu hồi, hết hạn hoặc sai chữ ký CA${statusText}.`;
@@ -391,10 +403,7 @@ function translateCaChainCheck(check: AuditCheckDto, details: AuditDetailsMap): 
   }
 
   if (check.status === 'PASS') {
-    if (details.revocationCheck === 'OFFLINE_SKIPPED') {
-      return 'Chuỗi chứng thư số hợp lệ và được tin cậy bởi kho CA Việt Nam tại thời điểm ký (không kiểm tra trực tuyến OCSP/CRL).';
-    }
-    return 'Chuỗi chứng thư số hợp lệ và được tin cậy bởi hệ thống CA Việt Nam tại thời điểm ký.';
+    return 'Chuỗi chứng thư số hợp lệ, được tin cậy bởi hệ thống CA Việt Nam tại thời điểm ký và chưa bị thu hồi.';
   }
 
   return check.message;
@@ -555,7 +564,30 @@ function formatDetailValue(key: string, value: string): string {
     if (value === 'NOT_PRESENT') return 'Không có';
   }
   if (key === 'revocationCheck') {
-    return value === 'VERIFIED' ? 'Đã kiểm tra trực tuyến' : 'Bỏ qua (Offline)';
+    switch (value) {
+      case 'VERIFIED':
+        return 'Đã kiểm tra — chưa bị thu hồi';
+      case 'REVOKED':
+        return 'Đã bị thu hồi';
+      case 'UNAVAILABLE':
+        return 'Chưa xác minh được (không kết nối được OCSP/CRL)';
+      case 'DISABLED_BY_CONFIG':
+        return 'Không kiểm tra (đang tắt trong cấu hình)';
+      default:
+        return value;
+    }
+  }
+  if (key === 'revocationMode') {
+    switch (value) {
+      case 'Online':
+        return 'Trực tuyến (OCSP/CRL)';
+      case 'Offline':
+        return 'Ngoại tuyến (CRL lưu sẵn)';
+      case 'NoCheck':
+        return 'Tắt kiểm tra';
+      default:
+        return value;
+    }
   }
   if (key === 'missingFields') {
     return translatePdfFieldList(value);
