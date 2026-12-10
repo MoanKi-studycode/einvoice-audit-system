@@ -115,10 +115,12 @@ export interface InvoiceListItemDto {
   buyerTaxCode: string | null;
   buyerName: string | null;
   currencyCode: string;
+  exchangeRate: number | null;
   totalBeforeTax: number;
   totalDiscount: number;
   totalVat: number;
   totalAmount: number;
+  totalAmountVnd: number | null;
   lifecycleStatus: LifecycleStatus;
   auditStatus: AuditStatus;
   hasXml: boolean;
@@ -135,6 +137,7 @@ export interface InvoiceListResponse {
   totalAmountSum: number;
   page: number;
   pageSize: number;
+  unconvertedInvoiceCount: number;
 }
 
 export interface InvoiceItemDto {
@@ -214,11 +217,15 @@ export interface InvoiceDetailDto {
   buyerName: string | null;
   buyerAddress: string | null;
   currencyCode: string;
-  exchangeRate: number;
+  exchangeRate: number | null;
   totalBeforeTax: number;
   totalDiscount: number;
   totalVat: number;
   totalAmount: number;
+  totalBeforeTaxVnd: number | null;
+  totalDiscountVnd: number | null;
+  totalVatVnd: number | null;
+  totalAmountVnd: number | null;
   lifecycleStatus: LifecycleStatus;
   relatedInvoiceRef: string | null;
   auditStatus: AuditStatus;
@@ -402,6 +409,7 @@ export interface ReportSummaryResponse {
   totalBeforeTax: number;
   totalVat: number;
   totalAmount: number;
+  unconvertedInvoiceCount: number;
   totalsByStatus: StatusBreakdownDto[];
   monthlyTrend: MonthlyTrendPointDto[];
   topPartners: TopPartnerDto[];

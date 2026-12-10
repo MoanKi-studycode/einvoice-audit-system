@@ -56,7 +56,9 @@ import {
   formatCurrency,
   formatDate,
   formatDateTimeVn,
+  formatExchangeRate,
   formatFileSize,
+  isDomesticCurrency,
   formatNumber,
   triggerBlobDownload,
 } from '../../utils/format';
@@ -264,6 +266,18 @@ export function InvoiceDetailPage() {
   }
 
   const hasXml = invoice.files.some((f) => f.fileType === 'XML');
+  const isForeignCurrency = !isDomesticCurrency(invoice.currencyCode);
+  const renderAmountWithVnd = (originalAmount: number, vndAmount: number | null) =>
+    isForeignCurrency ? (
+      <Space direction="vertical" size={0}>
+        <span>{formatCurrency(originalAmount, invoice.currencyCode)}</span>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {vndAmount !== null ? `≈ ${formatCurrency(vndAmount)}` : 'Chưa quy đổi (thiếu tỷ giá)'}
+        </Typography.Text>
+      </Space>
+    ) : (
+      formatCurrency(originalAmount, invoice.currencyCode)
+    );
   const latestPdfFile =
     invoice.files
       .filter((f) => f.fileType === 'PDF')
@@ -729,6 +743,15 @@ export function InvoiceDetailPage() {
 
       <AuditHistoryCard invoiceId={invoice.id} />
 
+      {isForeignCurrency && invoice.totalAmountVnd === null && (
+        <Alert
+          type="warning"
+          showIcon
+          message={`Hóa đơn ghi bằng ngoại tệ ${invoice.currencyCode} nhưng thiếu tỷ giá hợp lệ`}
+          description="Thẻ <TGia> trống hoặc nhỏ hơn hay bằng 0 nên hệ thống chưa quy đổi được sang VND. Hóa đơn này đang được loại khỏi tổng tiền ở Danh sách, Báo cáo và Bảng kê Excel cho đến khi có tệp XML có tỷ giá đúng."
+        />
+      )}
+
       <Card title="Thông tin chung hóa đơn">
         <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
           <Descriptions.Item label="Loại hóa đơn">{invoice.invoiceType || '—'}</Descriptions.Item>
@@ -763,19 +786,34 @@ export function InvoiceDetailPage() {
             {invoice.buyerAddress || '—'}
           </Descriptions.Item>
 
+          <Descriptions.Item label="Loại tiền (DVTTe)">{invoice.currencyCode}</Descriptions.Item>
+          <Descriptions.Item label="Tỷ giá (TGia)">
+            {isForeignCurrency ? formatExchangeRate(invoice.exchangeRate) : '1 (VND)'}
+          </Descriptions.Item>
+          <Descriptions.Item label="Cách quy đổi">
+            {isForeignCurrency
+              ? 'Nguyên tệ × Tỷ giá, làm tròn đến đồng'
+              : 'Không cần quy đổi'}
+          </Descriptions.Item>
+
           <Descriptions.Item label="Tiền chưa thuế">
-            {formatCurrency(invoice.totalBeforeTax, invoice.currencyCode)}
+            {renderAmountWithVnd(invoice.totalBeforeTax, invoice.totalBeforeTaxVnd)}
           </Descriptions.Item>
           <Descriptions.Item label="Chiết khấu">
-            {formatCurrency(invoice.totalDiscount, invoice.currencyCode)}
+            {renderAmountWithVnd(invoice.totalDiscount, invoice.totalDiscountVnd)}
           </Descriptions.Item>
           <Descriptions.Item label="Tiền thuế GTGT">
-            {formatCurrency(invoice.totalVat, invoice.currencyCode)}
+            {renderAmountWithVnd(invoice.totalVat, invoice.totalVatVnd)}
           </Descriptions.Item>
           <Descriptions.Item label="Tổng tiền thanh toán" span={3}>
-            <Typography.Text strong style={{ fontSize: 16, color: '#1677ff' }}>
-              {formatCurrency(invoice.totalAmount, invoice.currencyCode)}
-            </Typography.Text>
+            <Space direction="vertical" size={0}>
+              <Typography.Text strong style={{ fontSize: 16, color: '#1677ff' }}>
+                {formatCurrency(invoice.totalAmount, invoice.currencyCode)}
+              </Typography.Text>
+              {isForeignCurrency && invoice.totalAmountVnd !== null && (
+                <Typography.Text strong>Quy đổi: {formatCurrency(invoice.totalAmountVnd)}</Typography.Text>
+              )}
+            </Space>
           </Descriptions.Item>
         </Descriptions>
       </Card>

@@ -29,6 +29,17 @@ export function formatCurrency(amount: number | null | undefined, currencyCode =
   return vndFormatter.format(amount);
 }
 
+export function isDomesticCurrency(currencyCode: string | null | undefined): boolean {
+  return !currencyCode || currencyCode.trim().toUpperCase() === 'VND';
+}
+
+export function formatExchangeRate(rate: number | null | undefined): string {
+  if (rate === null || rate === undefined || Number.isNaN(rate)) {
+    return 'Không có';
+  }
+  return `${numberFormatter.format(rate)} ₫`;
+}
+
 export function formatNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) {
     return '0';

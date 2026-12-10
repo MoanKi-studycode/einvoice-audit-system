@@ -242,6 +242,15 @@ export function DashboardReportPage() {
         </div>
       ) : (
         <>
+          {data.unconvertedInvoiceCount > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              message={`${data.unconvertedInvoiceCount} hóa đơn ngoại tệ thiếu tỷ giá chưa được cộng vào tổng tiền`}
+              description="Các hóa đơn ghi ngoại tệ (DVTTe khác VND) nhưng không có tỷ giá hợp lệ (TGia trống hoặc ≤ 0) không thể quy đổi sang VND nên đang bị loại khỏi các số tổng bên dưới. Vui lòng kiểm tra lại tệp XML gốc với người bán."
+            />
+          )}
+
           {data.expiringCertAlerts.length > 0 && (
             <Space direction="vertical" size="small" style={{ width: '100%' }}>
               {data.expiringCertAlerts.map(renderCertAlert)}
@@ -259,18 +268,18 @@ export function DashboardReportPage() {
             </Col>
             <Col xs={24} sm={12} lg={6}>
               <Card>
-                <Statistic title="Tổng tiền chưa thuế" value={formatCurrency(data.totalBeforeTax)} />
+                <Statistic title="Tổng tiền chưa thuế (quy đổi VND)" value={formatCurrency(data.totalBeforeTax)} />
               </Card>
             </Col>
             <Col xs={24} sm={12} lg={6}>
               <Card>
-                <Statistic title="Tổng tiền thuế GTGT" value={formatCurrency(data.totalVat)} />
+                <Statistic title="Tổng tiền thuế GTGT (quy đổi VND)" value={formatCurrency(data.totalVat)} />
               </Card>
             </Col>
             <Col xs={24} sm={12} lg={6}>
               <Card>
                 <Statistic
-                  title="Tổng tiền thanh toán"
+                  title="Tổng tiền thanh toán (quy đổi VND)"
                   value={formatCurrency(data.totalAmount)}
                   valueStyle={{ color: '#1677ff' }}
                 />

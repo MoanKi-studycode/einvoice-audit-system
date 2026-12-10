@@ -72,6 +72,9 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   totalVat: 'Tổng tiền thuế GTGT',
   roundingTolerance: 'Sai số làm tròn cho phép',
   violations: 'Chi tiết sai lệch',
+  currencyCode: 'Loại tiền (DVTTe)',
+  exchangeRate: 'Tỷ giá (TGia)',
+  totalAmountVnd: 'Tổng tiền quy đổi VND',
   warnings: 'Cảnh báo',
   taxCode: 'MST tra cứu',
   sellerName: 'Tên người bán trên HĐ',
@@ -154,9 +157,9 @@ function parseNumericString(raw: string | undefined): number | null {
   return Number.isFinite(num) ? num : null;
 }
 
-function formatAmountFromRaw(raw: string | undefined): string {
+function formatAmountFromRaw(raw: string | undefined, currencyCode = 'VND'): string {
   const num = parseNumericString(raw);
-  return num !== null ? formatCurrency(num) : (raw ?? '—');
+  return num !== null ? formatCurrency(num, currencyCode) : (raw ?? '—');
 }
 
 function translateExternalReason(reason: string | undefined): string {
@@ -187,42 +190,48 @@ function translatePdfFieldList(raw: string | undefined): string {
     .join(', ');
 }
 
-function translateMathViolation(raw: string): string {
+function translateMathViolation(raw: string, currencyCode = 'VND'): string {
   const lineAmount = /^LINE_(\d+)_AMOUNT_MISMATCH:\s*([^\s]+)\s*x\s*([^\s]+)\s*-\s*([^\s]+)\s*=\s*([^\s]+)\s*!=\s*([^\s]+)$/i.exec(raw);
   if (lineAmount) {
     const [, lineNo, qty, unitPrice, discount, expected, declared] = lineAmount;
     const qtyNum = parseNumericString(qty);
-    return `Dòng ${lineNo}: Thành tiền sai công thức (${qtyNum !== null ? formatNumber(qtyNum) : qty} × ${formatAmountFromRaw(unitPrice)} − ${formatAmountFromRaw(discount)} = ${formatAmountFromRaw(expected)}, nhưng hóa đơn ghi ${formatAmountFromRaw(declared)}).`;
+    return `Dòng ${lineNo}: Thành tiền sai công thức (${qtyNum !== null ? formatNumber(qtyNum) : qty} × ${formatAmountFromRaw(unitPrice, currencyCode)} − ${formatAmountFromRaw(discount, currencyCode)} = ${formatAmountFromRaw(expected, currencyCode)}, nhưng hóa đơn ghi ${formatAmountFromRaw(declared, currencyCode)}).`;
   }
 
   const lineVat = /^LINE_(\d+)_VAT_MISMATCH:\s*([^\s]+)\s*x\s*([^\s]+)\s*=\s*([^\s]+)\s*!=\s*([^\s]+)$/i.exec(raw);
   if (lineVat) {
     const [, lineNo, baseAmount, rate, expectedVat, declaredVat] = lineVat;
-    return `Dòng ${lineNo}: Tiền thuế GTGT không khớp thuế suất (${formatAmountFromRaw(baseAmount)} × ${rate} = ${formatAmountFromRaw(expectedVat)}, nhưng hóa đơn ghi ${formatAmountFromRaw(declaredVat)}).`;
+    return `Dòng ${lineNo}: Tiền thuế GTGT không khớp thuế suất (${formatAmountFromRaw(baseAmount, currencyCode)} × ${rate} = ${formatAmountFromRaw(expectedVat, currencyCode)}, nhưng hóa đơn ghi ${formatAmountFromRaw(declaredVat, currencyCode)}).`;
   }
 
   const vatTotal = /^VAT_TOTAL_MISMATCH:\s*sum\(line VAT\)\s*([^\s]+)\s*!=\s*TgTThue\s*([^\s]+)$/i.exec(raw);
   if (vatTotal) {
     const [, sumVat, declaredVat] = vatTotal;
-    return `Tổng tiền thuế GTGT các dòng (${formatAmountFromRaw(sumVat)}) không khớp tổng tiền thuế trên hóa đơn (${formatAmountFromRaw(declaredVat)}).`;
+    return `Tổng tiền thuế GTGT các dòng (${formatAmountFromRaw(sumVat, currencyCode)}) không khớp tổng tiền thuế trên hóa đơn (${formatAmountFromRaw(declaredVat, currencyCode)}).`;
   }
 
   const subtotal = /^SUBTOTAL_MISMATCH:\s*sum\(line totals\)\s*([^\s]+)\s*\(discount\s*([^)]+)\)\s*!=\s*TgTCThue\s*([^\s]+)$/i.exec(raw);
   if (subtotal) {
     const [, sumLines, discount, declaredSubtotal] = subtotal;
-    return `Tổng thành tiền các dòng (${formatAmountFromRaw(sumLines)}, chiết khấu ${formatAmountFromRaw(discount)}) không khớp tổng tiền chưa thuế (${formatAmountFromRaw(declaredSubtotal)}).`;
+    return `Tổng thành tiền các dòng (${formatAmountFromRaw(sumLines, currencyCode)}, chiết khấu ${formatAmountFromRaw(discount, currencyCode)}) không khớp tổng tiền chưa thuế (${formatAmountFromRaw(declaredSubtotal, currencyCode)}).`;
   }
 
   const totalAmount = /^TOTAL_AMOUNT_MISMATCH:\s*([^\s]+)\s*-\s*([^\s]+)\s*\+\s*([^\s]+)\s*=\s*([^\s]+)\s*!=\s*TgTTTBSo\s*([^\s]+)$/i.exec(raw);
   if (totalAmount) {
     const [, goodsSum, discount, vat, computed, declared] = totalAmount;
-    return `Tổng tiền thanh toán tính toán (${formatAmountFromRaw(goodsSum)} − ${formatAmountFromRaw(discount)} + ${formatAmountFromRaw(vat)} = ${formatAmountFromRaw(computed)}) không khớp tổng tiền trên hóa đơn (${formatAmountFromRaw(declared)}).`;
+    return `Tổng tiền thanh toán tính toán (${formatAmountFromRaw(goodsSum, currencyCode)} − ${formatAmountFromRaw(discount, currencyCode)} + ${formatAmountFromRaw(vat, currencyCode)} = ${formatAmountFromRaw(computed, currencyCode)}) không khớp tổng tiền trên hóa đơn (${formatAmountFromRaw(declared, currencyCode)}).`;
   }
 
   return raw;
 }
 
 function translateMathWarning(raw: string): string {
+  const missingRate = /^EXCHANGE_RATE_MISSING:\s*DVTTe\s+(\S+)\s+requires TGia > 0 \(TGia=([^)]*)\)/i.exec(raw);
+  if (missingRate) {
+    const [, currency, declared] = missingRate;
+    const declaredText = declared === 'missing' ? 'không ghi tỷ giá' : `tỷ giá ghi ${declared}`;
+    return `Hóa đơn ghi bằng ngoại tệ ${currency} nhưng ${declaredText} (<TGia> phải lớn hơn 0). Hệ thống chưa quy đổi được sang VND nên hóa đơn này tạm thời không được cộng vào tổng tiền Danh sách, Báo cáo và Bảng kê Excel. Vui lòng đề nghị người bán cung cấp lại hóa đơn có tỷ giá.`;
+  }
   if (raw.startsWith('TOTAL_AMOUNT_MISSING')) {
     return 'Hóa đơn thiếu thẻ tổng tiền thanh toán (<TgTTTBSo>), cần kiểm tra lại.';
   }
@@ -421,22 +430,24 @@ function translateCaChainCheck(check: AuditCheckDto, details: AuditDetailsMap): 
 
 function translateMathCheck(check: AuditCheckDto, details: AuditDetailsMap): string {
   const errorCode = details.errorCode;
+  const currencyCode = details.currencyCode ?? 'VND';
 
   if (errorCode === 'MATH_DISCREPANCY') {
     const rawViolations = details.violations
       ? details.violations.split(';').map((s) => s.trim()).filter(Boolean)
       : [];
     if (rawViolations.length > 0) {
-      const translated = rawViolations.map(translateMathViolation);
+      const translated = rawViolations.map((item) => translateMathViolation(item, currencyCode));
       return `Phát hiện ${translated.length} sai lệch công thức kế toán: ${translated.join(' ')}`;
     }
     if (details.computedTotal && details.declaredTotal) {
-      return `Sai lệch công thức kế toán: tổng tiền tính toán (${formatAmountFromRaw(details.computedTotal)}) khác tổng tiền trên hóa đơn (${formatAmountFromRaw(details.declaredTotal)}).`;
+      return `Sai lệch công thức kế toán: tổng tiền tính toán (${formatAmountFromRaw(details.computedTotal, currencyCode)}) khác tổng tiền trên hóa đơn (${formatAmountFromRaw(details.declaredTotal, currencyCode)}).`;
     }
     return 'Phát hiện sai lệch công thức thành tiền, thuế GTGT hoặc tổng tiền thanh toán trên hóa đơn.';
   }
 
   if (
+    errorCode === 'EXCHANGE_RATE_MISSING' ||
     errorCode === 'TOTAL_AMOUNT_MISSING' ||
     errorCode === 'BUYER_TAX_CODE_MISSING' ||
     errorCode === 'BUYER_TAX_CODE_MISMATCH' ||
@@ -453,8 +464,11 @@ function translateMathCheck(check: AuditCheckDto, details: AuditDetailsMap): str
   }
 
   if (check.status === 'PASS') {
+    if (details.declaredTotal && currencyCode !== 'VND' && details.totalAmountVnd) {
+      return `Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán (${formatAmountFromRaw(details.declaredTotal, currencyCode)}, quy đổi ${formatAmountFromRaw(details.totalAmountVnd)} theo tỷ giá ${details.exchangeRate ?? '—'}) khớp chính xác.`;
+    }
     if (details.declaredTotal) {
-      return `Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán (${formatAmountFromRaw(details.declaredTotal)}) khớp chính xác.`;
+      return `Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán (${formatAmountFromRaw(details.declaredTotal, currencyCode)}) khớp chính xác.`;
     }
     return 'Công thức thành tiền từng dòng, thuế GTGT và tổng tiền thanh toán hoàn toàn khớp chính xác.';
   }
@@ -551,9 +565,16 @@ export function translateAuditCheckMessage(check: AuditCheckDto): string {
   }
 }
 
-function formatDetailValue(key: string, value: string): string {
+function formatDetailValue(key: string, value: string, currencyCode: string): string {
   if (CURRENCY_DETAIL_KEYS.has(key)) {
+    return formatAmountFromRaw(value, currencyCode);
+  }
+  if (key === 'totalAmountVnd') {
     return formatAmountFromRaw(value);
+  }
+  if (key === 'exchangeRate') {
+    const rate = parseNumericString(value);
+    return rate !== null ? formatNumber(rate) : value;
   }
   if (DATETIME_DETAIL_KEYS.has(key)) {
     return formatDateTimeVn(value);
@@ -619,7 +640,7 @@ function formatDetailValue(key: string, value: string): string {
   if (key === 'violations') {
     return value
       .split(';')
-      .map((item) => translateMathViolation(item.trim()))
+      .map((item) => translateMathViolation(item.trim(), currencyCode))
       .filter(Boolean)
       .join(' ');
   }
@@ -649,10 +670,11 @@ export function formatAuditDetailEntries(detailsJson: string | null): FormattedD
     return [];
   }
 
+  const currencyCode = details.currencyCode ?? 'VND';
   return Object.entries(details).map(([key, rawValue]) => ({
     key,
     label: DETAIL_KEY_LABELS[key] ?? key,
-    value: formatDetailValue(key, rawValue),
+    value: formatDetailValue(key, rawValue, currencyCode),
     isCode: CODE_VALUE_KEYS.has(key),
   }));
 }

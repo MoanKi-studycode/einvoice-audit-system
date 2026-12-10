@@ -40,7 +40,14 @@ import { MaskedField } from '../../components/MaskedField';
 import { AuditStatusBadge, DirectionBadge, LifecycleStatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import type { AuditStatus, InvoiceDirection, InvoiceListItemDto, InvoiceListQuery } from '../../types';
-import { formatCurrency, formatDate, formatDateTimeVn, triggerBlobDownload } from '../../utils/format';
+import {
+  formatCurrency,
+  formatDate,
+  formatDateTimeVn,
+  formatExchangeRate,
+  isDomesticCurrency,
+  triggerBlobDownload,
+} from '../../utils/format';
 
 const { RangePicker } = DatePicker;
 
@@ -190,10 +197,26 @@ export function InvoiceListPage() {
       dataIndex: 'totalAmount',
       key: 'totalAmount',
       align: 'right',
-      width: 150,
-      render: (amount: number, record) => (
-        <Typography.Text strong>{formatCurrency(amount, record.currencyCode)}</Typography.Text>
-      ),
+      width: 190,
+      render: (amount: number, record) =>
+        isDomesticCurrency(record.currencyCode) ? (
+          <Typography.Text strong>{formatCurrency(amount, record.currencyCode)}</Typography.Text>
+        ) : (
+          <Space direction="vertical" size={0} style={{ alignItems: 'flex-end' }}>
+            <Typography.Text strong>{formatCurrency(amount, record.currencyCode)}</Typography.Text>
+            {record.totalAmountVnd !== null ? (
+              <Tooltip title={`Tỷ giá ${formatExchangeRate(record.exchangeRate)} / ${record.currencyCode}`}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  ≈ {formatCurrency(record.totalAmountVnd)}
+                </Typography.Text>
+              </Tooltip>
+            ) : (
+              <Tag color="orange" style={{ marginInlineEnd: 0 }}>
+                Thiếu tỷ giá
+              </Tag>
+            )}
+          </Space>
+        ),
     },
     {
       title: 'Tệp gốc',
@@ -404,8 +427,8 @@ export function InvoiceListPage() {
             <Statistic
               title={
                 <Space size={4}>
-                  <span>Tổng tiền hiệu lực (trừ HĐ thay thế/hủy)</span>
-                  <Tooltip title="Chỉ cộng các hóa đơn còn hiệu lực (loại trừ hóa đơn Đã thay thế và Đã hủy), đồng nhất với số liệu trên màn hình Báo cáo.">
+                  <span>Tổng tiền hiệu lực quy đổi VND (trừ HĐ thay thế/hủy)</span>
+                  <Tooltip title="Chỉ cộng các hóa đơn còn hiệu lực (loại trừ hóa đơn Đã thay thế và Đã hủy). Hóa đơn ngoại tệ được quy đổi sang VND theo tỷ giá ghi trên hóa đơn, đồng nhất với số liệu trên màn hình Báo cáo và Bảng kê Excel.">
                     <InfoCircleOutlined style={{ color: '#8c8c8c', cursor: 'help' }} />
                   </Tooltip>
                 </Space>
@@ -413,6 +436,13 @@ export function InvoiceListPage() {
               value={formatCurrency(data?.totalAmountSum ?? 0)}
               valueStyle={{ color: '#1677ff' }}
             />
+            {(data?.unconvertedInvoiceCount ?? 0) > 0 && (
+              <Tooltip title="Hóa đơn ghi ngoại tệ nhưng thiếu tỷ giá (TGia trống hoặc ≤ 0) không quy đổi được sang VND nên chưa được cộng vào tổng tiền.">
+                <Tag color="orange" icon={<InfoCircleOutlined />}>
+                  {data?.unconvertedInvoiceCount} HĐ ngoại tệ thiếu tỷ giá chưa được cộng
+                </Tag>
+              </Tooltip>
+            )}
           </Space>
         }
         extra={
