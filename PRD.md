@@ -112,7 +112,7 @@
 ### Module IV & V — Reports, Alerts & Administration
 
 #### UC-14 to UC-16: Period Analytics, Price Spike Detection, Excel Export & Cert Expiry Alerts
-* Dashboard excludes `is_deleted = true` and `lifecycle_status IN ('REPLACED', 'CANCELLED')` from revenue/expense sums.
+* Dashboard excludes `deleted = true` and `lifecycle_status IN ('REPLACED', 'CANCELLED')` from revenue/expense sums.
 * Flags `priceAnomalies` when an item's `unit_price` exceeds the previous period average from the same `seller_tax_code` by more than `priceSpikeThresholdPct` (default `15%`).
 * Scans `X509Certificate2.NotAfter` of the company's own outgoing invoice certificates and displays warnings at `30 / 14 / 7` days before expiry.
 * Exports standard accounting Excel statement (`.xlsx`) via `ClosedXML` with option `onlyVerified=true`.

@@ -45,6 +45,32 @@ flowchart LR
 
 ## 2. Database Schema (PostgreSQL 16 DDL)
 
+### 2.1 Schema Conventions (Issues #12, #13, #14)
+
+* **No physical foreign keys.** The database contains zero `FOREIGN KEY` constraints and no `ON DELETE CASCADE`. `SELECT conname FROM pg_constraint WHERE contype = 'f'` must return 0 rows.
+  * Relationships are still modelled in EF Core (navigations, `DeleteBehavior.ClientNoAction`) so queries can `Include` them, but `NoPhysicalForeignKeyMigrationsSqlGenerator` (registered via `ReplaceService<IMigrationsSqlGenerator, ...>`) strips every `CREATE TABLE ... FOREIGN KEY`/`ADD CONSTRAINT ... FOREIGN KEY` from future migrations.
+  * Referential integrity is enforced in the application: `ApplicationReferentialIntegrityInterceptor` checks every added row, and every row whose foreign key value changed, before `SaveChanges`. The referenced parent must be tracked in the same unit of work or exist in the database with `deleted = false`. Otherwise `ReferentialIntegrityException` (`409 REFERENCED_RECORD_NOT_FOUND`) is raised and nothing is written.
+  * Multi-step write workflows (upload, attach-xml, manual-key auto-pair, retry-checks, soft delete, restore) run inside `IAppDbContext.ExecuteInTransactionAsync`, which wraps the execution strategy and an explicit database transaction, so parent checks, superseding and audit-log writes commit or roll back together.
+* **Five operation-log columns** on every business table (`companies`, `users`, `invoices`, `invoice_items`, `invoice_files`, `audit_checks`, `partner_tax_cache`, `reconciliation_sessions`):
+
+  | Column | Type | Rule |
+  | :--- | :--- | :--- |
+  | `deleted` | `BOOLEAN NOT NULL DEFAULT FALSE` | Soft-delete flag |
+  | `created_date` | `TIMESTAMPTZ NOT NULL DEFAULT NOW()` | Set on insert, immutable afterwards |
+  | `created_user` | `UUID NULL` | `sub` claim of the JWT on insert; `NULL` for system jobs and seeding |
+  | `updated_date` | `TIMESTAMPTZ NULL` | Set on every update (including soft delete) |
+  | `updated_user` | `UUID NULL` | `sub` claim of the JWT on every update |
+
+  The values are assigned only by `AuditableEntitySaveChangesInterceptor` from `ICurrentUser` (JWT claims) and `TimeProvider`. Values sent by clients or set by services are overwritten, and `created_*` columns are never modified after insert.
+* **Soft delete only.** The same interceptor turns every EF Core `Remove` of an auditable entity into `deleted = true` plus `updated_date`/`updated_user`. A global query filter `WHERE deleted = false` is applied to every auditable entity; code that must see history (restore, audit history, duplicate-hash lookup, cache revival) uses `IgnoreQueryFilters()` and filters children explicitly.
+* **Partial unique indexes.** Every uniqueness rule applies to live rows only (`WHERE deleted = false`), so re-running checks or re-attaching files never collides with superseded rows.
+* **Audit runs.** `audit_checks.run_no` numbers each verification run of an invoice. Re-running checks (retry-checks, attach-xml, PDF pairing, manual-key pairing) marks the previous active checks (and, when new XML lines are parsed, the previous `invoice_items`) as `deleted = true` in a first `SaveChanges`, then inserts the new run with `run_no = max(run_no) + 1` in the same transaction. `GET /api/v1/invoices/{id}` shows only the current run; `GET /api/v1/invoices/{id}/audit-history` returns all runs.
+* **Exceptions.**
+  * `audit_logs` is append-only: rows are never updated or deleted, so it keeps its own `created_at` and `user_id` and has no `deleted`/`updated_*` columns.
+  * `revoked_refresh_tokens` is a security deny-list, not business data. Rows whose `expires_at` has passed are hard-deleted in batches by `JwtTokenService` each time a refresh token is revoked. This is the only allowed hard delete; the rows carry no business history, and the table has no audit columns.
+
+### 2.2 DDL
+
 ```sql
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
@@ -55,24 +81,34 @@ CREATE TABLE companies (
     legacy_tax_code VARCHAR(14),
     address TEXT,
     settings_json JSONB NOT NULL DEFAULT '{"roundingTolerance": 1, "priceSpikeThresholdPct": 15, "certExpiryAlertDays": [30, 14, 7]}'::jsonb,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
 
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    company_id UUID NOT NULL REFERENCES companies(id),
-    email VARCHAR(255) NOT NULL UNIQUE,
+    company_id UUID NOT NULL,                   -- -> companies.id (application-enforced)
+    email VARCHAR(255) NOT NULL,
     password_hash TEXT NOT NULL,
     full_name VARCHAR(150) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'ACCOUNTANT', 'OWNER')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
+
+CREATE UNIQUE INDEX ux_users_email ON users (email) WHERE deleted = FALSE;
+CREATE INDEX ix_users_company_id ON users (company_id);
 
 CREATE TABLE invoices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    company_id UUID NOT NULL REFERENCES companies(id),
+    company_id UUID NOT NULL,                   -- -> companies.id (application-enforced)
     direction VARCHAR(10) NOT NULL CHECK (direction IN ('INPUT', 'OUTPUT')),
     invoice_type VARCHAR(150),
     template_code VARCHAR(10) NOT NULL,         -- KHMSHDon (e.g., "1", "2")
@@ -100,26 +136,29 @@ CREATE TABLE invoices (
     related_invoice_ref JSONB,                  -- TTHDLQuan parsed metadata
     audit_status VARCHAR(20) NOT NULL
         CHECK (audit_status IN ('VERIFIED', 'PENDING_XML', 'WARNING', 'INVALID', 'MANUAL_REVIEW')),
-    is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_reason TEXT,
-    deleted_by UUID REFERENCES users(id),
+    deleted_by UUID,                            -- -> users.id (application-enforced)
     deleted_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
 
--- Strict Anti-Duplicate Constraint for Active Invoices
 CREATE UNIQUE INDEX ux_invoices_unique_active
     ON invoices (company_id, seller_tax_code, template_code, serial_code, invoice_number)
-    WHERE is_deleted = FALSE;
+    WHERE deleted = FALSE;
 
 CREATE INDEX ix_invoices_company_date_status
     ON invoices (company_id, direction, issue_date DESC, audit_status)
-    WHERE is_deleted = FALSE;
+    WHERE deleted = FALSE;
+
+CREATE INDEX ix_invoices_deleted_by ON invoices (deleted_by);
 
 CREATE TABLE invoice_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    invoice_id UUID NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    invoice_id UUID NOT NULL,                   -- -> invoices.id (application-enforced, no cascade)
     line_no INT NOT NULL,
     item_code VARCHAR(50),
     item_name VARCHAR(500) NOT NULL,
@@ -129,29 +168,47 @@ CREATE TABLE invoice_items (
     discount_amount DECIMAL(18, 2) NOT NULL DEFAULT 0,
     vat_rate VARCHAR(20),                       -- e.g., "0%", "8%", "10%", "KCT", NULL
     vat_amount DECIMAL(18, 2) NOT NULL DEFAULT 0,
-    line_total DECIMAL(18, 2) NOT NULL DEFAULT 0
+    line_total DECIMAL(18, 2) NOT NULL DEFAULT 0,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
 
 CREATE INDEX ix_invoice_items_price_history
-    ON invoice_items (item_name, invoice_id);
+    ON invoice_items (item_name, invoice_id) WHERE deleted = FALSE;
+
+CREATE INDEX ix_invoice_items_invoice_line_active
+    ON invoice_items (invoice_id, line_no) WHERE deleted = FALSE;
 
 CREATE TABLE invoice_files (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    invoice_id UUID NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    invoice_id UUID NOT NULL,                   -- -> invoices.id (application-enforced, no cascade)
     file_type VARCHAR(10) NOT NULL CHECK (file_type IN ('XML', 'PDF')),
     original_filename VARCHAR(255) NOT NULL,
-    object_key VARCHAR(512) NOT NULL UNIQUE,
+    object_key VARCHAR(512) NOT NULL,
     sha256_hash CHAR(64) NOT NULL,
     file_size_bytes BIGINT NOT NULL,
-    uploaded_by UUID NOT NULL REFERENCES users(id),
-    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    uploaded_by UUID NOT NULL,                  -- -> users.id (application-enforced)
+    uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
 
+CREATE UNIQUE INDEX ux_invoice_files_invoice_object_key
+    ON invoice_files (invoice_id, object_key) WHERE deleted = FALSE;
+CREATE INDEX ix_invoice_files_object_key ON invoice_files (object_key);
 CREATE INDEX ix_invoice_files_sha256 ON invoice_files (sha256_hash);
+CREATE INDEX ix_invoice_files_uploaded_by ON invoice_files (uploaded_by);
 
 CREATE TABLE audit_checks (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    invoice_id UUID NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    invoice_id UUID NOT NULL,                   -- -> invoices.id (application-enforced, no cascade)
+    run_no INT NOT NULL DEFAULT 1,              -- verification run number per invoice
     check_code VARCHAR(30) NOT NULL CHECK (check_code IN (
         'SIGNATURE', 'SIGNING_TIME', 'CA_CHAIN', 'MATH', 'TAX_CODE', 'PDF_CROSSCHECK'
     )),
@@ -160,31 +217,61 @@ CREATE TABLE audit_checks (
     )),
     message TEXT NOT NULL,
     details_json JSONB,
-    checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,     -- TRUE = superseded by a later run
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
+
+CREATE UNIQUE INDEX ux_audit_checks_invoice_check_code_active
+    ON audit_checks (invoice_id, check_code) WHERE deleted = FALSE;
+CREATE INDEX ix_audit_checks_invoice_run_no ON audit_checks (invoice_id, run_no);
 
 CREATE TABLE partner_tax_cache (
     tax_code VARCHAR(14) PRIMARY KEY,
     legal_name VARCHAR(255),
     address TEXT,
     raw_response_json JSONB,
-    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,     -- a soft-deleted entry is revived by the next upsert
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
 
 CREATE TABLE reconciliation_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    company_id UUID NOT NULL REFERENCES companies(id),
+    company_id UUID NOT NULL,                   -- -> companies.id (application-enforced)
     source_format VARCHAR(20) NOT NULL CHECK (source_format IN ('GDT_EXCEL', 'GDT_ZIP_XML')),
     direction VARCHAR(10) NOT NULL CHECK (direction IN ('INPUT', 'OUTPUT')),
     period_from DATE NOT NULL,
     period_to DATE NOT NULL,
     summary_json JSONB NOT NULL,                -- matchedCount, missingInInternal, missingOrMismatchInGdt
     details_json JSONB NOT NULL,
-    created_by UUID NOT NULL REFERENCES users(id),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_by UUID NOT NULL,                   -- -> users.id (application-enforced)
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
 );
 
-CREATE TABLE audit_logs (
+CREATE INDEX ix_reconciliation_sessions_company_id ON reconciliation_sessions (company_id);
+CREATE INDEX ix_reconciliation_sessions_created_by ON reconciliation_sessions (created_by);
+
+CREATE TABLE revoked_refresh_tokens (           -- exception: TTL deny-list, purged after expires_at
+    jti VARCHAR(64) PRIMARY KEY,
+    user_id UUID NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX ix_revoked_refresh_tokens_expires_at ON revoked_refresh_tokens (expires_at);
+
+CREATE TABLE audit_logs (                       -- exception: append-only, never updated or deleted
     id BIGSERIAL PRIMARY KEY,
     company_id UUID NOT NULL,
     user_id UUID,
@@ -251,8 +338,9 @@ UPLOAD_MAX_ZIP_ENTRIES=200
 | `GET` | `/api/v1/invoices/{id}` | Path: `id` (UUID) | `200 OK` Full invoice + `items[]` + `files[]` + `auditChecks[]` | `404` |
 | `POST` | `/api/v1/invoices/{id}/attach-xml` | `multipart/form-data`: `file` (`.xml`) | `200 OK` Updated invoice + re-run audit results | `400` Key mismatch, `404` |
 | `PATCH` | `/api/v1/invoices/{id}/manual-key` | `{ "sellerTaxCode", "templateCode", "serialCode", "invoiceNumber", "issueDate", "totalAmount" }` | `200 OK` Updates `MANUAL_REVIEW` record & attempts auto-pair | `400`, `409` Duplicate |
-| `POST` | `/api/v1/invoices/{id}/retry-checks` | Empty body | `200 OK` Re-runs `UNVERIFIED_EXTERNAL` checks (VietQR / CA) | `404` |
-| `DELETE` | `/api/v1/invoices/{id}` | `{ "reason": "Hóa đơn nhập nhầm kỳ" }` | `200 OK` Soft-deletes (`is_deleted=true`) + writes `audit_logs` | `400` Missing reason, `403` |
+| `POST` | `/api/v1/invoices/{id}/retry-checks` | Empty body | `200 OK` Re-runs all checks as a new `run_no`; the previous run is kept with `deleted=true` | `404`, `409 AUDIT_RUN_CONFLICT` |
+| `GET` | `/api/v1/invoices/{id}/audit-history` | Path: `id` (UUID) | `200 OK` `{ "invoiceId", "runs": [{ "runNo", "checkedAt", "containsCurrentChecks", "checks": [{ ..., "isCurrent", "supersededAt" }] }] }`, newest run first | `404` |
+| `DELETE` | `/api/v1/invoices/{id}` | `{ "reason": "Hóa đơn nhập nhầm kỳ" }` | `200 OK` Soft-deletes (`deleted=true`) + writes `audit_logs` | `400` Missing reason, `403` |
 | `GET` | `/api/v1/invoices/{id}/files/{fileId}/download` | Auth JWT required | `200 OK` Binary stream (`application/xml` or `application/pdf`) | `403`, `404` |
 | `POST` | `/api/v1/invoices/export-zip` | `{ "invoiceIds": ["uuid1", "uuid2"] }` | `200 OK` `application/zip` structured as `YYYY/MM/{SellerTaxCode}/` | `400` |
 
