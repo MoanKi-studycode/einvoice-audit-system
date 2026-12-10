@@ -74,7 +74,7 @@ export function AuditCheckStatusBadge({ status }: { status: AuditCheckStatus }) 
     case 'UNVERIFIED_EXTERNAL':
       return (
         <Tag color="orange" icon={<QuestionCircleOutlined />}>
-          Chưa xác minh ngoài
+          Chưa tra cứu được
         </Tag>
       );
   }
@@ -111,15 +111,15 @@ export function RoleBadge({ role }: { role: UserRole }) {
 export function getAuditCheckLabel(code: AuditCheckCode): string {
   switch (code) {
     case 'SIGNATURE':
-      return 'Chữ ký số XMLDSig';
+      return 'Chữ ký số người bán';
     case 'SIGNING_TIME':
       return 'Thời điểm ký số';
     case 'CA_CHAIN':
-      return 'Chuỗi chứng thư số CA';
+      return 'Hiệu lực chứng thư số';
     case 'MATH':
-      return 'Kiểm tra công thức & Thuế GTGT';
+      return 'Công thức & Thuế GTGT';
     case 'TAX_CODE':
-      return 'Tra cứu MST đối tác (VietQR)';
+      return 'Tra cứu MST đối tác';
     case 'PDF_CROSSCHECK':
       return 'Đối chiếu nội dung PDF ↔ XML';
   }

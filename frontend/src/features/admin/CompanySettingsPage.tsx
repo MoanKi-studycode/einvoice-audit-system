@@ -60,7 +60,7 @@ export function CompanySettingsPage() {
     mutationFn: (payload: UpdateCompanyRequest) => adminApi.updateCompany(payload),
     onSuccess: (updated) => {
       queryClient.setQueryData(['admin-company'], updated);
-      message.success('Đã lưu thông tin doanh nghiệp và cấu hình kiểm toán.');
+      message.success('Đã lưu thông tin doanh nghiệp và cấu hình hệ thống.');
     },
   });
 
@@ -98,12 +98,12 @@ export function CompanySettingsPage() {
       title={
         <Space>
           <SettingOutlined />
-          <span>Thông tin Doanh nghiệp / Hộ kinh doanh &amp; Cấu hình Kiểm toán</span>
+          <span>Thông tin Doanh nghiệp / Hộ kinh doanh &amp; Cấu hình hệ thống</span>
         </Space>
       }
       extra={
         <Typography.Text type="secondary">
-          Cập nhật gần nhất: {formatDateTimeVn(company.updatedAt)} (UTC+7)
+          Cập nhật gần nhất: {formatDateTimeVn(company.updatedAt)}
         </Typography.Text>
       }
     >
@@ -146,7 +146,7 @@ export function CompanySettingsPage() {
 
         <Divider />
 
-        <Typography.Title level={5}>2. Ngưỡng kiểm toán &amp; Bảo mật dữ liệu</Typography.Title>
+        <Typography.Title level={5}>2. Quy tắc kiểm tra &amp; Bảo mật dữ liệu</Typography.Title>
         <Row gutter={16}>
           <Col xs={24} sm={12} md={6}>
             <Form.Item
@@ -187,7 +187,7 @@ export function CompanySettingsPage() {
           </Col>
           <Col xs={24}>
             <Form.Item
-              label="Che thông tin nhạy cảm (CCCD 12 số & STK ngân hàng) đối với vai trò Chủ doanh nghiệp (OWNER)"
+              label="Che thông tin nhạy cảm (CCCD 12 số & STK ngân hàng) đối với vai trò Chủ doanh nghiệp"
               name="maskSensitiveFieldsForOwner"
               valuePropName="checked"
             >

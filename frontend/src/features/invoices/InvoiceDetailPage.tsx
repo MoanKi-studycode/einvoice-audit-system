@@ -145,7 +145,7 @@ export function InvoiceDetailPage() {
     onSuccess: (updated) => {
       queryClient.setQueryData(['invoice', id], updated);
       void queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      message.success('Đã chạy lại các bước kiểm tra xác minh ngoài.');
+      message.success('Đã chạy lại kiểm tra xác minh hóa đơn.');
     },
   });
 
@@ -155,7 +155,7 @@ export function InvoiceDetailPage() {
       queryClient.setQueryData(['invoice', id], updated);
       void queryClient.invalidateQueries({ queryKey: ['invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['reports-summary'] });
-      message.success('Đã đính kèm XML gốc và hoàn tất kiểm toán 5 lớp.');
+      message.success('Đã đính kèm tệp XML gốc và hoàn tất kiểm tra hóa đơn.');
     },
   });
 
@@ -176,7 +176,7 @@ export function InvoiceDetailPage() {
   const softDeleteMutation = useMutation({
     mutationFn: (reason: string) => invoicesApi.softDelete(id!, { reason }),
     onSuccess: () => {
-      message.success('Đã xóa mềm hóa đơn.');
+      message.success('Đã xóa hóa đơn.');
       void queryClient.invalidateQueries({ queryKey: ['invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['reports-summary'] });
       navigate('/invoices', { replace: true });
@@ -348,13 +348,13 @@ export function InvoiceDetailPage() {
       render: (size: number) => formatFileSize(size),
     },
     {
-      title: 'SHA-256 (Bất biến)',
+      title: 'Mã toàn vẹn tệp',
       dataIndex: 'sha256Hash',
       key: 'sha256Hash',
       render: (hash: string) => <Typography.Text code>{hash.slice(0, 20)}...</Typography.Text>,
     },
     {
-      title: 'Thời gian tải lên (UTC+7)',
+      title: 'Thời gian tải lên',
       dataIndex: 'uploadedAt',
       key: 'uploadedAt',
       width: 185,
@@ -428,12 +428,12 @@ export function InvoiceDetailPage() {
               loading={retryMutation.isPending}
               onClick={() => retryMutation.mutate()}
             >
-              Thử lại kiểm tra (VietQR / CA)
+              Kiểm tra lại (MST / Chứng thư số)
             </Button>
           )}
           {canWrite && (
             <Button danger icon={<DeleteOutlined />} onClick={() => setDeleteModalOpen(true)}>
-              Xóa mềm
+              Xóa hóa đơn
             </Button>
           )}
         </Space>
@@ -454,7 +454,7 @@ export function InvoiceDetailPage() {
           title={
             <Space>
               <CloudUploadOutlined />
-              <span>Đính kèm tệp XML gốc để kiểm toán 5 lớp</span>
+              <span>Đính kèm tệp XML gốc để kiểm tra hóa đơn</span>
             </Space>
           }
           size="small"
@@ -655,12 +655,12 @@ export function InvoiceDetailPage() {
         </Card>
       )}
 
-      {/* 5-Layer Audit Checks */}
+      {/* Invoice Verification Checks */}
       <Card
         title={
           <Space>
             <SafetyCertificateOutlined />
-            <span>Kết quả Kiểm toán 5 Lớp &amp; Đối chiếu PDF</span>
+            <span>Kết quả kiểm tra hóa đơn &amp; Đối chiếu PDF</span>
           </Space>
         }
       >
@@ -735,8 +735,8 @@ export function InvoiceDetailPage() {
             {invoice.templateCode} / {invoice.serialCode} / {invoice.invoiceNumber}
           </Descriptions.Item>
           <Descriptions.Item label="Ngày lập">{formatDate(invoice.issueDate)}</Descriptions.Item>
-          <Descriptions.Item label="Thời điểm ký (UTC+7)">{formatDateTimeVn(invoice.signingTime)}</Descriptions.Item>
-          <Descriptions.Item label="Mã CQT (MCCQT)">{invoice.mccqt || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Thời điểm ký">{formatDateTimeVn(invoice.signingTime)}</Descriptions.Item>
+          <Descriptions.Item label="Mã của CQT">{invoice.mccqt || '—'}</Descriptions.Item>
           <Descriptions.Item label="Mã tra cứu">{invoice.lookupCode || '—'}</Descriptions.Item>
 
           <Descriptions.Item label="Tên người bán" span={2}>
@@ -805,9 +805,9 @@ export function InvoiceDetailPage() {
       </Card>
 
       <Modal
-        title="Xác nhận xóa mềm hóa đơn"
+        title="Xác nhận xóa hóa đơn"
         open={deleteModalOpen}
-        okText="Xác nhận xóa mềm"
+        okText="Xác nhận xóa"
         okButtonProps={{ danger: true, loading: softDeleteMutation.isPending }}
         cancelText="Hủy"
         onOk={() => void handleConfirmDelete()}
@@ -816,18 +816,29 @@ export function InvoiceDetailPage() {
           deleteForm.resetFields();
         }}
       >
-        <Form<SoftDeleteFormValues> form={deleteForm} layout="vertical">
-          <Form.Item
-            label="Lý do xóa mềm (bắt buộc)"
-            name="reason"
-            rules={[
-              { required: true, message: 'Vui lòng nhập lý do xóa mềm' },
-              { whitespace: true, message: 'Lý do không được để trống' },
-            ]}
-          >
-            <Input.TextArea rows={3} placeholder="Nhập lý do xóa mềm hóa đơn..." />
-          </Form.Item>
-        </Form>
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <Typography.Paragraph style={{ marginBottom: 0 }}>
+            Hóa đơn{' '}
+            <Typography.Text strong>
+              {invoice.templateCode}
+              {invoice.serialCode} — {invoice.invoiceNumber}
+            </Typography.Text>{' '}
+            ({invoice.sellerName}) sẽ được gỡ khỏi danh sách theo dõi và báo cáo. Tệp gốc cùng lịch sử thao tác vẫn
+            được hệ thống lưu trữ an toàn để phục vụ đối chiếu khi cần.
+          </Typography.Paragraph>
+          <Form<SoftDeleteFormValues> form={deleteForm} layout="vertical">
+            <Form.Item
+              label="Lý do xóa (bắt buộc)"
+              name="reason"
+              rules={[
+                { required: true, message: 'Vui lòng nhập lý do xóa hóa đơn' },
+                { whitespace: true, message: 'Lý do không được để trống' },
+              ]}
+            >
+              <Input.TextArea rows={3} placeholder="Ví dụ: Hóa đơn nhập nhầm kỳ hoặc sai chiều Đầu vào / Đầu ra" />
+            </Form.Item>
+          </Form>
+        </Space>
       </Modal>
     </Space>
   );

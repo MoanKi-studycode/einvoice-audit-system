@@ -108,7 +108,7 @@ export function UploadDropzonePage() {
       },
     },
     {
-      title: 'Trạng thái kiểm toán',
+      title: 'Trạng thái kiểm tra',
       dataIndex: 'auditStatus',
       key: 'auditStatus',
       render: (status) => <AuditStatusBadge status={status} />,
@@ -150,10 +150,10 @@ export function UploadDropzonePage() {
       title: 'Trạng thái',
       dataIndex: 'outcome',
       key: 'outcome',
-      render: () => <Tag color="default">Đã tồn tại (Bỏ qua theo SHA-256)</Tag>,
+      render: () => <Tag color="default">Tệp đã tồn tại (Bỏ qua)</Tag>,
     },
     {
-      title: 'SHA-256',
+      title: 'Mã toàn vẹn tệp',
       dataIndex: 'sha256Hash',
       key: 'sha256Hash',
       render: (hash: string) => <Typography.Text code>{hash.slice(0, 16)}...</Typography.Text>,
@@ -210,8 +210,8 @@ export function UploadDropzonePage() {
             optionType="button"
             buttonStyle="solid"
           >
-            <Radio.Button value="INPUT">Hóa đơn Đầu vào (INPUT)</Radio.Button>
-            <Radio.Button value="OUTPUT">Hóa đơn Đầu ra (OUTPUT)</Radio.Button>
+            <Radio.Button value="INPUT">Hóa đơn Đầu vào</Radio.Button>
+            <Radio.Button value="OUTPUT">Hóa đơn Đầu ra</Radio.Button>
           </Radio.Group>
         }
       >
@@ -219,7 +219,7 @@ export function UploadDropzonePage() {
           <Alert
             type="info"
             showIcon
-            message="Hệ thống tự động kiểm tra Magic Bytes, chống Zip Slip/Zip Bomb, tách nén ZIP, ghép cặp PDF ↔ XML và chạy đủ 5 lớp kiểm toán (Chữ ký số XMLDSig, Thời điểm ký, Chuỗi CA, Công thức thuế, Tra cứu MST VietQR)."
+            message="Hệ thống tự động kiểm tra tính an toàn của tệp, giải nén tệp ZIP, ghép cặp hóa đơn PDF với XML và thực hiện đầy đủ các bước kiểm tra (Chữ ký số, Thời điểm ký, Chứng thư số, Công thức thuế, Trạng thái MST đối tác)."
           />
 
           <Dragger
@@ -250,7 +250,7 @@ export function UploadDropzonePage() {
               loading={uploadMutation.isPending}
               onClick={() => uploadMutation.mutate()}
             >
-              Tải lên &amp; Kiểm toán ({fileList.length} tệp)
+              Tải lên &amp; Kiểm tra ({fileList.length} tệp)
             </Button>
             {fileList.length > 0 && (
               <Button

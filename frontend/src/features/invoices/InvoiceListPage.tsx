@@ -94,7 +94,7 @@ export function InvoiceListPage() {
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
       invoicesApi.softDelete(id, { reason }),
     onSuccess: () => {
-      message.success('Đã xóa mềm hóa đơn và ghi nhận vào nhật ký kiểm toán.');
+      message.success('Đã xóa hóa đơn và ghi nhận vào lịch sử thao tác.');
       setDeleteTarget(null);
       deleteForm.resetFields();
       setSelectedRowKeys([]);
@@ -198,18 +198,27 @@ export function InvoiceListPage() {
     {
       title: 'Tệp gốc',
       key: 'files',
-      width: 105,
+      width: 88,
+      align: 'center',
       render: (_, record) => (
-        <Space size={4}>
-          <Tooltip title={record.hasXml ? 'Đã có XML gốc' : 'Thiếu XML gốc'}>
-            <Tag color={record.hasXml ? 'blue' : 'default'} icon={<FileTextOutlined />}>
-              XML
-            </Tag>
+        <Space size={10}>
+          <Tooltip title={record.hasXml ? 'Tệp XML gốc (đã lưu trữ)' : 'Thiếu tệp XML gốc'}>
+            <FileTextOutlined
+              style={{
+                fontSize: 18,
+                color: record.hasXml ? '#1677ff' : '#d9d9d9',
+                cursor: 'default',
+              }}
+            />
           </Tooltip>
-          <Tooltip title={record.hasPdf ? 'Đã có bản thể hiện PDF' : 'Chưa có PDF'}>
-            <Tag color={record.hasPdf ? 'volcano' : 'default'} icon={<FilePdfOutlined />}>
-              PDF
-            </Tag>
+          <Tooltip title={record.hasPdf ? 'Tệp PDF gốc (đã lưu trữ)' : 'Chưa có tệp PDF gốc'}>
+            <FilePdfOutlined
+              style={{
+                fontSize: 18,
+                color: record.hasPdf ? '#fa541c' : '#d9d9d9',
+                cursor: 'default',
+              }}
+            />
           </Tooltip>
         </Space>
       ),
@@ -278,7 +287,7 @@ export function InvoiceListPage() {
               </Tooltip>
             </Link>
             {canWrite && (
-              <Tooltip title="Xóa mềm hóa đơn">
+              <Tooltip title="Xóa hóa đơn">
                 <Button
                   type="link"
                   danger
@@ -321,7 +330,7 @@ export function InvoiceListPage() {
             <Select<AuditStatus>
               allowClear
               style={{ width: '100%' }}
-              placeholder="Trạng thái kiểm toán"
+              placeholder="Trạng thái kiểm tra"
               value={status}
               onChange={(val) => {
                 setStatus(val);
@@ -458,9 +467,9 @@ export function InvoiceListPage() {
       </Card>
 
       <Modal
-        title="Xác nhận xóa mềm hóa đơn"
+        title="Xác nhận xóa hóa đơn"
         open={deleteTarget !== null}
-        okText="Xác nhận xóa mềm"
+        okText="Xác nhận xóa"
         okButtonProps={{ danger: true, loading: softDeleteMutation.isPending }}
         cancelText="Hủy"
         onOk={() => void handleConfirmSoftDelete()}
@@ -477,15 +486,15 @@ export function InvoiceListPage() {
                 {deleteTarget.templateCode}
                 {deleteTarget.serialCode} — {deleteTarget.invoiceNumber}
               </Typography.Text>{' '}
-              ({deleteTarget.sellerName}) sẽ được đánh dấu xóa mềm (<code>is_deleted = true</code>). Tệp gốc trên
-              MinIO và nhật ký kiểm toán vẫn được lưu trữ bất biến.
+              ({deleteTarget.sellerName}) sẽ được gỡ khỏi danh sách theo dõi và báo cáo. Tệp gốc cùng lịch sử thao tác
+              vẫn được hệ thống lưu trữ an toàn để phục vụ đối chiếu khi cần.
             </Typography.Paragraph>
             <Form<SoftDeleteFormValues> form={deleteForm} layout="vertical">
               <Form.Item
-                label="Lý do xóa mềm (bắt buộc)"
+                label="Lý do xóa (bắt buộc)"
                 name="reason"
                 rules={[
-                  { required: true, message: 'Vui lòng nhập lý do xóa mềm hóa đơn' },
+                  { required: true, message: 'Vui lòng nhập lý do xóa hóa đơn' },
                   { whitespace: true, message: 'Lý do không được để trống' },
                   { max: 1000, message: 'Tối đa 1000 ký tự' },
                 ]}

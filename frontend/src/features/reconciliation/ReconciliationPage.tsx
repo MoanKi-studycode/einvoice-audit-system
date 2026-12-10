@@ -147,7 +147,7 @@ export function ReconciliationPage() {
       render: (v: number) => formatCurrency(v),
     },
     {
-      title: 'Kiểm toán',
+      title: 'Trạng thái',
       dataIndex: 'auditStatus',
       key: 'auditStatus',
       render: (s) => <AuditStatusBadge status={s} />,
@@ -264,7 +264,7 @@ export function ReconciliationPage() {
 
   const sessionHistoryColumns: ColumnsType<ReconciliationSessionListItemDto> = [
     {
-      title: 'Thời điểm chạy (UTC+7)',
+      title: 'Thời điểm đối chiếu',
       dataIndex: 'createdAt',
       key: 'createdAt',
       render: (ts: string) => formatDateTimeVn(ts),
@@ -337,8 +337,8 @@ export function ReconciliationPage() {
                   optionType="button"
                   buttonStyle="solid"
                 >
-                  <Radio.Button value="INPUT">Hóa đơn Đầu vào (INPUT)</Radio.Button>
-                  <Radio.Button value="OUTPUT">Hóa đơn Đầu ra (OUTPUT)</Radio.Button>
+                  <Radio.Button value="INPUT">Hóa đơn Đầu vào</Radio.Button>
+                  <Radio.Button value="OUTPUT">Hóa đơn Đầu ra</Radio.Button>
                 </Radio.Group>
               </Space>
             </Col>

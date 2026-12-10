@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   FileExcelOutlined,
+  QuestionCircleOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   WarningOutlined,
@@ -22,6 +23,7 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip as AntdTooltip,
   Typography,
   message,
 } from 'antd';
@@ -58,7 +60,7 @@ export function DashboardReportPage() {
     dayjs().subtract(11, 'month').startOf('month'),
     dayjs(),
   ]);
-  const [onlyVerified, setOnlyVerified] = useState(true);
+  const [onlyVerified, setOnlyVerified] = useState(false);
 
   const fromDate = dateRange[0]?.format('YYYY-MM-DD');
   const toDate = dateRange[1]?.format('YYYY-MM-DD');
@@ -180,7 +182,7 @@ export function DashboardReportPage() {
         showIcon
         icon={<SafetyCertificateOutlined />}
         message={`Cảnh báo chứng thư số đầu ra sắp hết hạn: ${cert.commonName || cert.subject}`}
-        description={`Serial: ${cert.certificateSerialNumber || '—'} | Hết hạn lúc: ${formatDateTimeVn(cert.notAfterUtc)} (UTC+7) | ${statusLabel}. Vui lòng gia hạn chữ ký số kịp thời để tránh gián đoạn xuất hóa đơn.`}
+        description={`Số sê-ri: ${cert.certificateSerialNumber || '—'} | Hết hạn lúc: ${formatDateTimeVn(cert.notAfterUtc)} | ${statusLabel}. Vui lòng gia hạn chữ ký số kịp thời để tránh gián đoạn xuất hóa đơn.`}
       />
     );
   };
@@ -215,10 +217,13 @@ export function DashboardReportPage() {
           </Col>
           <Col xs={24} lg={10} style={{ textAlign: 'right' }}>
             <Space wrap>
-              <Space size={6}>
-                <Switch checked={onlyVerified} onChange={setOnlyVerified} />
-                <Typography.Text>Chỉ xuất hóa đơn Đã xác thực</Typography.Text>
-              </Space>
+              <AntdTooltip title="Khi bật, bảng kê Excel chỉ xuất hóa đơn đạt trạng thái Đã xác thực và bỏ qua các hóa đơn đang có Cảnh báo.">
+                <Space size={6}>
+                  <Switch checked={onlyVerified} onChange={setOnlyVerified} />
+                  <Typography.Text>Chỉ xuất hóa đơn Đã xác thực</Typography.Text>
+                  <QuestionCircleOutlined style={{ color: '#8c8c8c' }} />
+                </Space>
+              </AntdTooltip>
               <Button
                 type="primary"
                 icon={<FileExcelOutlined />}
@@ -251,7 +256,7 @@ export function DashboardReportPage() {
               <Card>
                 <Statistic title="Tổng hóa đơn hiệu lực" value={data.totalInvoices} suffix="HĐ" />
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Đã loại trừ hóa đơn xóa mềm, thay thế, hủy
+                  Đã loại trừ hóa đơn đã xóa, thay thế, hủy
                 </Typography.Text>
               </Card>
             </Col>
@@ -324,7 +329,7 @@ export function DashboardReportPage() {
           {/* Status Breakdown & Top Partners */}
           <Row gutter={[16, 16]}>
             <Col xs={24} lg={10}>
-              <Card title="Phân bổ theo trạng thái kiểm toán" style={{ height: '100%' }}>
+              <Card title="Phân bổ theo trạng thái kiểm tra" style={{ height: '100%' }}>
                 <Table<StatusBreakdownDto>
                   rowKey="status"
                   columns={statusColumns}

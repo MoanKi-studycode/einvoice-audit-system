@@ -32,6 +32,27 @@ const ACTION_COLORS: Record<string, string> = {
   SECURITY_REJECTED: 'magenta',
 };
 
+const ACTION_LABELS: Record<string, string> = {
+  LOGIN: 'Đăng nhập',
+  UPLOAD: 'Tải lên hóa đơn',
+  VERIFY: 'Kiểm tra / Xác minh',
+  SOFT_DELETE: 'Xóa hóa đơn',
+  DOWNLOAD: 'Tải tệp / Xuất báo cáo',
+  RECONCILE: 'Đối chiếu CQT',
+  CONFIG_UPDATE: 'Cập nhật cấu hình',
+  SECURITY_REJECTED: 'Tệp không an toàn',
+};
+
+const ENTITY_TYPE_LABELS: Record<string, string> = {
+  Invoice: 'Hóa đơn',
+  InvoiceFile: 'Tệp hóa đơn',
+  InvoiceBatchExport: 'Gói ZIP xuất hàng loạt',
+  Upload: 'Tải lên tệp',
+  ReconciliationSession: 'Phiên đối chiếu CQT',
+  Company: 'Thông tin doanh nghiệp',
+  User: 'Tài khoản người dùng',
+};
+
 function formatPayloadPreview(payloadJson: string | null): string {
   if (!payloadJson) {
     return '—';
@@ -71,7 +92,7 @@ export function AuditLogsPage() {
 
   const columns: ColumnsType<AuditLogDto> = [
     {
-      title: 'Thời gian (UTC+7)',
+      title: 'Thời gian',
       dataIndex: 'createdAt',
       key: 'createdAt',
       width: 175,
@@ -81,8 +102,8 @@ export function AuditLogsPage() {
       title: 'Hành động',
       dataIndex: 'action',
       key: 'action',
-      width: 155,
-      render: (act: string) => <Tag color={ACTION_COLORS[act] ?? 'default'}>{act}</Tag>,
+      width: 180,
+      render: (act: string) => <Tag color={ACTION_COLORS[act] ?? 'default'}>{ACTION_LABELS[act] ?? act}</Tag>,
     },
     {
       title: 'Người thực hiện',
@@ -94,10 +115,10 @@ export function AuditLogsPage() {
     {
       title: 'Đối tượng',
       key: 'entity',
-      width: 200,
+      width: 210,
       render: (_, record) => (
         <Space direction="vertical" size={0}>
-          <Typography.Text strong>{record.entityType}</Typography.Text>
+          <Typography.Text strong>{ENTITY_TYPE_LABELS[record.entityType] ?? record.entityType}</Typography.Text>
           {record.entityId && (
             <Typography.Text code style={{ fontSize: 11 }}>
               {record.entityId}
@@ -147,14 +168,14 @@ export function AuditLogsPage() {
                 setPage(1);
               }}
               options={[
-                { value: 'LOGIN', label: 'LOGIN — Đăng nhập' },
-                { value: 'UPLOAD', label: 'UPLOAD — Tải lên' },
-                { value: 'VERIFY', label: 'VERIFY — Kiểm toán / Xác minh' },
-                { value: 'SOFT_DELETE', label: 'SOFT_DELETE — Xóa mềm' },
-                { value: 'DOWNLOAD', label: 'DOWNLOAD — Tải tệp / Xuất báo cáo' },
-                { value: 'RECONCILE', label: 'RECONCILE — Đối chiếu CQT' },
-                { value: 'CONFIG_UPDATE', label: 'CONFIG_UPDATE — Thay đổi cấu hình' },
-                { value: 'SECURITY_REJECTED', label: 'SECURITY_REJECTED — Từ chối bảo mật' },
+                { value: 'LOGIN', label: 'Đăng nhập' },
+                { value: 'UPLOAD', label: 'Tải lên hóa đơn' },
+                { value: 'VERIFY', label: 'Kiểm tra / Xác minh' },
+                { value: 'SOFT_DELETE', label: 'Xóa hóa đơn' },
+                { value: 'DOWNLOAD', label: 'Tải tệp / Xuất báo cáo' },
+                { value: 'RECONCILE', label: 'Đối chiếu CQT' },
+                { value: 'CONFIG_UPDATE', label: 'Cập nhật cấu hình' },
+                { value: 'SECURITY_REJECTED', label: 'Tệp không an toàn' },
               ]}
             />
           </Col>
@@ -201,7 +222,7 @@ export function AuditLogsPage() {
         title={
           <Space>
             <HistoryOutlined />
-            <span>Nhật ký Kiểm toán Bất biến (Chỉ đọc — Append-only)</span>
+            <span>Nhật ký hệ thống (Lưu trữ an toàn — Chỉ xem)</span>
           </Space>
         }
       >

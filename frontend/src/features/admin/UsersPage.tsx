@@ -127,7 +127,7 @@ export function UsersPage() {
         active ? <Tag color="success">Đang hoạt động</Tag> : <Tag color="default">Đã khóa</Tag>,
     },
     {
-      title: 'Ngày tạo (UTC+7)',
+      title: 'Ngày tạo',
       dataIndex: 'createdAt',
       key: 'createdAt',
       render: (ts: string) => formatDateTimeVn(ts),
@@ -145,9 +145,9 @@ export function UsersPage() {
   ];
 
   const roleOptions: { value: UserRole; label: string }[] = [
-    { value: 'ADMIN', label: 'Quản trị viên (ADMIN)' },
-    { value: 'ACCOUNTANT', label: 'Kế toán (ACCOUNTANT)' },
-    { value: 'OWNER', label: 'Chủ doanh nghiệp (OWNER — Chỉ xem)' },
+    { value: 'ADMIN', label: 'Quản trị viên' },
+    { value: 'ACCOUNTANT', label: 'Kế toán' },
+    { value: 'OWNER', label: 'Chủ doanh nghiệp (Chỉ xem)' },
   ];
 
   return (
@@ -155,7 +155,7 @@ export function UsersPage() {
       title={
         <Space>
           <TeamOutlined />
-          <span>Quản lý Người dùng &amp; Phân quyền (RBAC)</span>
+          <span>Quản lý Người dùng &amp; Phân quyền</span>
         </Space>
       }
       extra={

@@ -47,7 +47,7 @@ export function LoginPage() {
           <div style={{ textAlign: 'center' }}>
             <SafetyCertificateOutlined style={{ fontSize: 40, color: '#1677ff', marginBottom: 8 }} />
             <Typography.Title level={3} style={{ margin: 0 }}>
-              E-Invoice Audit Portal
+              Quản lý Hóa đơn Điện tử
             </Typography.Title>
             <Typography.Text type="secondary">
               Hệ thống Kiểm tra, Đối chiếu &amp; Lưu trữ Hóa đơn Điện tử

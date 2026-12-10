@@ -73,7 +73,7 @@ export function AppLayout() {
           {
             key: '/admin/audit-logs',
             icon: <HistoryOutlined />,
-            label: 'Nhật ký kiểm toán',
+            label: 'Nhật ký hệ thống',
           },
         ],
       });
@@ -159,7 +159,7 @@ export function AppLayout() {
           <SafetyCertificateOutlined style={{ color: '#4096ff', fontSize: 24, flexShrink: 0 }} />
           {!collapsed && (
             <Typography.Text strong style={{ color: '#fff', fontSize: 15, whiteSpace: 'nowrap' }}>
-              E-Invoice Audit
+              Quản lý HĐĐT
             </Typography.Text>
           )}
         </div>
