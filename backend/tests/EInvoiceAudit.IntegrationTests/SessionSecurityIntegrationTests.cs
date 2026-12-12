@@ -26,7 +26,7 @@ public sealed class SessionSecurityIntegrationTests : IClassFixture<ApiWebApplic
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Parallel_Refresh_With_The_Same_Token_Should_Succeed_Once_And_Revoke_Every_Session()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "race");
@@ -87,7 +87,7 @@ public sealed class SessionSecurityIntegrationTests : IClassFixture<ApiWebApplic
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Refresh_Token_Consumption_Should_Be_Atomic_Under_Concurrent_Database_Writers()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "atomic");
@@ -121,7 +121,7 @@ public sealed class SessionSecurityIntegrationTests : IClassFixture<ApiWebApplic
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Repeated_Failed_Logins_Should_Lock_The_Account_With_Rfc7807_429_In_Vietnamese()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "brute");
@@ -173,7 +173,7 @@ public sealed class SessionSecurityIntegrationTests : IClassFixture<ApiWebApplic
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Successful_Login_Should_Clear_Earlier_Failures()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "reset");
@@ -206,7 +206,7 @@ public sealed class SessionSecurityIntegrationTests : IClassFixture<ApiWebApplic
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Locking_An_Account_Should_Reject_Its_Existing_Access_And_Refresh_Tokens_Immediately()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "lock");
@@ -264,7 +264,7 @@ public sealed class SessionSecurityIntegrationTests : IClassFixture<ApiWebApplic
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Changing_The_Role_Should_Invalidate_Tokens_Carrying_The_Old_Role()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ADMIN, "demote");
@@ -295,7 +295,7 @@ public sealed class SessionSecurityIntegrationTests : IClassFixture<ApiWebApplic
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Soft_Deleting_An_Account_Should_Revoke_Its_Sessions_And_Keep_The_Row()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.OWNER, "delete");
@@ -409,7 +409,7 @@ public sealed class LoginRateLimitIntegrationTests : IClassFixture<LoginRateLimi
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Login_And_Refresh_Should_Be_Rate_Limited_Per_Client_Ip_With_Rfc7807_429()
     {
         var emails = Enumerable.Range(0, 3).Select(_ => $"flood-{Guid.NewGuid():N}@local.test").ToArray();

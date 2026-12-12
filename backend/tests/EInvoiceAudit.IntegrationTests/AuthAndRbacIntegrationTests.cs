@@ -23,7 +23,7 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Login_Refresh_And_Logout_Flow_Should_Work_With_HttpOnly_Cookie_And_AuditLog()
     {
         var sessionUser = await AuthTestUsers.CreateAsync(_factory, UserRole.ADMIN, "flow");
@@ -109,7 +109,7 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         afterLogoutResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task RevokedRefreshToken_Should_Persist_In_PostgreSQL_Across_Backend_Restart_And_Prune_Expired()
     {
         string? revokedJti = null;
@@ -216,7 +216,7 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Login_With_Invalid_Password_Should_Return_401_ProblemDetails()
     {
         using var client = _factory.CreateClient();
@@ -233,7 +233,7 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         doc.RootElement.GetProperty("errorCode").GetString().Should().Be("INVALID_CREDENTIALS");
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Rbac_Policies_Should_Enforce_Admin_Accountant_And_Owner_Permissions()
     {
         using var client = _factory.CreateClient();
@@ -314,7 +314,7 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task GlobalExceptionMiddleware_Should_Return_RFC7807_ProblemDetails_For_DomainException()
     {
         using var client = _factory.CreateClient();

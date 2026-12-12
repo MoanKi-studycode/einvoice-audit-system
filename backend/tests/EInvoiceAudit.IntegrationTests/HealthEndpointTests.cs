@@ -12,7 +12,7 @@ public class HealthEndpointTests : IClassFixture<ApiWebApplicationFactory>
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Get_Health_Should_Return_Ok()
     {
         using var client = _factory.CreateClient();

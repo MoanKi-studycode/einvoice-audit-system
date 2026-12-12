@@ -24,7 +24,7 @@ public class PersistenceIntegrityIntegrationTests : IClassFixture<ApiWebApplicat
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Database_Should_Not_Contain_Any_Physical_Foreign_Key()
     {
         using var client = _factory.CreateClient();
@@ -38,7 +38,7 @@ public class PersistenceIntegrityIntegrationTests : IClassFixture<ApiWebApplicat
         foreignKeyNames.Should().BeEmpty();
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Raw_Delete_Of_Invoice_Row_Should_Not_Cascade_To_Files_Or_Audit_Checks()
     {
         using var client = _factory.CreateClient();
@@ -87,7 +87,7 @@ public class PersistenceIntegrityIntegrationTests : IClassFixture<ApiWebApplicat
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Removing_An_Auditable_Entity_Should_Persist_As_Soft_Delete_And_Be_Hidden_By_Query_Filter()
     {
         using var client = _factory.CreateClient();
@@ -135,7 +135,7 @@ public class PersistenceIntegrityIntegrationTests : IClassFixture<ApiWebApplicat
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Saving_A_Child_Row_Without_An_Existing_Active_Parent_Should_Be_Rejected()
     {
         using var client = _factory.CreateClient();
@@ -198,7 +198,7 @@ public class PersistenceIntegrityIntegrationTests : IClassFixture<ApiWebApplicat
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Updating_Company_And_User_Should_Stamp_Updated_Columns_From_Jwt_Subject()
     {
         using var client = _factory.CreateClient();

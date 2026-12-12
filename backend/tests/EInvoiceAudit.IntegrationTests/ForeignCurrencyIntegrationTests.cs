@@ -29,7 +29,7 @@ public class ForeignCurrencyIntegrationTests : IClassFixture<ApiWebApplicationFa
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task List_Report_And_Excel_Should_Sum_The_Same_Vnd_Totals_When_Foreign_Currency_Invoices_Exist()
     {
         using var client = _factory.CreateClient();
@@ -89,7 +89,7 @@ public class ForeignCurrencyIntegrationTests : IClassFixture<ApiWebApplicationFa
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Uploaded_Usd_Xml_Should_Store_Original_Amount_Rate_And_Converted_Vnd_Totals()
     {
         using var client = _factory.CreateClient();

@@ -15,7 +15,7 @@ public class MinioStorageIntegrationTests : IClassFixture<ApiWebApplicationFacto
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task MinioFileStorageService_Should_AutoCreate_Bucket_Upload_And_Download_From_Local_Minio()
     {
         using var _ = _factory.CreateClient();

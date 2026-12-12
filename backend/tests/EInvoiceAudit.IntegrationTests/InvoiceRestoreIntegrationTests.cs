@@ -22,7 +22,7 @@ public class InvoiceRestoreIntegrationTests : IClassFixture<ApiWebApplicationFac
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Admin_Can_List_SoftDeleted_And_Restore_Invoice_With_AuditLog_While_NonAdmin_Gets_403_And_Duplicate_Key_Gets_409()
     {
         using var client = _factory.CreateClient();

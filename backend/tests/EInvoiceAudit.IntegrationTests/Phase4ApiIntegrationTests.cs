@@ -26,7 +26,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Upload_Pairing_Idempotency_ManualKey_Download_ExportZip_And_SoftDelete_Should_Work_EndToEnd()
     {
         using var client = _factory.CreateClient();
@@ -338,7 +338,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Upload_SoftDelete_And_Reupload_Same_XmlPdf_Pair_With_Output_Direction_Should_Succeed_With_Only_Revocation_Unchecked()
     {
         using var client = _factory.CreateClient();
@@ -516,7 +516,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task GdtReconciliation_Should_Return_Three_Buckets_And_Persist_Session_For_Excel_And_Zip()
     {
         using var client = _factory.CreateClient();
@@ -708,7 +708,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task ReportsSummary_PriceAnomalies_CertExpiryAlerts_And_ExcelExport_Should_Work_Correctly()
     {
         using var client = _factory.CreateClient();
@@ -909,7 +909,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task RetryChecks_And_AttachXml_Should_Supersede_Previous_Runs_And_Expose_Audit_History()
     {
         using var client = _factory.CreateClient();
@@ -1086,7 +1086,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task AdminEndpoints_DataMasking_For_Owner_And_Swagger_Spec_Should_Work()
     {
         using var client = _factory.CreateClient();

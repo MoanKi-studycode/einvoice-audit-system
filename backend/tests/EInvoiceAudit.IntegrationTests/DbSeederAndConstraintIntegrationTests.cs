@@ -17,7 +17,7 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task DbSeeder_Should_Be_Idempotent_And_Create_Default_Company_And_Admin()
     {
         using var _ = _factory.CreateClient();
@@ -41,7 +41,7 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
         admins[0].IsActive.Should().BeTrue();
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task UniqueActiveIndex_Should_Block_Active_Duplicate_But_Allow_Reinsert_After_SoftDelete()
     {
         using var _ = _factory.CreateClient();

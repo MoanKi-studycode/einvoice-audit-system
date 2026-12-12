@@ -26,7 +26,7 @@ public sealed class RefreshGraceWindowIntegrationTests : IClassFixture<ApiWebApp
         _factory = factory;
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Pressing_F5_Twice_Should_Keep_The_Session_On_The_Same_Token_Chain()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "f5");
@@ -58,7 +58,7 @@ public sealed class RefreshGraceWindowIntegrationTests : IClassFixture<ApiWebApp
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Parallel_Refreshes_From_The_Same_Browser_Should_Share_A_Single_Successor()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "tabs");
@@ -91,7 +91,7 @@ public sealed class RefreshGraceWindowIntegrationTests : IClassFixture<ApiWebApp
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Replay_From_Another_Ip_Within_The_Window_Should_Revoke_Every_Session()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "otherip");
@@ -111,7 +111,7 @@ public sealed class RefreshGraceWindowIntegrationTests : IClassFixture<ApiWebApp
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Replay_From_Another_Browser_On_The_Same_Ip_Should_Revoke_Every_Session()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "otherua");
@@ -131,7 +131,7 @@ public sealed class RefreshGraceWindowIntegrationTests : IClassFixture<ApiWebApp
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Replay_After_The_Grace_Window_Should_Revoke_Every_Session()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "late");
@@ -160,7 +160,7 @@ public sealed class RefreshGraceWindowIntegrationTests : IClassFixture<ApiWebApp
         }
     }
 
-    [Fact]
+    [IntegrationFact]
     public async Task Replaying_An_Older_Generation_Token_Should_Revoke_Every_Session_Even_Within_The_Window()
     {
         var user = await AuthTestUsers.CreateAsync(_factory, UserRole.ACCOUNTANT, "oldgen");
