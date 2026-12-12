@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { EditOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons';
 import {
+  Alert,
   Button,
   Card,
   Form,
@@ -22,6 +23,10 @@ import { useAuth } from '../../context/AuthContext';
 import type { CreateUserRequest, UpdateUserRequest, UserDto, UserRole } from '../../types';
 import { formatDateTimeVn } from '../../utils/format';
 
+interface DeleteUserFormValues {
+  reason: string;
+}
+
 interface EditUserFormValues {
   fullName: string;
   role: UserRole;
@@ -37,6 +42,8 @@ export function UsersPage() {
   const [editTarget, setEditTarget] = useState<UserDto | null>(null);
   const [createForm] = Form.useForm<CreateUserRequest>();
   const [editForm] = Form.useForm<EditUserFormValues>();
+  const [deleteTarget, setDeleteTarget] = useState<UserDto | null>(null);
+  const [deleteForm] = Form.useForm<DeleteUserFormValues>();
 
   const { data: users, isLoading } = useQuery({
     queryKey: ['admin-users'],
@@ -63,6 +70,24 @@ export function UsersPage() {
       void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
   });
+
+  const deleteMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => adminApi.deleteUser(id, { reason }),
+    onSuccess: () => {
+      message.success('Đã xóa tài khoản và đăng xuất người dùng khỏi mọi phiên làm việc.');
+      setDeleteTarget(null);
+      deleteForm.resetFields();
+      void queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+  });
+
+  const handleDeleteSubmit = async () => {
+    if (!deleteTarget) {
+      return;
+    }
+    const values = await deleteForm.validateFields();
+    deleteMutation.mutate({ id: deleteTarget.id, reason: values.reason.trim() });
+  };
 
   const handleOpenEdit = (record: UserDto) => {
     setEditTarget(record);
@@ -135,11 +160,23 @@ export function UsersPage() {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 120,
+      width: 200,
       render: (_, record) => (
-        <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenEdit(record)}>
-          Chỉnh sửa
-        </Button>
+        <Space size={0}>
+          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenEdit(record)}>
+            Chỉnh sửa
+          </Button>
+          <Button
+            type="link"
+            size="small"
+            danger
+            icon={<DeleteOutlined />}
+            disabled={record.id === currentUser?.id}
+            onClick={() => setDeleteTarget(record)}
+          >
+            Xóa
+          </Button>
+        </Space>
       ),
     },
   ];
@@ -231,6 +268,12 @@ export function UsersPage() {
           editForm.resetFields();
         }}
       >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Khi khóa tài khoản, đổi vai trò hoặc đặt lại mật khẩu, người dùng sẽ bị đăng xuất ngay khỏi mọi thiết bị."
+        />
         <Form<EditUserFormValues> form={editForm} layout="vertical">
           <Form.Item
             label="Họ và tên"
@@ -255,6 +298,39 @@ export function UsersPage() {
             rules={[{ min: 8, message: 'Mật khẩu tối thiểu 8 ký tự' }]}
           >
             <Input.Password placeholder="Để trống nếu giữ nguyên mật khẩu hiện tại" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={`Xóa tài khoản: ${deleteTarget?.email ?? ''}`}
+        open={deleteTarget !== null}
+        okText="Xóa tài khoản"
+        okButtonProps={{ danger: true }}
+        cancelText="Hủy"
+        confirmLoading={deleteMutation.isPending}
+        onOk={() => void handleDeleteSubmit()}
+        onCancel={() => {
+          setDeleteTarget(null);
+          deleteForm.resetFields();
+        }}
+      >
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Tài khoản sẽ bị vô hiệu hóa và đăng xuất ngay khỏi mọi phiên làm việc. Dữ liệu và nhật ký thao tác của người dùng vẫn được lưu giữ."
+        />
+        <Form<DeleteUserFormValues> form={deleteForm} layout="vertical">
+          <Form.Item
+            label="Lý do xóa"
+            name="reason"
+            rules={[
+              { required: true, whitespace: true, message: 'Vui lòng nhập lý do xóa tài khoản' },
+              { max: 500, message: 'Lý do tối đa 500 ký tự' },
+            ]}
+          >
+            <Input.TextArea rows={3} placeholder="Ví dụ: Nhân viên nghỉ việc" />
           </Form.Item>
         </Form>
       </Modal>

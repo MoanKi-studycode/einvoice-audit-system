@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { setAccessToken, setUnauthorizedHandler, silentRefreshSession } from '../api/client';
 import { authApi } from '../api/endpoints/auth';
 import type { LoginRequest, UserRole } from '../types';
+import { rememberSessionEndReason } from '../utils/authMessages';
 
 export interface AuthUser {
   id: string;
@@ -53,7 +54,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
-  const clearSession = useCallback(() => {
+  const clearSession = useCallback((reasonCode: string | null = null) => {
+    rememberSessionEndReason(reasonCode);
     setAccessToken(null);
     saveUserMeta(null);
     setUser(null);
@@ -123,7 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await authApi.logout();
     } catch {
     } finally {
-      clearSession();
+      clearSession(null);
     }
   }, [clearSession]);
 

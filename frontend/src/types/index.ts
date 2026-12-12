@@ -460,6 +460,10 @@ export interface CreateUserRequest {
   role: UserRole;
 }
 
+export interface DeleteUserRequest {
+  reason: string;
+}
+
 export interface UpdateUserRequest {
   fullName?: string | null;
   role?: UserRole | null;

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LockOutlined, MailOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Form, Input, Space, Typography } from 'antd';
 import { useAuth } from '../../context/AuthContext';
 import type { LoginRequest } from '../../types';
+import { consumeSessionEndMessage, describeLoginFailure } from '../../utils/authMessages';
 
 interface LocationState {
   from?: string;
@@ -15,6 +16,21 @@ export function LoginPage() {
   const location = useLocation();
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sessionEndMessage] = useState<string | null>(() => consumeSessionEndMessage());
+  const [retryAt, setRetryAt] = useState<Date | null>(null);
+
+  useEffect(() => {
+    if (!retryAt) {
+      return undefined;
+    }
+    const remaining = retryAt.getTime() - Date.now();
+    if (remaining <= 0) {
+      setRetryAt(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setRetryAt(null), remaining);
+    return () => window.clearTimeout(timer);
+  }, [retryAt]);
 
   const from = (location.state as LocationState | null)?.from || '/reports';
 
@@ -24,8 +40,10 @@ export function LoginPage() {
     try {
       await login(values);
       navigate(from, { replace: true });
-    } catch {
-      setErrorMessage('Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.');
+    } catch (error) {
+      const failure = describeLoginFailure(error);
+      setErrorMessage(failure.message);
+      setRetryAt(failure.retryAt);
     } finally {
       setSubmitting(false);
     }
@@ -54,7 +72,10 @@ export function LoginPage() {
             </Typography.Text>
           </div>
 
-          {errorMessage && <Alert type="error" showIcon message={errorMessage} />}
+          {sessionEndMessage && !errorMessage && <Alert type="warning" showIcon message={sessionEndMessage} />}
+          {errorMessage && (
+            <Alert type={retryAt ? 'warning' : 'error'} showIcon message={errorMessage} />
+          )}
 
           <Form<LoginRequest> layout="vertical" onFinish={onFinish} autoComplete="on" size="large">
             <Form.Item
@@ -81,8 +102,8 @@ export function LoginPage() {
             </Form.Item>
 
             <Form.Item style={{ marginBottom: 0 }}>
-              <Button type="primary" htmlType="submit" loading={submitting} block>
-                Đăng nhập
+              <Button type="primary" htmlType="submit" loading={submitting} disabled={retryAt !== null} block>
+                {retryAt ? 'Tạm khóa đăng nhập' : 'Đăng nhập'}
               </Button>
             </Form.Item>
           </Form>

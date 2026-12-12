@@ -3,14 +3,22 @@ import { notification } from 'antd';
 import type { ProblemDetails, RefreshResponse } from '../types';
 import { translateProblemDetail } from '../utils/apiErrorTranslator';
 
-interface RetriableRequestConfig extends InternalAxiosRequestConfig {
-  _retry?: boolean;
-  _skipErrorNotification?: boolean;
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    _skipErrorNotification?: boolean;
+  }
 }
 
+interface RetriableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean;
+}
+
+export type UnauthorizedHandler = (reasonCode: string | null) => void;
+
 let inMemoryAccessToken: string | null = null;
-let onUnauthorizedCallback: (() => void) | null = null;
+let onUnauthorizedCallback: UnauthorizedHandler | null = null;
 let refreshPromise: Promise<string | null> | null = null;
+let lastRefreshFailureCode: string | null = null;
 
 export function setAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
@@ -20,7 +28,7 @@ export function getAccessToken(): string | null {
   return inMemoryAccessToken;
 }
 
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   onUnauthorizedCallback = handler;
 }
 
@@ -42,10 +50,12 @@ async function refreshAccessTokenSingleFlight(): Promise<string | null> {
       .post<RefreshResponse>('/auth/refresh')
       .then((res) => {
         const nextToken = res.data.accessToken;
+        lastRefreshFailureCode = null;
         setAccessToken(nextToken);
         return nextToken;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        lastRefreshFailureCode = readErrorCode(error);
         setAccessToken(null);
         return null;
       })
@@ -64,6 +74,18 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   }
   return config;
 });
+
+function readErrorCode(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) {
+    return null;
+  }
+  const data: unknown = error.response?.data;
+  if (data && typeof data === 'object' && 'errorCode' in data) {
+    const code = (data as { errorCode: unknown }).errorCode;
+    return typeof code === 'string' ? code : null;
+  }
+  return null;
+}
 
 async function parseProblemDetails(error: AxiosError): Promise<ProblemDetails | null> {
   const data = error.response?.data;
@@ -144,7 +166,7 @@ apiClient.interceptors.response.use(
         return apiClient.request(originalRequest);
       }
 
-      onUnauthorizedCallback?.();
+      onUnauthorizedCallback?.(lastRefreshFailureCode ?? readErrorCode(error));
       return Promise.reject(error);
     }
 

@@ -3,7 +3,9 @@ import type { CurrentUserMeDto, LoginRequest, LoginResponse, RefreshResponse } f
 
 export const authApi = {
   async login(payload: LoginRequest): Promise<LoginResponse> {
-    const { data } = await apiClient.post<LoginResponse>('/auth/login', payload);
+    const { data } = await apiClient.post<LoginResponse>('/auth/login', payload, {
+      _skipErrorNotification: true,
+    });
     return data;
   },
 

@@ -4,6 +4,7 @@ import type {
   AuditLogListResponse,
   CompanyProfileDto,
   CreateUserRequest,
+  DeleteUserRequest,
   UpdateCompanyRequest,
   UpdateUserRequest,
   UserDto,
@@ -33,6 +34,10 @@ export const adminApi = {
   async updateUser(id: string, payload: UpdateUserRequest): Promise<UserDto> {
     const { data } = await apiClient.patch<UserDto>(`/admin/users/${id}`, payload);
     return data;
+  },
+
+  async deleteUser(id: string, payload: DeleteUserRequest): Promise<void> {
+    await apiClient.delete(`/admin/users/${id}`, { data: payload });
   },
 
   async listAuditLogs(query: AuditLogListQuery): Promise<AuditLogListResponse> {
