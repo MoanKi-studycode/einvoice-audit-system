@@ -15,6 +15,8 @@ namespace EInvoiceAudit.IntegrationTests;
 
 public class ApiWebApplicationFactory : WebApplicationFactory<Program>
 {
+    public const string TestClientIpHeader = "X-Test-Client-IP";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -44,6 +46,7 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
         {
             services.AddControllers()
                 .AddApplicationPart(typeof(TestProbeController).Assembly);
+            services.AddTransient<IStartupFilter, TestClientIpStartupFilter>();
 
             if (Environment.Version.Major >= 9)
             {
@@ -70,6 +73,28 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
         }
 
         return null;
+    }
+
+    private sealed class TestClientIpStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
+        {
+            return app =>
+            {
+                app.Use(async (context, nextMiddleware) =>
+                {
+                    if (context.Request.Headers.TryGetValue(TestClientIpHeader, out var raw) &&
+                        System.Net.IPAddress.TryParse(raw.ToString(), out var clientIp))
+                    {
+                        context.Connection.RemoteIpAddress = clientIp;
+                    }
+
+                    await nextMiddleware();
+                });
+
+                next(app);
+            };
+        }
     }
 
     private sealed class RollForwardResponseBodyStartupFilter : IStartupFilter
