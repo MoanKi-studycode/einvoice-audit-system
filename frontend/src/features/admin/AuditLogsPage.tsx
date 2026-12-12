@@ -26,10 +26,12 @@ const ACTION_COLORS: Record<string, string> = {
   UPLOAD: 'green',
   VERIFY: 'cyan',
   SOFT_DELETE: 'red',
+  RESTORE: 'lime',
   DOWNLOAD: 'purple',
   RECONCILE: 'geekblue',
   CONFIG_UPDATE: 'gold',
   SECURITY_REJECTED: 'magenta',
+  REFRESH_TOKEN_REUSE: 'volcano',
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -37,11 +39,15 @@ const ACTION_LABELS: Record<string, string> = {
   UPLOAD: 'Tải lên hóa đơn',
   VERIFY: 'Kiểm tra / Xác minh',
   SOFT_DELETE: 'Xóa hóa đơn',
+  RESTORE: 'Khôi phục hóa đơn',
   DOWNLOAD: 'Tải tệp / Xuất báo cáo',
   RECONCILE: 'Đối chiếu CQT',
   CONFIG_UPDATE: 'Cập nhật cấu hình',
   SECURITY_REJECTED: 'Tệp không an toàn',
+  REFRESH_TOKEN_REUSE: 'Phát hiện dùng lại phiên đăng nhập',
 };
+
+const ACTION_OPTIONS = Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label }));
 
 const ENTITY_TYPE_LABELS: Record<string, string> = {
   Invoice: 'Hóa đơn',
@@ -167,16 +173,7 @@ export function AuditLogsPage() {
                 setAction(val);
                 setPage(1);
               }}
-              options={[
-                { value: 'LOGIN', label: 'Đăng nhập' },
-                { value: 'UPLOAD', label: 'Tải lên hóa đơn' },
-                { value: 'VERIFY', label: 'Kiểm tra / Xác minh' },
-                { value: 'SOFT_DELETE', label: 'Xóa hóa đơn' },
-                { value: 'DOWNLOAD', label: 'Tải tệp / Xuất báo cáo' },
-                { value: 'RECONCILE', label: 'Đối chiếu CQT' },
-                { value: 'CONFIG_UPDATE', label: 'Cập nhật cấu hình' },
-                { value: 'SECURITY_REJECTED', label: 'Tệp không an toàn' },
-              ]}
+              options={ACTION_OPTIONS}
             />
           </Col>
 
@@ -184,7 +181,10 @@ export function AuditLogsPage() {
             <Select<string>
               allowClear
               style={{ width: '100%' }}
-              placeholder="Lọc theo người dùng"
+              placeholder="Tìm và lọc theo người dùng"
+              showSearch
+              optionFilterProp="label"
+              notFoundContent="Không tìm thấy người dùng phù hợp"
               value={userId}
               onChange={(val) => {
                 setUserId(val);
@@ -231,6 +231,12 @@ export function AuditLogsPage() {
           loading={isLoading}
           columns={columns}
           dataSource={data?.items ?? []}
+          locale={{
+            emptyText:
+              action || userId || dateRange
+                ? 'Không có bản ghi nhật ký nào khớp với bộ lọc đã chọn.'
+                : 'Chưa có bản ghi nhật ký nào.',
+          }}
           scroll={{ x: 1100 }}
           size="small"
           expandable={{
