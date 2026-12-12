@@ -19,6 +19,7 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        IntegrationInfrastructure.EnsureAvailable();
         builder.UseEnvironment("Development");
 
         var vnCaCertsPath = LocateVnCaCertsDirectory();
