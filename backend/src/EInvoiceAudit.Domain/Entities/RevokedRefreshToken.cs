@@ -6,4 +6,8 @@ public class RevokedRefreshToken
     public Guid UserId { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset RevokedAt { get; set; } = DateTimeOffset.UtcNow;
+    public string? ReplacedByJti { get; set; }
+    public DateTimeOffset? ReplacementIssuedAt { get; set; }
+    public DateTimeOffset? ReplacementExpiresAt { get; set; }
+    public string? ConsumerFingerprint { get; set; }
 }
