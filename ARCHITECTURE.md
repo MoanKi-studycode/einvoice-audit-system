@@ -70,7 +70,7 @@ flowchart LR
 * **Exceptions.**
   * `audit_logs` is append-only: rows are never updated or deleted, so it keeps its own `created_at` and `user_id` and has no `deleted`/`updated_*` columns.
   * `login_throttles` holds failed-login counters (hashed keys, no e-mail or IP in clear). Rows idle for a day are hard-deleted; like the token deny-list it carries no business history.
-  * `revoked_refresh_tokens` is a security deny-list, not business data. Rows whose `expires_at` has passed are hard-deleted in batches by `JwtTokenService` each time a refresh token is revoked. This is the only allowed hard delete; the rows carry no business history, and the table has no audit columns.
+  * `revoked_refresh_tokens` is a security deny-list, not business data. Rows whose `expires_at` has passed are hard-deleted in batches by `JwtTokenService` each time a refresh token is revoked. Together with `login_throttles`, these are the only allowed hard deletes; the rows carry no business history, and neither table has audit columns.
 
 ### 2.2 DDL
 
@@ -314,6 +314,7 @@ CREATE INDEX ix_audit_logs_company_time ON audit_logs (company_id, created_at DE
 ```env
 POSTGRES_HOST=postgres
 POSTGRES_PORT=5432
+POSTGRES_HOST_PORT=5432
 POSTGRES_DB=einvoice_audit
 POSTGRES_USER=einvoice_user
 POSTGRES_PASSWORD=change_me_strong_password
@@ -337,6 +338,8 @@ VIETQR_API_BASE_URL=https://api.vietqr.io/v2/business
 VIETQR_TIMEOUT_SECONDS=5
 
 VN_CA_CERTS_PATH=/app/certs/vn-ca
+CA_REVOCATION_MODE=Online
+CA_REVOCATION_TIMEOUT_SECONDS=5
 UPLOAD_MAX_FILE_MB=10
 UPLOAD_MAX_ZIP_UNCOMPRESSED_MB=50
 UPLOAD_MAX_ZIP_ENTRIES=200
@@ -349,8 +352,14 @@ AUTH_LOGIN_RATE_LIMIT_PER_MINUTE=20
 AUTH_REFRESH_RATE_LIMIT_PER_MINUTE=60
 AUTH_SESSION_CACHE_SECONDS=30
 AUTH_REFRESH_REUSE_GRACE_SECONDS=5
-TRUSTED_PROXIES=172.28.0.10
+
+EDGE_NETWORK_SUBNET=172.28.0.0/24
+FRONTEND_PROXY_IP=172.28.0.10
 ```
+
+* `POSTGRES_PORT` is the port the backend uses inside the Docker network and stays `5432`. `POSTGRES_HOST_PORT` only changes the port published on the host (for example `5433` when a native PostgreSQL already owns `5432`); host-side tools (`dotnet ef`, Integration Tests) then connect with `POSTGRES_HOST=localhost` and `POSTGRES_PORT=$POSTGRES_HOST_PORT`.
+* `CA_REVOCATION_MODE` is `Online` (OCSP/CRL, required in production), `Offline` (cached CRLs only) or `NoCheck` (development only; `CA_CHAIN` is then always `WARNING CA_REVOCATION_NOT_CHECKED`, never `PASS`).
+* Docker Compose passes `FRONTEND_PROXY_IP` to the backend as `TRUSTED_PROXIES`; outside Compose, set `TRUSTED_PROXIES` (IP list) or `TRUSTED_PROXY_NETWORKS` (CIDR list) directly.
 
 ## 4. API Endpoints Specification (`/api/v1`)
 
@@ -421,3 +430,14 @@ TRUSTED_PROXIES=172.28.0.10
 | `GET/POST/PATCH` | `/api/v1/admin/users` | User CRUD + Role assignment | `200 OK` (`ADMIN` only) |
 | `DELETE` | `/api/v1/admin/users/{id}` | `{ "reason": "..." }` soft-deletes the user (`deleted = true`, `is_active = false`) and revokes all sessions | `204 No Content` (`ADMIN` only) |
 | `GET` | `/api/v1/admin/audit-logs` | Query: `action`, `userId`, `fromDate`, `toDate`, `page` | `200 OK` Paginated immutable logs (`ADMIN` only) |
+
+## 5. Test Strategy
+
+| Suite | Scope | Infrastructure |
+| :--- | :--- | :--- |
+| `EInvoiceAudit.UnitTests` | XML parsing, `SignedXml` tamper/XSW cases, `SigningTime` coverage, CA chain and revocation modes, MATH/VAT rules, foreign currency, PDF cross-check, upload guards (XXE, Zip Slip, Zip Bomb, magic bytes), session security services | None (EF Core InMemory where a context is needed) |
+| `EInvoiceAudit.IntegrationTests` | Full HTTP API through `WebApplicationFactory<Program>`: auth, RBAC, refresh rotation and grace window, upload/re-upload, reconciliation, reports, restore, audit history, persistence integrity (0 FK, operation-log columns, partial unique indexes) | Real PostgreSQL 16 and MinIO from `docker compose up -d postgres minio` |
+
+* Integration tests use `[IntegrationFact]` / `[IntegrationTheory]`. Before the first test, `IntegrationInfrastructure` opens a TCP connection to the configured PostgreSQL and MinIO endpoints (same `POSTGRES_*` / `MINIO_*` resolution as the API, 3 s timeout). When either is unreachable every integration test is reported as Skipped with the endpoints in the reason, instead of failing with unrelated business assertions.
+* `INTEGRATION_TESTS_REQUIRED=true` disables skipping: `ApiWebApplicationFactory` then fails fast with the same reason. CI (`.github/workflows/ci.yml`) always sets it, starts `postgres` and `minio` from `docker-compose.yml`, builds in Release with `-warnaserror`, and runs both suites plus the frontend typecheck and build.
+* Tests that need a client IP send `X-Test-Client-IP`; a test-only startup filter in `ApiWebApplicationFactory` copies it to `HttpContext.Connection.RemoteIpAddress`. The header has no effect outside the test host.
