@@ -2,8 +2,10 @@ using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Auth;
+using EInvoiceAudit.Api.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace EInvoiceAudit.Api.Controllers;
 
@@ -24,8 +26,10 @@ public sealed class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(AuthProtectionExtensions.LoginRateLimitPolicy)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<LoginResponse>> Login(
         [FromBody] LoginRequest request,
         CancellationToken cancellationToken)
@@ -39,12 +43,15 @@ public sealed class AuthController : ControllerBase
 
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting(AuthProtectionExtensions.RefreshRateLimitPolicy)]
     [ProducesResponseType(typeof(RefreshResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<RefreshResponse>> Refresh(CancellationToken cancellationToken)
     {
         var refreshToken = Request.Cookies[RefreshTokenCookieName];
-        var result = await _authService.RefreshAsync(refreshToken, cancellationToken);
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _authService.RefreshAsync(refreshToken, ipAddress, cancellationToken);
 
         SetRefreshTokenCookie(result.RefreshToken, result.RefreshExpiresAtUtc);
         return Ok(result.Response);

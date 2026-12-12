@@ -1,3 +1,4 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -14,6 +15,8 @@ namespace EInvoiceAudit.Api.Extensions;
 
 public static class DependencyInjection
 {
+    private const string SessionRevokedItemKey = "auth:session-revoked";
+
     public static IServiceCollection AddApiServices(
         this IServiceCollection services,
         IConfiguration configuration)
@@ -51,16 +54,7 @@ public static class DependencyInjection
 
                 options.Events = new JwtBearerEvents
                 {
-                    OnTokenValidated = context =>
-                    {
-                        var tokenType = context.Principal?.FindFirst(JwtTokenService.TokenTypeClaim)?.Value;
-                        if (!string.Equals(tokenType, JwtTokenService.AccessTokenType, StringComparison.Ordinal))
-                        {
-                            context.Fail("Invalid token type.");
-                        }
-
-                        return Task.CompletedTask;
-                    },
+                    OnTokenValidated = ValidateAccessTokenSessionAsync,
                     OnChallenge = async context =>
                     {
                         context.HandleResponse();
@@ -69,6 +63,7 @@ public static class DependencyInjection
                             return;
                         }
 
+                        var sessionRevoked = context.HttpContext.Items.ContainsKey(SessionRevokedItemKey);
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         context.Response.ContentType = "application/problem+json";
                         var body = JsonSerializer.Serialize(new
@@ -76,8 +71,10 @@ public static class DependencyInjection
                             type = "https://httpstatuses.com/401",
                             title = "Unauthorized",
                             status = 401,
-                            detail = "Authentication is required or access token is invalid.",
-                            errorCode = "UNAUTHORIZED"
+                            detail = sessionRevoked
+                                ? "The session has been revoked because the account was locked, deleted or its permissions changed. Please sign in again."
+                                : "Authentication is required or access token is invalid.",
+                            errorCode = sessionRevoked ? "SESSION_REVOKED" : "UNAUTHORIZED"
                         });
                         await context.Response.WriteAsync(body);
                     },
@@ -102,6 +99,8 @@ public static class DependencyInjection
                     }
                 };
             });
+
+        services.AddAuthProtection(configuration);
 
         services.AddAuthorization(options =>
         {
@@ -148,5 +147,43 @@ public static class DependencyInjection
         });
 
         return services;
+    }
+
+    private static async Task ValidateAccessTokenSessionAsync(TokenValidatedContext context)
+    {
+        var principal = context.Principal;
+        var tokenType = principal?.FindFirst(JwtTokenService.TokenTypeClaim)?.Value;
+        if (principal is null || !string.Equals(tokenType, JwtTokenService.AccessTokenType, StringComparison.Ordinal))
+        {
+            context.Fail("Invalid token type.");
+            return;
+        }
+
+        var sessionVersion = JwtTokenService.ReadSessionVersion(principal);
+        if (!Guid.TryParse(principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var userId) ||
+            !Guid.TryParse(principal.FindFirst(JwtTokenService.CompanyIdClaim)?.Value, out var companyId) ||
+            sessionVersion is null)
+        {
+            context.Fail("Invalid access token claims.");
+            return;
+        }
+
+        UserRole? role = Enum.TryParse<UserRole>(principal.FindFirst(ClaimTypes.Role)?.Value, ignoreCase: false, out var parsedRole)
+            ? parsedRole
+            : null;
+
+        var sessions = context.HttpContext.RequestServices.GetRequiredService<IUserSessionService>();
+        var valid = await sessions.IsAccessTokenSessionValidAsync(
+            userId,
+            companyId,
+            sessionVersion.Value,
+            role,
+            context.HttpContext.RequestAborted);
+
+        if (!valid)
+        {
+            context.HttpContext.Items[SessionRevokedItemKey] = true;
+            context.Fail("The session has been revoked.");
+        }
     }
 }

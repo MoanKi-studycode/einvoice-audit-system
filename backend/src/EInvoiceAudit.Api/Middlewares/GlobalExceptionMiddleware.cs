@@ -60,6 +60,10 @@ public sealed class GlobalExceptionMiddleware
         context.Response.Clear();
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/problem+json";
+        if (exception is TooManyRequestsDomainException tooManyRequests)
+        {
+            context.Response.Headers.RetryAfter = tooManyRequests.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
 
         var payload = new ProblemDetailsResponse(
             Type: $"https://httpstatuses.com/{statusCode}",
@@ -165,6 +169,7 @@ public sealed class GlobalExceptionMiddleware
         404 => "Not Found",
         409 => "Conflict",
         422 => "Unprocessable Entity",
+        429 => "Too Many Requests",
         _ => "Error"
     };
 

@@ -70,6 +70,19 @@ public sealed class AdminController : ControllerBase
         return Ok(updated);
     }
 
+    [HttpDelete("users/{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteUser(
+        Guid id,
+        [FromBody] DeleteUserRequest request,
+        CancellationToken cancellationToken)
+    {
+        await _adminService.DeleteUserAsync(id, request, cancellationToken);
+        return NoContent();
+    }
+
     [HttpGet("audit-logs")]
     [ProducesResponseType(typeof(AuditLogListResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<AuditLogListResponse>> ListAuditLogs(
