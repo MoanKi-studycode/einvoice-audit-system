@@ -1,13 +1,16 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { HistoryOutlined } from '@ant-design/icons';
-import { Alert, Button, Collapse, Empty, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Collapse, Empty, Select, Space, Spin, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { invoicesApi } from '../../api/endpoints/invoices';
 import { AuditCheckStatusBadge, getAuditCheckLabel } from '../../components/StatusBadge';
-import type { AuditHistoryCheckDto, AuditRunDto } from '../../types';
+import { TableToolbar } from '../../components/TableToolbar';
+import type { AuditCheckCode, AuditCheckStatus, AuditHistoryCheckDto, AuditRunDto } from '../../types';
 import { translateAuditCheckMessage } from '../../utils/auditMessageTranslator';
+import { AUDIT_CHECK_CODE_OPTIONS, AUDIT_CHECK_STATUS_OPTIONS } from '../../utils/filterOptions';
 import { formatDateTimeVn } from '../../utils/format';
+import { matchesOption, matchesSearch } from '../../utils/tableSearch';
 
 interface AuditHistoryCardProps {
   invoiceId: string;
@@ -73,6 +76,27 @@ export function AuditHistoryCard({ invoiceId }: AuditHistoryCardProps) {
     enabled: expanded,
   });
 
+  const [search, setSearch] = useState('');
+  const [checkCode, setCheckCode] = useState<AuditCheckCode | undefined>(undefined);
+  const [checkStatus, setCheckStatus] = useState<AuditCheckStatus | undefined>(undefined);
+  const hasActiveFilters = checkCode !== undefined || checkStatus !== undefined;
+
+  const visibleRuns = useMemo(
+    () =>
+      (data?.runs ?? [])
+        .map((run) => ({
+          run,
+          checks: run.checks.filter(
+            (check) =>
+              matchesOption(checkCode, check.checkCode) &&
+              matchesOption(checkStatus, check.status) &&
+              matchesSearch(search, translateAuditCheckMessage(check), getAuditCheckLabel(check.checkCode)),
+          ),
+        }))
+        .filter(({ checks }) => checks.length > 0),
+    [data, search, checkCode, checkStatus],
+  );
+
   const panelBody = isLoading ? (
     <div style={{ padding: 24, textAlign: 'center' }}>
       <Spin />
@@ -91,24 +115,61 @@ export function AuditHistoryCard({ invoiceId }: AuditHistoryCardProps) {
   ) : !data || data.runs.length === 0 ? (
     <Empty description="Hóa đơn chưa có lượt kiểm tra nào." />
   ) : (
-    <Collapse
-      size="small"
-      defaultActiveKey={data.runs.filter((run) => run.containsCurrentChecks).map((run) => String(run.runNo))}
-      items={data.runs.map((run) => ({
-        key: String(run.runNo),
-        label: renderRunLabel(run),
-        children: (
-          <Table<AuditHistoryCheckDto>
-            rowKey="id"
-            columns={historyColumns}
-            dataSource={run.checks}
-            pagination={false}
-            size="small"
-            scroll={{ x: 820 }}
-          />
-        ),
-      }))}
-    />
+    <>
+      <TableToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Tìm trong nội dung kết quả kiểm tra"
+        hasActiveFilters={hasActiveFilters}
+        onReset={() => {
+          setSearch('');
+          setCheckCode(undefined);
+          setCheckStatus(undefined);
+        }}
+        filters={
+          <>
+            <Select<AuditCheckCode>
+              allowClear
+              placeholder="Mọi hạng mục kiểm tra"
+              options={AUDIT_CHECK_CODE_OPTIONS}
+              value={checkCode}
+              onChange={setCheckCode}
+              style={{ width: 230 }}
+            />
+            <Select<AuditCheckStatus>
+              allowClear
+              placeholder="Mọi kết quả"
+              options={AUDIT_CHECK_STATUS_OPTIONS}
+              value={checkStatus}
+              onChange={setCheckStatus}
+              style={{ width: 180 }}
+            />
+          </>
+        }
+      />
+      {visibleRuns.length === 0 ? (
+        <Empty description="Không có kết quả kiểm tra nào khớp với từ khóa hoặc bộ lọc đã chọn." />
+      ) : (
+        <Collapse
+          size="small"
+          defaultActiveKey={data.runs.filter((run) => run.containsCurrentChecks).map((run) => String(run.runNo))}
+          items={visibleRuns.map(({ run, checks }) => ({
+            key: String(run.runNo),
+            label: renderRunLabel(run),
+            children: (
+              <Table<AuditHistoryCheckDto>
+                rowKey="id"
+                columns={historyColumns}
+                dataSource={checks}
+                pagination={false}
+                size="small"
+                scroll={{ x: 820 }}
+              />
+            ),
+          }))}
+        />
+      )}
+    </>
   );
 
   return (

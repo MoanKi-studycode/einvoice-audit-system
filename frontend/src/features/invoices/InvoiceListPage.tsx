@@ -21,7 +21,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Row,
   Select,
   Space,
@@ -36,9 +35,11 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
 import { invoicesApi } from '../../api/endpoints/invoices';
+import { ActionImpact, DangerModalTitle } from '../../components/ActionImpact';
 import { MaskedField } from '../../components/MaskedField';
 import { AuditStatusBadge, DirectionBadge, LifecycleStatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
+import { useConfirmDialogs } from '../../hooks/useConfirmDialogs';
 import type { AuditStatus, InvoiceDirection, InvoiceListItemDto, InvoiceListQuery } from '../../types';
 import {
   formatCurrency,
@@ -58,6 +59,7 @@ interface SoftDeleteFormValues {
 export function InvoiceListPage() {
   const { canWrite, isAdmin } = useAuth();
   const queryClient = useQueryClient();
+  const { confirmSafe } = useConfirmDialogs();
 
   const [direction, setDirection] = useState<InvoiceDirection | undefined>(undefined);
   const [status, setStatus] = useState<AuditStatus | undefined>(undefined);
@@ -285,28 +287,33 @@ export function InvoiceListPage() {
       render: (_, record) =>
         record.isDeleted ? (
           isAdmin ? (
-            <Popconfirm
-              title="Khôi phục hóa đơn này?"
-              description="Hóa đơn sẽ trở lại danh sách hoạt động và báo cáo nếu không trùng khóa với hóa đơn khác."
-              okText="Khôi phục"
-              cancelText="Hủy"
-              onConfirm={() => restoreMutation.mutate(record.id)}
+            <Button
+              type="link"
+              size="small"
+              icon={<RollbackOutlined />}
+              loading={restoringId === record.id}
+              onClick={() =>
+                confirmSafe({
+                  title: 'Khôi phục hóa đơn',
+                  target: `${record.templateCode}${record.serialCode} — ${record.invoiceNumber} (${record.sellerName})`,
+                  consequences: [
+                    'Hóa đơn trở lại danh sách theo dõi, báo cáo tổng hợp và bảng kê Excel.',
+                    'Hệ thống từ chối khôi phục nếu đã có hóa đơn khác cùng khóa (MST, mẫu số, ký hiệu, số).',
+                    'Thao tác được ghi vào nhật ký kiểm toán.',
+                  ],
+                  okText: 'Khôi phục',
+                  onConfirm: () => restoreMutation.mutateAsync(record.id),
+                })
+              }
             >
-              <Button
-                type="link"
-                size="small"
-                icon={<RollbackOutlined />}
-                loading={restoringId === record.id}
-              >
-                Khôi phục
-              </Button>
-            </Popconfirm>
+              Khôi phục
+            </Button>
           ) : null
         ) : (
           <Space size="small">
             <Link to={`/invoices/${record.id}`}>
               <Tooltip title="Xem chi tiết">
-                <Button type="link" size="small" icon={<EyeOutlined />} />
+                <Button type="link" size="small" icon={<EyeOutlined />} aria-label="Xem chi tiết hóa đơn" />
               </Tooltip>
             </Link>
             {canWrite && (
@@ -316,6 +323,7 @@ export function InvoiceListPage() {
                   danger
                   size="small"
                   icon={<DeleteOutlined />}
+                  aria-label="Xóa hóa đơn"
                   onClick={() => {
                     setDeleteTarget(record);
                     deleteForm.resetFields();
@@ -473,6 +481,12 @@ export function InvoiceListPage() {
           loading={isLoading}
           columns={columns}
           dataSource={data?.items ?? []}
+          locale={{
+            emptyText:
+              direction || status || dateRange || appliedSearch
+                ? 'Không có hóa đơn nào khớp với từ khóa hoặc bộ lọc đã chọn.'
+                : 'Chưa có hóa đơn nào trong hệ thống.',
+          }}
           scroll={{ x: 1100 }}
           rowSelection={{
             selectedRowKeys,
@@ -497,9 +511,9 @@ export function InvoiceListPage() {
       </Card>
 
       <Modal
-        title="Xác nhận xóa hóa đơn"
+        title={<DangerModalTitle>Xóa hóa đơn</DangerModalTitle>}
         open={deleteTarget !== null}
-        okText="Xác nhận xóa"
+        okText="Xóa hóa đơn"
         okButtonProps={{ danger: true, loading: softDeleteMutation.isPending }}
         cancelText="Hủy"
         onOk={() => void handleConfirmSoftDelete()}
@@ -510,15 +524,15 @@ export function InvoiceListPage() {
       >
         {deleteTarget && (
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Typography.Paragraph style={{ marginBottom: 0 }}>
-              Hóa đơn{' '}
-              <Typography.Text strong>
-                {deleteTarget.templateCode}
-                {deleteTarget.serialCode} — {deleteTarget.invoiceNumber}
-              </Typography.Text>{' '}
-              ({deleteTarget.sellerName}) sẽ được gỡ khỏi danh sách theo dõi và báo cáo. Tệp gốc cùng lịch sử thao tác
-              vẫn được hệ thống lưu trữ an toàn để phục vụ đối chiếu khi cần.
-            </Typography.Paragraph>
+            <ActionImpact
+              tone="danger"
+              target={`${deleteTarget.templateCode}${deleteTarget.serialCode} — ${deleteTarget.invoiceNumber} (${deleteTarget.sellerName})`}
+              consequences={[
+                'Hóa đơn bị gỡ khỏi danh sách theo dõi, báo cáo tổng hợp và bảng kê Excel.',
+                'Tệp gốc XML/PDF và toàn bộ lịch sử thao tác vẫn được lưu trữ để tra soát.',
+                'Chỉ Quản trị viên có thể khôi phục lại hóa đơn này.',
+              ]}
+            />
             <Form<SoftDeleteFormValues> form={deleteForm} layout="vertical">
               <Form.Item
                 label="Lý do xóa (bắt buộc)"

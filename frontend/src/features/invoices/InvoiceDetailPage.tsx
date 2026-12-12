@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -23,6 +23,7 @@ import {
   Descriptions,
   Form,
   Input,
+  Select,
   InputNumber,
   Modal,
   Row,
@@ -37,6 +38,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
 import { invoicesApi } from '../../api/endpoints/invoices';
+import { ActionImpact, DangerModalTitle } from '../../components/ActionImpact';
 import { MaskedField } from '../../components/MaskedField';
 import {
   AuditCheckStatusBadge,
@@ -45,9 +47,11 @@ import {
   LifecycleStatusBadge,
   getAuditCheckLabel,
 } from '../../components/StatusBadge';
+import { TableToolbar, filteredEmptyText } from '../../components/TableToolbar';
 import { useAuth } from '../../context/AuthContext';
 import { AuditHistoryCard } from './AuditHistoryCard';
-import type { AuditCheckDto, InvoiceFileDto, InvoiceItemDto, ManualKeyRequest } from '../../types';
+import type { AuditCheckDto, InvoiceFileDto, InvoiceFileType, InvoiceItemDto, ManualKeyRequest } from '../../types';
+import { matchesOption, matchesSearch } from '../../utils/tableSearch';
 import {
   formatAuditDetailEntries,
   translateAuditCheckMessage,
@@ -106,6 +110,10 @@ export function InvoiceDetailPage() {
   const [pdfPreviewFile, setPdfPreviewFile] = useState<InvoiceFileDto | null>(null);
   const [pdfPreviewLoading, setPdfPreviewLoading] = useState(false);
   const [pdfPreviewError, setPdfPreviewError] = useState<string | null>(null);
+  const [itemSearch, setItemSearch] = useState('');
+  const [itemVatRate, setItemVatRate] = useState<string | undefined>(undefined);
+  const [fileSearch, setFileSearch] = useState('');
+  const [fileType, setFileType] = useState<InvoiceFileType | undefined>(undefined);
 
   useEffect(() => {
     return () => {
@@ -142,6 +150,33 @@ export function InvoiceDetailPage() {
       });
     }
   }, [invoice, manualForm]);
+
+  const items = invoice?.items;
+  const vatRateOptions = useMemo(
+    () =>
+      Array.from(new Set((items ?? []).map((item) => item.vatRate).filter((v): v is string => Boolean(v))))
+        .sort((a, b) => a.localeCompare(b, 'vi'))
+        .map((value) => ({ value, label: `Thuế suất ${value}` })),
+    [items],
+  );
+  const filteredItems = useMemo(
+    () =>
+      (items ?? []).filter(
+        (item) =>
+          matchesSearch(itemSearch, item.itemName, item.itemCode) && matchesOption(itemVatRate, item.vatRate ?? undefined),
+      ),
+    [items, itemSearch, itemVatRate],
+  );
+  const isFilteringItems = itemSearch.trim().length > 0 || itemVatRate !== undefined;
+  const files = invoice?.files;
+  const filteredFiles = useMemo(
+    () =>
+      (files ?? []).filter(
+        (file) =>
+          matchesSearch(fileSearch, file.originalFilename, file.uploadedBy) && matchesOption(fileType, file.fileType),
+      ),
+    [files, fileSearch, fileType],
+  );
 
   const retryMutation = useMutation({
     mutationFn: () => invoicesApi.retryChecks(id!),
@@ -819,32 +854,91 @@ export function InvoiceDetailPage() {
       </Card>
 
       <Card title={`Chi tiết hàng hóa, dịch vụ (${invoice.items.length} dòng)`}>
+        <TableToolbar
+          searchValue={itemSearch}
+          onSearchChange={setItemSearch}
+          searchPlaceholder="Tìm tên hoặc mã hàng hóa"
+          hasActiveFilters={itemVatRate !== undefined}
+          onReset={() => {
+            setItemSearch('');
+            setItemVatRate(undefined);
+          }}
+          shownCount={filteredItems.length}
+          totalCount={invoice.items.length}
+          filters={
+            <Select<string>
+              allowClear
+              placeholder="Mọi thuế suất"
+              options={vatRateOptions}
+              value={itemVatRate}
+              onChange={setItemVatRate}
+              disabled={vatRateOptions.length === 0}
+              style={{ width: 170 }}
+            />
+          }
+        />
         <Table<InvoiceItemDto>
           rowKey="id"
           columns={itemColumns}
-          dataSource={invoice.items}
-          pagination={false}
+          dataSource={filteredItems}
+          pagination={filteredItems.length > 50 ? { pageSize: 50 } : false}
           size="small"
           scroll={{ x: 960 }}
-          locale={{ emptyText: 'Chưa có dữ liệu chi tiết hàng hóa (cần tệp XML gốc)' }}
+          locale={{
+            emptyText: filteredEmptyText(
+              isFilteringItems,
+              'Chưa có dữ liệu chi tiết hàng hóa (cần tệp XML gốc).',
+            ),
+          }}
         />
       </Card>
 
       <Card title={`Tệp lưu trữ gốc (${invoice.files.length} tệp)`}>
+        <TableToolbar
+          searchValue={fileSearch}
+          onSearchChange={setFileSearch}
+          searchPlaceholder="Tìm theo tên tệp hoặc người tải lên"
+          hasActiveFilters={fileType !== undefined}
+          onReset={() => {
+            setFileSearch('');
+            setFileType(undefined);
+          }}
+          shownCount={filteredFiles.length}
+          totalCount={invoice.files.length}
+          filters={
+            <Select<InvoiceFileType>
+              allowClear
+              placeholder="Mọi loại tệp"
+              options={[
+                { value: 'XML', label: 'Tệp XML gốc' },
+                { value: 'PDF', label: 'Tệp PDF' },
+              ]}
+              value={fileType}
+              onChange={setFileType}
+              style={{ width: 160 }}
+            />
+          }
+        />
         <Table<InvoiceFileDto>
           rowKey="id"
           columns={fileColumns}
-          dataSource={invoice.files}
+          dataSource={filteredFiles}
           pagination={false}
           size="small"
           scroll={{ x: 800 }}
+          locale={{
+            emptyText: filteredEmptyText(
+              fileSearch.trim().length > 0 || fileType !== undefined,
+              'Hóa đơn chưa có tệp lưu trữ nào.',
+            ),
+          }}
         />
       </Card>
 
       <Modal
-        title="Xác nhận xóa hóa đơn"
+        title={<DangerModalTitle>Xóa hóa đơn</DangerModalTitle>}
         open={deleteModalOpen}
-        okText="Xác nhận xóa"
+        okText="Xóa hóa đơn"
         okButtonProps={{ danger: true, loading: softDeleteMutation.isPending }}
         cancelText="Hủy"
         onOk={() => void handleConfirmDelete()}
@@ -854,15 +948,15 @@ export function InvoiceDetailPage() {
         }}
       >
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-          <Typography.Paragraph style={{ marginBottom: 0 }}>
-            Hóa đơn{' '}
-            <Typography.Text strong>
-              {invoice.templateCode}
-              {invoice.serialCode} — {invoice.invoiceNumber}
-            </Typography.Text>{' '}
-            ({invoice.sellerName}) sẽ được gỡ khỏi danh sách theo dõi và báo cáo. Tệp gốc cùng lịch sử thao tác vẫn
-            được hệ thống lưu trữ an toàn để phục vụ đối chiếu khi cần.
-          </Typography.Paragraph>
+          <ActionImpact
+            tone="danger"
+            target={`${invoice.templateCode}${invoice.serialCode} — ${invoice.invoiceNumber} (${invoice.sellerName})`}
+            consequences={[
+              'Hóa đơn bị gỡ khỏi danh sách theo dõi, báo cáo tổng hợp và bảng kê Excel.',
+              'Tệp gốc XML/PDF và toàn bộ lịch sử thao tác vẫn được lưu trữ để tra soát.',
+              'Chỉ Quản trị viên có thể khôi phục lại hóa đơn này.',
+            ]}
+          />
           <Form<SoftDeleteFormValues> form={deleteForm} layout="vertical">
             <Form.Item
               label="Lý do xóa (bắt buộc)"
