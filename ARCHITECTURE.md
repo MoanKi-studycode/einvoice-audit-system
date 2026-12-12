@@ -69,6 +69,7 @@ flowchart LR
 * **MATH check: discount lines and VAT-rate summary (Issue #19).** A commercial-discount line (`TChat=3`) lowers the taxable base by `|ThTien|`; when it carries its own `TThue` (whatever its sign), `|TThue|` is subtracted from the line-VAT sum and checked against `|ThTien| × TSuat`. Lines are grouped by normalized `TSuat` (discount lines count negative) and each group is compared with the matching `<THTTLTSuat><LTSuat>` row (`ThTien`, `TThue`); a difference, or a summary row with no matching lines, fails with `VAT_RATE_SUMMARY_MISMATCH`. Aggregate comparisons (line-VAT total, per-rate groups) allow `max(tolerance, ceil(lines × 0.5))` đồng, because every line is rounded separately. A single-rate invoice with an invoice-level discount (`TTCKTMai`) may also declare the summary net of that discount. The rate check is skipped when a taxable line has no `TSuat`. `details.vatRateSummary` is `MATCHED`, `MISMATCHED`, `SKIPPED` or `NOT_PRESENT`.
 * **Exceptions.**
   * `audit_logs` is append-only: rows are never updated or deleted, so it keeps its own `created_at` and `user_id` and has no `deleted`/`updated_*` columns.
+  * `login_throttles` holds failed-login counters (hashed keys, no e-mail or IP in clear). Rows idle for a day are hard-deleted; like the token deny-list it carries no business history.
   * `revoked_refresh_tokens` is a security deny-list, not business data. Rows whose `expires_at` has passed are hard-deleted in batches by `JwtTokenService` each time a refresh token is revoked. This is the only allowed hard delete; the rows carry no business history, and the table has no audit columns.
 
 ### 2.2 DDL
@@ -98,6 +99,8 @@ CREATE TABLE users (
     full_name VARCHAR(150) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'ACCOUNTANT', 'OWNER')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    session_version INTEGER NOT NULL DEFAULT 0,  -- embedded in JWT claim `sv`; +1 revokes every access/refresh token
+    sessions_revoked_at TIMESTAMPTZ,            -- last time all sessions were revoked
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_user UUID,
@@ -277,6 +280,16 @@ CREATE TABLE revoked_refresh_tokens (           -- exception: TTL deny-list, pur
 
 CREATE INDEX ix_revoked_refresh_tokens_expires_at ON revoked_refresh_tokens (expires_at);
 
+CREATE TABLE login_throttles (                  -- exception: security counters, purged one day after last use
+    throttle_key VARCHAR(80) PRIMARY KEY,       -- 'acct:' + sha256(email) or 'acip:' + sha256(email, ip); no PII stored
+    failure_count INTEGER NOT NULL CHECK (failure_count >= 0),
+    window_started_at TIMESTAMPTZ NOT NULL,
+    locked_until TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX ix_login_throttles_updated_at ON login_throttles (updated_at);
+
 CREATE TABLE audit_logs (                       -- exception: append-only, never updated or deleted
     id BIGSERIAL PRIMARY KEY,
     company_id UUID NOT NULL,
@@ -323,6 +336,15 @@ VN_CA_CERTS_PATH=/app/certs/vn-ca
 UPLOAD_MAX_FILE_MB=10
 UPLOAD_MAX_ZIP_UNCOMPRESSED_MB=50
 UPLOAD_MAX_ZIP_ENTRIES=200
+
+AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT_IP=5
+AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT=20
+AUTH_FAILED_LOGIN_WINDOW_MINUTES=15
+AUTH_LOGIN_LOCKOUT_MINUTES=15
+AUTH_LOGIN_RATE_LIMIT_PER_MINUTE=20
+AUTH_REFRESH_RATE_LIMIT_PER_MINUTE=60
+AUTH_SESSION_CACHE_SECONDS=30
+TRUSTED_PROXIES=172.28.0.10
 ```
 
 ## 4. API Endpoints Specification (`/api/v1`)
@@ -331,9 +353,16 @@ UPLOAD_MAX_ZIP_ENTRIES=200
 
 | Method | Route | Request | Response (`200 OK`) | Errors |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/login` | `{ "email": "...", "password": "..." }` | `{ "accessToken": "...", "expiresIn": 1800, "user": { "id", "fullName", "role" } }` + `Set-Cookie: refreshToken` (`HttpOnly; Secure; SameSite=Strict`) | `401` Invalid credentials |
-| `POST` | `/api/v1/auth/refresh` | Cookie `refreshToken` | `{ "accessToken": "...", "expiresIn": 1800 }` | `401` Expired/Revoked |
+| `POST` | `/api/v1/auth/login` | `{ "email": "...", "password": "..." }` | `{ "accessToken": "...", "expiresIn": 1800, "user": { "id", "fullName", "role" } }` + `Set-Cookie: refreshToken` (`HttpOnly; Secure; SameSite=Strict`) | `401` `INVALID_CREDENTIALS`; `429` `LOGIN_TEMPORARILY_LOCKED` / `RATE_LIMITED` + `Retry-After` |
+| `POST` | `/api/v1/auth/refresh` | Cookie `refreshToken` | `{ "accessToken": "...", "expiresIn": 1800 }` | `401` `INVALID_REFRESH_TOKEN` / `SESSION_REVOKED` / `REFRESH_TOKEN_REUSED` / `USER_INACTIVE`; `429` `RATE_LIMITED` |
 | `POST` | `/api/v1/auth/logout` | Cookie `refreshToken` | `204 No Content` | — |
+
+**Session security (Issue #17).**
+* **Refresh token rotation is atomic.** `/refresh` consumes the presented token with `INSERT INTO revoked_refresh_tokens ... ON CONFLICT (jti) DO NOTHING`; only the request that inserts the row gets new tokens. A request whose insert affects no row presented a token that was already used (parallel replay, replay after logout or a stolen cookie). It is answered `401 REFRESH_TOKEN_REUSED`, `users.session_version` is incremented (every access and refresh token of the account becomes invalid, including the one just issued to the winning request), and an `audit_logs` row `REFRESH_TOKEN_REUSE` is written. The web client already serializes refresh calls per tab.
+* **Session version.** Access and refresh tokens carry the claim `sv = users.session_version`. `JwtBearerEvents.OnTokenValidated` rejects a token when the user no longer exists, is inactive or soft-deleted, belongs to another company, has another role, or has a different `session_version` (`401 SESSION_REVOKED`). The check reads a per-user snapshot from `IMemoryCache` (`AUTH_SESSION_CACHE_SECONDS`, default 30 s); every admin change to a user evicts it, so on a single API instance the effect is immediate. With several instances, the cache duration is the longest delay.
+* **Admin actions revoke sessions.** Locking a user, changing the role, resetting the password or soft-deleting the user (`DELETE /admin/users/{id}`) increments `session_version` and sets `sessions_revoked_at`, which revokes every active refresh token as well.
+* **Brute-force protection.** ASP.NET Core rate limiting (fixed window per client IP: `AUTH_LOGIN_RATE_LIMIT_PER_MINUTE` for `/login`, `AUTH_REFRESH_RATE_LIMIT_PER_MINUTE` for `/refresh`) answers `429 RATE_LIMITED`. Failed logins are also counted in `login_throttles` per account+IP (`AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT_IP`) and per account (`AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT`) within `AUTH_FAILED_LOGIN_WINDOW_MINUTES`. Past either limit, login is refused with `429 LOGIN_TEMPORARILY_LOCKED` and `Retry-After` for `AUTH_LOGIN_LOCKOUT_MINUTES`, before the password is checked. Unknown, inactive and existing accounts are counted and answered the same way, so the response does not reveal whether an e-mail exists. A successful login clears both counters. The per-account limit stops distributed guessing, at the cost that an attacker can delay a victim's login for one lockout period.
+* **Client IP.** Rate limits and counters use the IP from `X-Forwarded-For` only when the request comes from a proxy listed in `TRUSTED_PROXIES` or `TRUSTED_PROXY_NETWORKS`. Docker Compose pins the frontend nginx container to `FRONTEND_PROXY_IP` on the `edge` network for this.
 
 ### 4.2 Ingestion & Invoice Management
 
@@ -384,4 +413,5 @@ UPLOAD_MAX_ZIP_ENTRIES=200
 | `GET` | `/api/v1/reports/export-excel` | Query: `direction`, `fromDate`, `toDate`, `onlyVerified=true` | `200 OK` `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
 | `GET/PUT` | `/api/v1/admin/company` | Company profile + `settingsJson` | `200 OK` (`ADMIN` only) |
 | `GET/POST/PATCH` | `/api/v1/admin/users` | User CRUD + Role assignment | `200 OK` (`ADMIN` only) |
+| `DELETE` | `/api/v1/admin/users/{id}` | `{ "reason": "..." }` soft-deletes the user (`deleted = true`, `is_active = false`) and revokes all sessions | `204 No Content` (`ADMIN` only) |
 | `GET` | `/api/v1/admin/audit-logs` | Query: `action`, `userId`, `fromDate`, `toDate`, `page` | `200 OK` Paginated immutable logs (`ADMIN` only) |
