@@ -40,19 +40,18 @@ export function AppLayout() {
     ];
 
     if (canWrite) {
-      items.push(
-        {
-          key: '/upload',
-          icon: <CloudUploadOutlined />,
-          label: 'Tải lên hóa đơn',
-        },
-        {
-          key: '/reconciliation',
-          icon: <AuditOutlined />,
-          label: 'Đối chiếu CQT',
-        },
-      );
+      items.push({
+        key: '/upload',
+        icon: <CloudUploadOutlined />,
+        label: 'Tải lên hóa đơn',
+      });
     }
+
+    items.push({
+      key: '/reconciliation',
+      icon: <AuditOutlined />,
+      label: canWrite ? 'Đối chiếu CQT' : 'Kết quả đối chiếu CQT',
+    });
 
     if (isAdmin) {
       items.push({
@@ -129,7 +128,6 @@ export function AppLayout() {
       key: 'logout',
       icon: <LogoutOutlined />,
       label: 'Đăng xuất',
-      danger: true,
       onClick: () => {
         void handleLogout();
       },

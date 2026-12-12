@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button, Result, Spin } from 'antd';
 import { useAuth } from '../context/AuthContext';
 import type { UserRole } from '../types';
@@ -12,6 +12,7 @@ interface ProtectedRouteProps {
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const { isAuthenticated, isInitializing, user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
 
   if (isInitializing) {
     return (
@@ -32,7 +33,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
         title="403 — Không có quyền truy cập"
         subTitle="Tài khoản của bạn không được cấp quyền sử dụng chức năng này."
         extra={
-          <Button type="primary" href="/reports">
+          <Button type="primary" onClick={() => navigate('/reports', { replace: true })}>
             Quay về Tổng quan
           </Button>
         }

@@ -42,7 +42,7 @@ export function App() {
             <Route
               path="/reconciliation"
               element={
-                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT']}>
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT', 'OWNER']}>
                   <ReconciliationPage />
                 </ProtectedRoute>
               }
