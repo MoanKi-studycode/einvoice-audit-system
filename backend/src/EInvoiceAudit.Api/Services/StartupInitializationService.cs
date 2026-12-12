@@ -1,6 +1,5 @@
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace EInvoiceAudit.Api.Services;
 
@@ -33,11 +32,8 @@ public sealed class StartupInitializationService : IHostedService
         try
         {
             using var scope = _scopeFactory.CreateScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await dbContext.Database.MigrateAsync(cancellationToken);
-
-            var seeder = scope.ServiceProvider.GetRequiredService<DbSeeder>();
-            await seeder.SeedAsync(cancellationToken);
+            var initializer = scope.ServiceProvider.GetRequiredService<DatabaseInitializer>();
+            await initializer.InitializeAsync(cancellationToken);
         }
         catch (Exception ex)
         {
