@@ -1,7 +1,8 @@
+using EInvoiceAudit.Application.Common.Models;
 using System.Text;
 using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 
 namespace EInvoiceAudit.UnitTests;
@@ -11,13 +12,19 @@ public class XmlInvoiceParserTests
     private readonly XmlInvoiceParser _parser = new();
 
     [Fact]
-    public void Parse_Real_Misa_CashRegister_Xml_Or_Fallback_Should_Extract_All_Fields_As_Decimal()
+    public void Parse_Generated_Misa_CashRegister_Xml_Should_Extract_All_Fields_As_Decimal()
     {
-        var bytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml")
-            ?? SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
+        AssertMisaCashRegister913(_parser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes));
+    }
 
-        var invoice = _parser.Parse(bytes);
+    [SampleDataFact("2C26MYY_00000913.xml")]
+    public void Parse_Real_Misa_CashRegister_Xml_Should_Extract_All_Fields_As_Decimal()
+    {
+        AssertMisaCashRegister913(_parser.Parse(SampleData.Read("2C26MYY_00000913.xml")));
+    }
 
+    private static void AssertMisaCashRegister913(ParsedInvoice invoice)
+    {
         invoice.TemplateCode.Should().Be("2");
         invoice.SerialCode.Should().Be("C26MYY");
         invoice.InvoiceNumber.Should().Be("00000913");
@@ -36,16 +43,10 @@ public class XmlInvoiceParserTests
         invoice.HasTaxAuthoritySignature.Should().BeFalse();
     }
 
-    [Fact]
-    public void Parse_Real_Viettel_Xml_When_Available_Should_Extract_Vat_And_Totals()
+    [SampleDataFact("k058_gmts_lanltn-1026-K26DAB66606012.xml")]
+    public void Parse_Real_Viettel_Xml_Should_Extract_Vat_And_Totals()
     {
-        var bytes = SampleDataLocator.TryReadBytes("k058_gmts_lanltn-1026-K26DAB66606012.xml");
-        if (bytes is null)
-        {
-            return;
-        }
-
-        var invoice = _parser.Parse(bytes);
+        var invoice = _parser.Parse(SampleData.Read("k058_gmts_lanltn-1026-K26DAB66606012.xml"));
 
         invoice.TemplateCode.Should().Be("1");
         invoice.SerialCode.Should().Be("K26DAB");

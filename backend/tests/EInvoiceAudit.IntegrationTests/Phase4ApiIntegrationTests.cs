@@ -3,7 +3,6 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using ClosedXML.Excel;
 using EInvoiceAudit.Application.DTOs;
@@ -11,6 +10,7 @@ using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.Persistence;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,10 +34,10 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         Guid testCompanyId = Guid.Empty;
         Guid testUserId = Guid.Empty;
         var testEmail = $"upload-e2e-{Guid.NewGuid():N}@local.test";
-        var sampleXml913 = ReadSampleFile("2C26MYY_00000913.xml");
-        var samplePdf913 = ReadSampleFile("2C26MYY_00000913.pdf");
-        var sampleXml914 = ReadSampleFile("2C26MYY_00000914.xml");
-        var samplePdf914 = ReadSampleFile("2C26MYY_00000914.pdf");
+        var sampleXml913 = SyntheticCashRegisterInvoice.Invoice913.Xml;
+        var samplePdf913 = SyntheticCashRegisterInvoice.Invoice913.Pdf;
+        var sampleXml914 = SyntheticCashRegisterInvoice.Invoice914.Xml;
+        var samplePdf914 = SyntheticCashRegisterInvoice.Invoice914.Pdf;
 
         var createdInvoiceIds = new List<Guid>();
         var createdCacheTaxCodes = new List<string>();
@@ -155,7 +155,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var invoice914Id = zipUploadResult.Processed[0].InvoiceId;
             createdInvoiceIds.Add(invoice914Id);
 
-            var blankPdfBytes = CreateBlankScannedPdf();
+            var blankPdfBytes = InvoicePdfFactory.CreateBlankScannedPdf();
             var scannedResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
@@ -258,8 +258,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 adminToken);
             retryResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            var samplePdf915 = ReadSampleFile("2C26MYY_00000915.pdf");
-            var sampleXml915 = ReadSampleFile("2C26MYY_00000915.xml");
+            var samplePdf915 = SyntheticCashRegisterInvoice.Invoice915.Pdf;
+            var sampleXml915 = SyntheticCashRegisterInvoice.Invoice915.Xml;
             var pdf915Resp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
@@ -346,8 +346,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         Guid testCompanyId = Guid.Empty;
         Guid testUserId = Guid.Empty;
         var testEmail = $"reupload-e2e-{Guid.NewGuid():N}@local.test";
-        var sampleXml913 = ReadSampleFile("2C26MYY_00000913.xml");
-        var samplePdf913 = ReadSampleFile("2C26MYY_00000913.pdf");
+        var sampleXml913 = SyntheticCashRegisterInvoice.Invoice913.Xml;
+        var samplePdf913 = SyntheticCashRegisterInvoice.Invoice913.Pdf;
 
         var createdInvoiceIds = new List<Guid>();
         var seededCache = false;
@@ -673,7 +673,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var getSessionResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/reconciliation/sessions/{result.SessionId}", adminToken);
             getSessionResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            var sampleXml913 = ReadSampleFile("2C26MYY_00000913.xml");
+            var sampleXml913 = SyntheticCashRegisterInvoice.Invoice913.Xml;
             byte[] gdtZipBytes;
             using (var zipMs = new MemoryStream())
             {
@@ -958,8 +958,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000913.xml", ReadSampleFile("2C26MYY_00000913.xml"), "application/xml"),
-                ("2C26MYY_00000913.pdf", ReadSampleFile("2C26MYY_00000913.pdf"), "application/pdf"));
+                ("2C26MYY_00000913.xml", SyntheticCashRegisterInvoice.Invoice913.Xml, "application/xml"),
+                ("2C26MYY_00000913.pdf", SyntheticCashRegisterInvoice.Invoice913.Pdf, "application/pdf"));
             pairResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var pairResult = await pairResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
             var pairedInvoiceId = pairResult!.Processed.Select(p => p.InvoiceId).Distinct().Single();
@@ -1030,7 +1030,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000914.pdf", ReadSampleFile("2C26MYY_00000914.pdf"), "application/pdf"));
+                ("2C26MYY_00000914.pdf", SyntheticCashRegisterInvoice.Invoice914.Pdf, "application/pdf"));
             var pdfOnlyResult = await pdfOnlyResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
             pdfOnlyResult!.Processed[0].AuditStatus.Should().Be("PENDING_XML");
             var pendingInvoiceId = pdfOnlyResult.Processed[0].InvoiceId;
@@ -1041,7 +1041,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 adminToken,
                 pendingInvoiceId,
                 "2C26MYY_00000914.xml",
-                ReadSampleFile("2C26MYY_00000914.xml"));
+                SyntheticCashRegisterInvoice.Invoice914.Xml);
             attachResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var attached = await attachResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
             attached!.AuditChecks.Should().HaveCount(6);
@@ -1292,55 +1292,11 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         await db.SaveChangesAsync();
     }
 
-    private static byte[] ReadSampleFile(string fileName)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var candidate = Path.Combine(dir.FullName, "sample-data", fileName);
-            if (File.Exists(candidate))
-            {
-                return File.ReadAllBytes(candidate);
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException($"Sample data file '{fileName}' was not found.");
-    }
-
     private static async Task WriteZipEntryAsync(ZipArchive archive, string entryName, byte[] data)
     {
         var entry = archive.CreateEntry(entryName);
         await using var s = entry.Open();
         await s.WriteAsync(data);
-    }
-
-    private static byte[] CreateBlankScannedPdf()
-    {
-        var sb = new StringBuilder();
-        sb.Append("%PDF-1.4\n");
-        var offsets = new List<int>();
-        void AddObject(int id, string body)
-        {
-            offsets.Add(Encoding.ASCII.GetByteCount(sb.ToString()));
-            sb.Append($"{id} 0 obj\n{body}\nendobj\n");
-        }
-
-        AddObject(1, "<< /Type /Catalog /Pages 2 0 R >>");
-        AddObject(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-        AddObject(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>");
-        AddObject(4, "<< /Length 0 >>\nstream\n\nendstream");
-
-        var xrefOffset = Encoding.ASCII.GetByteCount(sb.ToString());
-        sb.Append($"xref\n0 {offsets.Count + 1}\n0000000000 65535 f \n");
-        foreach (var offset in offsets)
-        {
-            sb.Append($"{offset:D10} 00000 n \n");
-        }
-
-        sb.Append($"trailer\n<< /Size {offsets.Count + 1} /Root 1 0 R >>\nstartxref\n{xrefOffset}\n%%EOF\n");
-        return Encoding.ASCII.GetBytes(sb.ToString());
     }
 
     private static async Task<string> LoginAndGetAccessTokenAsync(HttpClient client, string email, string password)

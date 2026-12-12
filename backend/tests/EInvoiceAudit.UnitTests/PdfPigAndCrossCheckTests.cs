@@ -2,7 +2,7 @@ using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.Pdf;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -15,35 +15,23 @@ public class PdfPigAndCrossCheckTests
     private readonly XmlInvoiceParser _xmlParser = new();
 
     [Fact]
+    public void Extract_And_CrossCheck_Generated_Text_Pdf_With_Xml_Should_Pass()
+    {
+        var invoice = SyntheticCashRegisterInvoice.Invoice913;
+
+        AssertMisaPdfMatchesXml(_extractor.Extract(invoice.Pdf), _xmlParser.Parse(invoice.Xml));
+    }
+
+    [SampleDataFact("2C26MYY_00000913.pdf", "2C26MYY_00000913.xml")]
     public void Extract_And_CrossCheck_Real_Misa_Pdf_With_Xml_Should_Pass()
     {
-        var pdfBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.pdf");
-        var xmlBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml");
+        AssertMisaPdfMatchesXml(
+            _extractor.Extract(SampleData.Read("2C26MYY_00000913.pdf")),
+            _xmlParser.Parse(SampleData.Read("2C26MYY_00000913.xml")));
+    }
 
-        PdfExtractionResult pdfResult;
-        ParsedInvoice xmlInvoice;
-
-        if (pdfBytes is not null && xmlBytes is not null)
-        {
-            pdfResult = _extractor.Extract(pdfBytes);
-            xmlInvoice = _xmlParser.Parse(xmlBytes);
-        }
-        else
-        {
-            const string sampleText = """
-                HỘ KINH DOANH LẠI THỊ NGỌC LAN
-                Mã số thuế: 056169000243
-                Ngày 25 tháng 11 năm 2026
-                Mã CQT: M2-26-76AH1-00003000992
-                Ký hiệu: 2C26MYY
-                Số: 00000913
-                Cộng tiền bán hàng hóa, dịch vụ: 300.000
-                Mã tra cứu: DQFVHEAR9WAJ
-                """;
-            pdfResult = PdfPigInvoiceExtractor.ParseFromText(sampleText);
-            xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes);
-        }
-
+    private void AssertMisaPdfMatchesXml(PdfExtractionResult pdfResult, ParsedInvoice xmlInvoice)
+    {
         pdfResult.HasExtractableText.Should().BeTrue();
         pdfResult.HasPairingKey.Should().BeTrue();
         pdfResult.SellerTaxCode.Should().Be("056169000243");
@@ -98,7 +86,7 @@ public class PdfPigAndCrossCheckTests
     [Fact]
     public void Extract_Scanned_Blank_Pdf_Should_Not_Crash_And_Route_To_ManualReview()
     {
-        var scannedPdfBytes = SignedInvoiceXmlFactory.CreateBlankScannedPdf();
+        var scannedPdfBytes = InvoicePdfFactory.CreateBlankScannedPdf();
         var pdfResult = _extractor.Extract(scannedPdfBytes);
 
         pdfResult.HasExtractableText.Should().BeFalse();

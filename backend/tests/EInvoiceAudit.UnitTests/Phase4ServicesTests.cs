@@ -14,7 +14,7 @@ using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.Security;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;

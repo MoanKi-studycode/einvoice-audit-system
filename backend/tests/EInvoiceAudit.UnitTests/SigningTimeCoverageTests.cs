@@ -2,7 +2,7 @@ using System.Security.Cryptography.X509Certificates;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -31,10 +31,19 @@ public sealed class SigningTimeCoverageTests
     }
 
     [Fact]
+    public void Generated_Misa_Invoice_Should_Locate_SigningTime_Inside_Referenced_Object()
+    {
+        AssertSigningTimeInsideReferencedObject(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes);
+    }
+
+    [SampleDataFact("2C26MYY_00000913.xml")]
     public void Real_Misa_Invoice_Should_Locate_SigningTime_Inside_Referenced_Object()
     {
-        var xmlBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml")
-            ?? SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
+        AssertSigningTimeInsideReferencedObject(SampleData.Read("2C26MYY_00000913.xml"));
+    }
+
+    private static void AssertSigningTimeInsideReferencedObject(byte[] xmlBytes)
+    {
         var document = SecureXmlLoader.Load(xmlBytes);
         var sellerSignature = XmlNodeHelpers.FindSignature(
             XmlNodeHelpers.Child(XmlNodeHelpers.Child(XmlNodeHelpers.FindInvoiceRoot(document), "DSCKS"), "NBan"))!;

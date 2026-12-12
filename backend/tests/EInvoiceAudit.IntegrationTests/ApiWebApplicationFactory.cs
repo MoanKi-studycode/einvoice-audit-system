@@ -1,6 +1,7 @@
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Domain.ValueObjects;
+using EInvoiceAudit.TestFixtures;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -17,12 +18,14 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
 {
     public const string TestClientIpHeader = "X-Test-Client-IP";
 
+    private readonly string _trustedCaDirectory = Path.Combine(Path.GetTempPath(), "einvoice-it-ca-" + Guid.NewGuid().ToString("N"));
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         IntegrationInfrastructure.EnsureAvailable();
         builder.UseEnvironment("Development");
 
-        var vnCaCertsPath = LocateVnCaCertsDirectory();
+        var vnCaCertsPath = PrepareTrustedCaDirectory();
         builder.ConfigureAppConfiguration((_, configBuilder) =>
         {
             var overrides = new Dictionary<string, string?>
@@ -35,10 +38,7 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
             {
                 overrides[key] = value;
             }
-            if (vnCaCertsPath is not null)
-            {
-                overrides["VN_CA_CERTS_PATH"] = vnCaCertsPath;
-            }
+            overrides["VN_CA_CERTS_PATH"] = vnCaCertsPath;
 
             configBuilder.AddInMemoryCollection(overrides);
         });
@@ -58,6 +58,32 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
 
     protected virtual IReadOnlyDictionary<string, string?> AdditionalConfiguration() =>
         new Dictionary<string, string?>();
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing && Directory.Exists(_trustedCaDirectory))
+        {
+            Directory.Delete(_trustedCaDirectory, recursive: true);
+        }
+    }
+
+    private string PrepareTrustedCaDirectory()
+    {
+        Directory.CreateDirectory(_trustedCaDirectory);
+        if (LocateVnCaCertsDirectory() is { } repositoryCaDirectory)
+        {
+            foreach (var source in Directory.EnumerateFiles(repositoryCaDirectory, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(_trustedCaDirectory, Path.GetRelativePath(repositoryCaDirectory, source));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(source, target);
+            }
+        }
+
+        File.WriteAllBytes(Path.Combine(_trustedCaDirectory, "einvoice-audit-test-root.cer"), TestPki.SharedRootCertificateBytes);
+        return _trustedCaDirectory;
+    }
 
     private static string? LocateVnCaCertsDirectory()
     {

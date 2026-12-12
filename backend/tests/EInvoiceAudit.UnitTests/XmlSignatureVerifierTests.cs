@@ -3,7 +3,7 @@ using System.Text;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -30,11 +30,19 @@ public class XmlSignatureVerifierTests
     }
 
     [Fact]
+    public void Verify_Generated_Misa_CashRegister_Xml_Should_Pass_Signature_Map_12_To_10_And_Warn_Offline_Ca()
+    {
+        AssertMisaCashRegisterSignature(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes);
+    }
+
+    [SampleDataFact("2C26MYY_00000913.xml")]
     public void Verify_Real_Misa_CashRegister_Xml_Should_Pass_Signature_Map_12_To_10_And_Warn_Offline_Ca()
     {
-        var xmlBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml")
-            ?? SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
+        AssertMisaCashRegisterSignature(SampleData.Read("2C26MYY_00000913.xml"));
+    }
 
+    private void AssertMisaCashRegisterSignature(byte[] xmlBytes)
+    {
         var invoice = _parser.Parse(xmlBytes);
         var verifier = CreateVerifier();
 
@@ -52,8 +60,7 @@ public class XmlSignatureVerifierTests
     [Fact]
     public void Verify_Tampered_TgTTTBSo_By_One_Digit_Must_Return_Signature_Fail()
     {
-        var originalBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml")
-            ?? SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
+        var originalBytes = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
 
         var originalXml = Encoding.UTF8.GetString(originalBytes);
         originalXml.Should().Contain("<TgTTTBSo>300000.000000</TgTTTBSo>");

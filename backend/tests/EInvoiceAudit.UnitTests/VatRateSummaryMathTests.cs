@@ -2,7 +2,7 @@ using System.Text;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 
 namespace EInvoiceAudit.UnitTests;
@@ -198,16 +198,10 @@ public class VatRateSummaryMathTests
         result.Check.Details!["violations"].Should().Contain("VAT_RATE_SUMMARY_MISMATCH: TSuat 8%");
     }
 
-    [Fact]
+    [SampleDataFact("k058_gmts_lanltn-1026-K26DAB66606012.xml")]
     public void Real_Viettel_Invoice_With_Rate_Summary_Should_Match()
     {
-        var bytes = SampleDataLocator.TryReadBytes("k058_gmts_lanltn-1026-K26DAB66606012.xml");
-        if (bytes is null)
-        {
-            return;
-        }
-
-        var parsed = _parser.Parse(bytes);
+        var parsed = _parser.Parse(SampleData.Read("k058_gmts_lanltn-1026-K26DAB66606012.xml"));
         parsed.Totals.VatRateSummaries.Should().ContainSingle();
         parsed.Totals.VatRateSummaries![0].VatRate.Should().Be("10%");
         parsed.Totals.VatRateSummaries[0].TaxableAmount.Should().Be(190000m);
