@@ -2,7 +2,7 @@ using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.Pdf;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -17,8 +17,8 @@ public class PdfPigAndCrossCheckTests
     [Fact]
     public void Extract_And_CrossCheck_Real_Misa_Pdf_With_Xml_Should_Pass()
     {
-        var pdfBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.pdf");
-        var xmlBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml");
+        var pdfBytes = SampleData.TryReadBytes("2C26MYY_00000913.pdf");
+        var xmlBytes = SampleData.TryReadBytes("2C26MYY_00000913.xml");
 
         PdfExtractionResult pdfResult;
         ParsedInvoice xmlInvoice;
@@ -98,7 +98,7 @@ public class PdfPigAndCrossCheckTests
     [Fact]
     public void Extract_Scanned_Blank_Pdf_Should_Not_Crash_And_Route_To_ManualReview()
     {
-        var scannedPdfBytes = SignedInvoiceXmlFactory.CreateBlankScannedPdf();
+        var scannedPdfBytes = InvoicePdfFactory.CreateBlankScannedPdf();
         var pdfResult = _extractor.Extract(scannedPdfBytes);
 
         pdfResult.HasExtractableText.Should().BeFalse();

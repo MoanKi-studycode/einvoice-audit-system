@@ -2,7 +2,7 @@ using System.Text;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 
 namespace EInvoiceAudit.UnitTests;
@@ -201,7 +201,7 @@ public class VatRateSummaryMathTests
     [Fact]
     public void Real_Viettel_Invoice_With_Rate_Summary_Should_Match()
     {
-        var bytes = SampleDataLocator.TryReadBytes("k058_gmts_lanltn-1026-K26DAB66606012.xml");
+        var bytes = SampleData.TryReadBytes("k058_gmts_lanltn-1026-K26DAB66606012.xml");
         if (bytes is null)
         {
             return;

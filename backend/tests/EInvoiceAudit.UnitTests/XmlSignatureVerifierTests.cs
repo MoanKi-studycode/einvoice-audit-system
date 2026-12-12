@@ -3,7 +3,7 @@ using System.Text;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -32,7 +32,7 @@ public class XmlSignatureVerifierTests
     [Fact]
     public void Verify_Real_Misa_CashRegister_Xml_Should_Pass_Signature_Map_12_To_10_And_Warn_Offline_Ca()
     {
-        var xmlBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml")
+        var xmlBytes = SampleData.TryReadBytes("2C26MYY_00000913.xml")
             ?? SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
 
         var invoice = _parser.Parse(xmlBytes);
@@ -52,7 +52,7 @@ public class XmlSignatureVerifierTests
     [Fact]
     public void Verify_Tampered_TgTTTBSo_By_One_Digit_Must_Return_Signature_Fail()
     {
-        var originalBytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml")
+        var originalBytes = SampleData.TryReadBytes("2C26MYY_00000913.xml")
             ?? SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
 
         var originalXml = Encoding.UTF8.GetString(originalBytes);

@@ -1,7 +1,7 @@
 using System.Text;
 using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Infrastructure.XmlAudit;
-using EInvoiceAudit.UnitTests.TestHelpers;
+using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
 
 namespace EInvoiceAudit.UnitTests;
@@ -13,7 +13,7 @@ public class XmlInvoiceParserTests
     [Fact]
     public void Parse_Real_Misa_CashRegister_Xml_Or_Fallback_Should_Extract_All_Fields_As_Decimal()
     {
-        var bytes = SampleDataLocator.TryReadBytes("2C26MYY_00000913.xml")
+        var bytes = SampleData.TryReadBytes("2C26MYY_00000913.xml")
             ?? SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
 
         var invoice = _parser.Parse(bytes);
@@ -39,7 +39,7 @@ public class XmlInvoiceParserTests
     [Fact]
     public void Parse_Real_Viettel_Xml_When_Available_Should_Extract_Vat_And_Totals()
     {
-        var bytes = SampleDataLocator.TryReadBytes("k058_gmts_lanltn-1026-K26DAB66606012.xml");
+        var bytes = SampleData.TryReadBytes("k058_gmts_lanltn-1026-K26DAB66606012.xml");
         if (bytes is null)
         {
             return;
