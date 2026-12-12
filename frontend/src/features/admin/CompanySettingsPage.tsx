@@ -187,7 +187,7 @@ export function CompanySettingsPage() {
           </Col>
           <Col xs={24}>
             <Form.Item
-              label="Che thông tin nhạy cảm (CCCD 12 số & STK ngân hàng) đối với vai trò Chủ doanh nghiệp"
+              label="Che thông tin nhạy cảm (CCCD 12 số & STK ngân hàng) đối với vai trò Quản lý (xem báo cáo)"
               name="maskSensitiveFieldsForOwner"
               valuePropName="checked"
             >

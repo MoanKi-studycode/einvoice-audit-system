@@ -97,15 +97,20 @@ export function DirectionBadge({ direction }: { direction: InvoiceDirection }) {
   return direction === 'INPUT' ? <Tag color="geekblue">Đầu vào</Tag> : <Tag color="green">Đầu ra</Tag>;
 }
 
+export const ROLE_LABELS: Readonly<Record<UserRole, string>> = {
+  ADMIN: 'Quản trị viên',
+  ACCOUNTANT: 'Kế toán',
+  OWNER: 'Quản lý (xem báo cáo)',
+};
+
+const ROLE_COLORS: Readonly<Record<UserRole, string>> = {
+  ADMIN: 'purple',
+  ACCOUNTANT: 'blue',
+  OWNER: 'gold',
+};
+
 export function RoleBadge({ role }: { role: UserRole }) {
-  switch (role) {
-    case 'ADMIN':
-      return <Tag color="red">Quản trị viên</Tag>;
-    case 'ACCOUNTANT':
-      return <Tag color="blue">Kế toán</Tag>;
-    case 'OWNER':
-      return <Tag color="gold">Chủ doanh nghiệp</Tag>;
-  }
+  return <Tag color={ROLE_COLORS[role]}>{ROLE_LABELS[role]}</Tag>;
 }
 
 export function getAuditCheckLabel(code: AuditCheckCode): string {
