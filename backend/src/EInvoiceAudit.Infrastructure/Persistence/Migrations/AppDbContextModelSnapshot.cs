@@ -848,9 +848,28 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("jti");
 
+                    b.Property<string>("ConsumerFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("consumer_fingerprint")
+                        .IsFixedLength();
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamptz")
                         .HasColumnName("expires_at");
+
+                    b.Property<string>("ReplacedByJti")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("replaced_by_jti");
+
+                    b.Property<DateTimeOffset?>("ReplacementExpiresAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("replacement_expires_at");
+
+                    b.Property<DateTimeOffset?>("ReplacementIssuedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("replacement_issued_at");
 
                     b.Property<DateTimeOffset>("RevokedAt")
                         .ValueGeneratedOnAdd()
