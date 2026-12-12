@@ -48,6 +48,13 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasDefaultValue(true)
             .IsRequired();
 
+        builder.Property(x => x.SessionVersion)
+            .HasDefaultValue(0)
+            .IsRequired();
+
+        builder.Property(x => x.SessionsRevokedAt)
+            .HasColumnType("timestamptz");
+
         builder.HasOne(x => x.Company)
             .WithMany(c => c.Users)
             .HasForeignKey(x => x.CompanyId)
