@@ -275,7 +275,11 @@ CREATE TABLE revoked_refresh_tokens (           -- exception: TTL deny-list, pur
     jti VARCHAR(64) PRIMARY KEY,
     user_id UUID NOT NULL,
     expires_at TIMESTAMPTZ NOT NULL,
-    revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    replaced_by_jti VARCHAR(64) NULL,              -- successor issued when this token was rotated
+    replacement_issued_at TIMESTAMPTZ NULL,
+    replacement_expires_at TIMESTAMPTZ NULL,
+    consumer_fingerprint CHAR(64) NULL             -- SHA-256(client IP + User-Agent) of the rotating request
 );
 
 CREATE INDEX ix_revoked_refresh_tokens_expires_at ON revoked_refresh_tokens (expires_at);
@@ -344,6 +348,7 @@ AUTH_LOGIN_LOCKOUT_MINUTES=15
 AUTH_LOGIN_RATE_LIMIT_PER_MINUTE=20
 AUTH_REFRESH_RATE_LIMIT_PER_MINUTE=60
 AUTH_SESSION_CACHE_SECONDS=30
+AUTH_REFRESH_REUSE_GRACE_SECONDS=5
 TRUSTED_PROXIES=172.28.0.10
 ```
 
@@ -359,6 +364,7 @@ TRUSTED_PROXIES=172.28.0.10
 
 **Session security (Issue #17).**
 * **Refresh token rotation is atomic.** `/refresh` consumes the presented token with `INSERT INTO revoked_refresh_tokens ... ON CONFLICT (jti) DO NOTHING`; only the request that inserts the row gets new tokens. A request whose insert affects no row presented a token that was already used (parallel replay, replay after logout or a stolen cookie). It is answered `401 REFRESH_TOKEN_REUSED`, `users.session_version` is incremented (every access and refresh token of the account becomes invalid, including the one just issued to the winning request), and an `audit_logs` row `REFRESH_TOKEN_REUSE` is written. The web client already serializes refresh calls per tab.
+* **Grace window for interrupted reloads.** When a browser reloads while a `/refresh` is in flight (F5 pressed twice), the server may rotate the token while the browser never receives the new cookie, so the next reload presents the consumed token again. The consuming row therefore records the successor (`replaced_by_jti`, its issue and expiry time) and a SHA-256 fingerprint of the client IP and User-Agent. A token that was already consumed is accepted again only when all of these hold: it was consumed less than `AUTH_REFRESH_REUSE_GRACE_SECONDS` ago (default 5 s, maximum 30, `0` disables), the client IP is known, the IP and User-Agent fingerprint matches, and the successor has not been used yet. The response then re-signs **the same successor** (same `jti`, issue and expiry time, so the token is byte-identical); no independent token chain is created, and parallel requests from the same browser all receive that one successor. A replay after the window, from another IP or browser, of an older generation (its successor was already rotated), or of a token revoked by logout still gets `401 REFRESH_TOKEN_REUSED` and revokes every session.
 * **Session version.** Access and refresh tokens carry the claim `sv = users.session_version`. `JwtBearerEvents.OnTokenValidated` rejects a token when the user no longer exists, is inactive or soft-deleted, belongs to another company, has another role, or has a different `session_version` (`401 SESSION_REVOKED`). The check reads a per-user snapshot from `IMemoryCache` (`AUTH_SESSION_CACHE_SECONDS`, default 30 s); every admin change to a user evicts it, so on a single API instance the effect is immediate. With several instances, the cache duration is the longest delay.
 * **Admin actions revoke sessions.** Locking a user, changing the role, resetting the password or soft-deleting the user (`DELETE /admin/users/{id}`) increments `session_version` and sets `sessions_revoked_at`, which revokes every active refresh token as well.
 * **Brute-force protection.** ASP.NET Core rate limiting (fixed window per client IP: `AUTH_LOGIN_RATE_LIMIT_PER_MINUTE` for `/login`, `AUTH_REFRESH_RATE_LIMIT_PER_MINUTE` for `/refresh`) answers `429 RATE_LIMITED`. Failed logins are also counted in `login_throttles` per account+IP (`AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT_IP`) and per account (`AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT`) within `AUTH_FAILED_LOGIN_WINDOW_MINUTES`. Past either limit, login is refused with `429 LOGIN_TEMPORARILY_LOCKED` and `Retry-After` for `AUTH_LOGIN_LOCKOUT_MINUTES`, before the password is checked. Unknown, inactive and existing accounts are counted and answered the same way, so the response does not reveal whether an e-mail exists. A successful login clears both counters. The per-account limit stops distributed guessing, at the cost that an attacker can delay a victim's login for one lockout period.
