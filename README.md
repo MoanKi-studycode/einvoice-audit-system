@@ -6,6 +6,7 @@
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![MinIO](https://img.shields.io/badge/MinIO-S3%20Storage-C72E49?logo=minio&logoColor=white)](https://min.io/)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![CI](https://github.com/MoanKi-studycode/einvoice-audit-system/actions/workflows/ci.yml/badge.svg)](https://github.com/MoanKi-studycode/einvoice-audit-system/actions/workflows/ci.yml)
 
 > **Hệ thống Kiểm tra, Xác thực Chữ ký số, Đối chiếu PDF ↔ XML & Lưu trữ Hóa đơn Điện tử** theo quy chuẩn Việt Nam (**Nghị định 123/2020/NĐ-CP**, **Thông tư 78/2021/TT-BTC**, Quyết định 1450/QĐ-TCT & 1510/QĐ-TCT).
 
@@ -38,23 +39,40 @@ Trong thực tế kế toán tại doanh nghiệp nhỏ và hộ kinh doanh ở 
 
 ### 2. Quy trình kiểm tra 5 lớp & Đối chiếu PDF ↔ XML
 Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập kèm bước đối chiếu bản hiển thị PDF:
-1. **Chữ ký số người bán (`SIGNATURE`):** Xác thực toàn vẹn toán học bằng `.NET Native Cryptography` (`SignedXml.CheckSignature` với `PreserveWhitespace = true` để bảo toàn chuẩn hóa C14N); xác thực thêm chữ ký `<CQT>` nếu có và không báo lỗi giả đối với hóa đơn máy tính tiền. Hỗ trợ ánh xạ CCCD 12 số của hộ kinh doanh với MST 10 số cũ trên chứng thư số (`MST_12_TO_10_MAPPED`).
-2. **Thời điểm ký số (`SIGNING_TIME`):** Đọc `<SigningTime>` không phụ thuộc namespace (`LocalName == "SigningTime"` để xử lý tình huống reset `xmlns=""` trong XML nhà cung cấp Việt Nam), đối chiếu hiệu lực `NotBefore ≤ SigningTime ≤ NotAfter` và tính hợp lý so với ngày lập hóa đơn (`NLap`).
-3. **Chuỗi chứng thư số CA Việt Nam (`CA_CHAIN`):** Kiểm tra `X509Chain` theo chế độ `X509ChainTrustMode.CustomRootTrust` sử dụng kho chứng thư công khai tại `certs/vn-ca/` tại đúng thời điểm ký (`VerificationTime = SigningTime`). Khi thiếu chứng thư CA nội bộ hoặc máy chủ OCSP/CRL ngoại tuyến, hệ thống ghi nhận `WARNING` (`CA_UNVERIFIED_OFFLINE`) thay vì báo sai lệch chữ ký.
-4. **Công thức kế toán & Thuế GTGT (`MATH`):** Sử dụng hoàn toàn kiểu `decimal` (`DECIMAL(18,2)` cho tiền tệ, `DECIMAL(18,6)` cho số lượng), kiểm tra thành tiền từng dòng, tổng chiết khấu, tổng thuế GTGT, tổng thanh toán theo sai số làm tròn cấu hình được; kiểm tra MST người mua đối với hóa đơn đầu vào; tự động liên kết và cập nhật trạng thái hóa đơn gốc (`REPLACED` / `ADJUSTED`) khi phát hiện thẻ `<TTHDLQuan>`.
+1. **Chữ ký số người bán (`SIGNATURE`):** Xác thực toàn vẹn toán học bằng `.NET Native Cryptography` (`SignedXml.CheckSignature` với `PreserveWhitespace = true` để bảo toàn chuẩn hóa C14N). Chữ ký bắt buộc có `<Reference>` trỏ đúng tới `<DLHDon>` (chống XML Signature Wrapping, `SIGNATURE_MISSING_INVOICE_REFERENCE`); hóa đơn có mã CQT bắt buộc có chữ ký `<CQT>` hợp lệ (`CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE`), hóa đơn máy tính tiền không bị báo lỗi giả. Hỗ trợ ánh xạ CCCD 12 số của hộ kinh doanh với MST 10 số cũ trên chứng thư số (`MST_12_TO_10_MAPPED`).
+2. **Thời điểm ký số (`SIGNING_TIME`):** Đọc `<SigningTime>` không phụ thuộc namespace (`LocalName == "SigningTime"` để xử lý tình huống reset `xmlns=""` trong XML nhà cung cấp Việt Nam). Chỉ tin `SigningTime` nằm trong phần tử được một `<Reference>` của `<SignedInfo>` người bán ký; giá trị không được ký (`SIGNING_TIME_NOT_SIGNED`), thiếu (`SIGNING_TIME_MISSING`) hoặc nhiều giá trị mâu thuẫn (`SIGNING_TIME_AMBIGUOUS`) bị bỏ qua, trả `WARNING` và chuỗi chứng thư được đánh giá tại thời điểm hiện tại, nên không thể lùi ngày ký để vượt kiểm tra chứng thư hết hạn/thu hồi. Đối chiếu `NotBefore ≤ SigningTime ≤ NotAfter` và tính hợp lý so với ngày lập (`NLap`).
+3. **Chuỗi chứng thư số CA Việt Nam (`CA_CHAIN`):** Kiểm tra `X509Chain` theo chế độ `X509ChainTrustMode.CustomRootTrust` với kho chứng thư công khai tại `certs/vn-ca/` tại thời điểm ký đã được xác thực (`VerificationTime = SigningTime`). Lớp này **fail-closed**: chỉ `PASS` khi chuỗi hợp lệ **và** đã kiểm tra được trạng thái thu hồi. Chứng thư bị thu hồi (`CA_CERT_REVOKED`) hoặc chuỗi sai (`CA_CHAIN_INVALID`) → `FAIL`. Không xác định được trạng thái thu hồi (`CA_REVOCATION_UNKNOWN`), thiếu CA nội bộ (`CA_UNVERIFIED_OFFLINE`) hoặc tắt kiểm tra (`CA_REVOCATION_NOT_CHECKED`) → `WARNING`, không bao giờ `PASS`. Chế độ `CA_REVOCATION_MODE` mặc định `Online` (OCSP/CRL, timeout `CA_REVOCATION_TIMEOUT_SECONDS`); `Offline` dùng CRL đã lưu; `NoCheck` chỉ dùng cho môi trường phát triển.
+4. **Công thức kế toán & Thuế GTGT (`MATH`):** Sử dụng hoàn toàn kiểu `decimal` (`DECIMAL(18,2)` cho tiền tệ, `DECIMAL(18,6)` cho số lượng), kiểm tra thành tiền từng dòng, tổng chiết khấu, tổng thuế GTGT, tổng thanh toán theo sai số làm tròn cấu hình được.
+   - Hàng khuyến mại (`TChat=2`) không bị báo lỗi oan; dòng chiết khấu thương mại (`TChat=3`) giảm giá tính thuế và trừ cả thuế GTGT của chính dòng đó.
+   - Đối chiếu bảng tổng hợp theo thuế suất `<THTTLTSuat><LTSuat>` với các dòng hàng cùng `TSuat` (`VAT_RATE_SUMMARY_MISMATCH`).
+   - Kiểm tra MST người mua (hóa đơn đầu vào) và MST người bán (hóa đơn đầu ra) so với doanh nghiệp.
+   - Tự động liên kết và cập nhật trạng thái hóa đơn gốc (`REPLACED` / `ADJUSTED`) khi phát hiện thẻ `<TTHDLQuan>`.
 5. **Tra cứu trạng thái MST đối tác (`TAX_CODE`):** Tích hợp VietQR Business API theo nguyên tắc tối thiểu hóa dữ liệu (chỉ gửi duy nhất chuỗi MST, không gửi nội dung hay giá trị hóa đơn), có bộ nhớ đệm `partner_tax_cache` 30 ngày, timeout 5 giây và nút thử lại (`retry-checks`) khi dịch vụ ngoài gián đoạn.
 6. **Đối chiếu nội dung PDF ↔ XML (`PDF_CROSSCHECK`):** Trích xuất văn bản PDF bằng `UglyToad.PdfPig` + Regex, so sánh MST người bán, ký hiệu, số hóa đơn và tổng tiền thanh toán với XML gốc; mọi sai lệch số tiền hoặc số hóa đơn lập tức cảnh báo đỏ `INVALID`.
 
+**Hóa đơn ngoại tệ:** cột `total_*` giữ nguyên tệ đúng như in trên hóa đơn, cột `total_*_vnd` quy đổi theo tỷ giá `TGia`. Mọi phép cộng (Danh sách, Báo cáo, Excel) chỉ cộng giá trị VND; hóa đơn ngoại tệ thiếu tỷ giá được báo `EXCHANGE_RATE_MISSING` và đếm riêng (`unconvertedInvoiceCount`), không bao giờ cộng thẳng nguyên tệ vào VND.
+
+**Lịch sử hậu kiểm:** mỗi lần kiểm tra lại (`retry-checks`, đính kèm XML, ghép cặp PDF, nhập khóa thủ công) tạo một lượt mới `audit_checks.run_no`; lượt cũ và dòng hàng cũ được xóa mềm, không xóa cứng. `GET /api/v1/invoices/{id}/audit-history` trả về toàn bộ các lượt.
+
 ### 3. Đối chiếu CQT cuối kỳ, Báo cáo & Xuất dữ liệu
-- **Đối chiếu cuối kỳ với Tổng cục Thuế:** Tiếp nhận cả bảng kê Excel (`.xlsx` đọc qua `ClosedXML`) và gói `.zip` chứa XML xuất từ `hoadondientu.gdt.gov.vn`, phân tách thành 3 nhóm trực quan: **Khớp hoàn toàn**, **Thiếu trong hệ thống**, **Lệch số tiền / Thiếu trên CQT** và lưu lịch sử từng phiên.
+- **Đối chiếu cuối kỳ với Tổng cục Thuế:** Tiếp nhận cả bảng kê Excel (`.xlsx` đọc qua `ClosedXML`) và gói `.zip` chứa XML xuất từ `hoadondientu.gdt.gov.vn`, phân tách thành 3 nhóm trực quan: **Khớp hoàn toàn**, **Thiếu trong hệ thống**, **Lệch số tiền / Thiếu trên CQT** và lưu lịch sử từng phiên. Hóa đơn đã hủy hoặc bị thay thế trên CQT được so khớp theo trạng thái, không chỉ theo số tiền.
+- **Bảng dữ liệu có lọc và tìm kiếm nhanh** ở Danh sách hóa đơn, Người dùng, Nhật ký, kết quả Đối chiếu và Bất thường giá; thao tác nguy hiểm (xóa, khóa tài khoản, thu hồi phiên) luôn hỏi lại bằng hộp thoại cảnh báo đỏ.
 - **Dashboard phân tích & Cảnh báo sớm:** Biểu đồ xu hướng giá trị hóa đơn theo tháng (loại trừ hóa đơn đã xóa, bị thay thế, đã hủy), top đối tác, cảnh báo **biến động đơn giá bất thường** vượt ngưỡng cấu hình (mặc định `15%`), và cảnh báo **chứng thư số đầu ra sắp hết hạn** (`30 / 14 / 7` ngày).
 - **Xuất bảng kê & Lưu trữ:** Xuất bảng kê kế toán chuẩn Excel (`.xlsx`) có tùy chọn lọc chỉ các hóa đơn đã xác thực (`onlyVerified`), và xuất gói `.zip` hóa đơn được phân thư mục tự động theo `YYYY/MM/{SellerTaxCode}/`.
 
-### 4. Xóa mềm bất biến, Phân quyền & Nhật ký hệ thống
-- **Không xóa cứng (Immutable Archival):** Mọi thao tác xóa hóa đơn đều là xóa mềm (`is_deleted = true`, bắt buộc nhập lý do `deleted_reason`, lưu người xóa và thời điểm xóa) và không bao giờ xóa tệp gốc trong MinIO.
-- **Cho phép tải lên lại sau khi xóa mềm:** Bảng `invoices` áp dụng PostgreSQL Partial Unique Index `ux_invoices_unique_active` (`WHERE is_deleted = false`), kết hợp lưu trữ định danh theo nội dung trên MinIO (`{companyId}/{yyyy}/{MM}/{sha256}.{ext}`) và chỉ mục duy nhất theo cặp `(invoice_id, object_key)` trên `invoice_files` — đảm bảo kế toán có thể xóa hóa đơn tải nhầm chiều Đầu vào rồi tải lên lại đúng cặp XML/PDF đó sang Đầu ra mà vẫn giữ nguyên dấu vết lịch sử cũ.
-- **Phân quyền RBAC & Bảo vệ dữ liệu cá nhân:** 3 vai trò `ADMIN`, `ACCOUNTANT`, `OWNER` (chỉ xem báo cáo, hóa đơn và kết quả các phiên đối chiếu CQT; giao diện ẩn mọi thao tác không thuộc quyền; hỗ trợ che CCCD 12 số và số tài khoản ngân hàng qua `DataMaskingService`); xác thực JWT Access Token + HttpOnly Refresh Token Cookie.
-- **Nhật ký hệ thống (`audit_logs`):** Lưu vết chỉ ghi thêm (append-only) toàn bộ sự kiện đăng nhập, tải lên, xác minh, xóa hóa đơn, tải tệp, đối chiếu CQT, thay đổi cấu hình và cảnh báo tệp không an toàn.
+### 4. Cơ sở dữ liệu, Xóa mềm & Nhật ký
+- **Không có khóa ngoại vật lý:** cơ sở dữ liệu có **0** ràng buộc `FOREIGN KEY` và không có `ON DELETE CASCADE`. Quan hệ vẫn được mô hình hóa trong EF Core; toàn vẹn tham chiếu được kiểm tra ở tầng ứng dụng (`ApplicationReferentialIntegrityInterceptor`, lỗi `409 REFERENCED_RECORD_NOT_FOUND`) và các luồng ghi nhiều bước chạy trong một giao dịch.
+- **Bộ 5 cột log thao tác** trên mọi bảng nghiệp vụ (`companies`, `users`, `invoices`, `invoice_items`, `invoice_files`, `audit_checks`, `partner_tax_cache`, `reconciliation_sessions`): `deleted`, `created_date`, `created_user`, `updated_date`, `updated_user`. Giá trị chỉ do `AuditableEntitySaveChangesInterceptor` gán từ JWT và đồng hồ máy chủ; giá trị client gửi lên bị ghi đè.
+- **Không xóa cứng (Immutable Archival):** mọi lệnh xóa trở thành `deleted = true`. Xóa hóa đơn bắt buộc nhập lý do (`deleted_reason`, `deleted_by`, `deleted_at`) và không bao giờ xóa tệp gốc trong MinIO. Admin xem và khôi phục hóa đơn đã xóa mềm (`POST /api/v1/invoices/{id}/restore`, `409` nếu đã có hóa đơn trùng khóa đang hoạt động). Ngoại lệ duy nhất là dữ liệu bảo mật không mang lịch sử nghiệp vụ: `revoked_refresh_tokens` (xóa khi token hết hạn) và `login_throttles` (xóa sau 1 ngày không hoạt động).
+- **Cho phép tải lên lại sau khi xóa mềm:** mọi chỉ mục duy nhất là Partial Unique Index `WHERE deleted = false` (ví dụ `ux_invoices_unique_active`), kết hợp lưu trữ định danh theo nội dung trên MinIO (`{companyId}/{yyyy}/{MM}/{sha256}.{ext}`) và chỉ mục duy nhất `(invoice_id, object_key)` trên `invoice_files`, nên có thể xóa hóa đơn tải nhầm chiều rồi tải lại đúng cặp XML/PDF mà vẫn giữ dấu vết cũ.
+- **Nhật ký hệ thống (`audit_logs`):** chỉ ghi thêm (append-only) mọi sự kiện đăng nhập, tải lên, xác minh, xóa/khôi phục hóa đơn, tải tệp, đối chiếu CQT, thay đổi cấu hình/người dùng, cảnh báo tệp không an toàn và phát hiện dùng lại refresh token.
+
+### 5. Phân quyền & Bảo mật phiên đăng nhập
+- **RBAC 3 vai trò:** `ADMIN`, `ACCOUNTANT`, `OWNER` (chỉ xem báo cáo, hóa đơn và kết quả các phiên đối chiếu CQT; giao diện ẩn mọi thao tác không thuộc quyền). `DataMaskingService` che CCCD 12 số và số tài khoản ngân hàng với vai trò không đủ quyền.
+- **JWT Access Token + HttpOnly Refresh Token Cookie** (`SameSite=Strict`). Refresh token xoay vòng **nguyên tử** trên PostgreSQL (`INSERT ... ON CONFLICT DO NOTHING`, không cần Redis): token đã dùng mà bị gửi lại → `401 REFRESH_TOKEN_REUSED`, thu hồi toàn bộ phiên của tài khoản và ghi audit `REFRESH_TOKEN_REUSE`.
+- **Khoảng ân hạn F5:** nếu trình duyệt bấm F5 liên tiếp và gửi lại token vừa xoay vòng trong vòng `AUTH_REFRESH_REUSE_GRACE_SECONDS` giây (mặc định `5`, tối đa `30`, `0` = tắt) từ **cùng IP và User-Agent**, máy chủ trả lại đúng token kế nhiệm đã cấp (không tạo chuỗi token mới). Ngoài cửa sổ, khác IP/trình duyệt, hoặc token đời cũ hơn vẫn bị coi là dùng lại.
+- **Thu hồi tức thì:** token mang claim `sv = users.session_version`. Khóa tài khoản, đổi vai trò, đặt lại mật khẩu hoặc xóa người dùng tăng `session_version`, mọi access/refresh token cũ bị từ chối (`401 SESSION_REVOKED`).
+- **Chống dò mật khẩu:** giới hạn tần suất theo IP cho `/login` và `/refresh` (`429 RATE_LIMITED`), đếm đăng nhập sai theo tài khoản+IP và theo tài khoản (`429 LOGIN_TEMPORARILY_LOCKED` + `Retry-After`), phản hồi giống nhau dù e-mail có tồn tại hay không. IP client chỉ lấy từ `X-Forwarded-For` khi request đi qua proxy tin cậy (`TRUSTED_PROXIES`).
 
 ---
 
@@ -124,6 +142,7 @@ flowchart LR
 einvoice-audit-system/
 ├── ARCHITECTURE.md                         # Đặc tả kiến trúc, lược đồ PostgreSQL & API
 ├── PRD.md                                  # Đặc tả yêu cầu nghiệp vụ & edge cases
+├── .github/workflows/ci.yml                # CI: build, Unit + Integration Tests (PostgreSQL/MinIO), typecheck & build Frontend
 ├── docker-compose.yml                      # Khởi chạy trọn bộ PostgreSQL, MinIO, Backend, Frontend
 ├── .env.example                            # Mẫu biến môi trường (không chứa bí mật thật)
 ├── certs/
@@ -137,15 +156,15 @@ einvoice-audit-system/
 │   │   ├── EInvoiceAudit.Infrastructure/   # AppDbContext, EF Configurations, Migrations, MinIO, XmlAudit, PdfPig, ClosedXML, VietQR, Security
 │   │   └── EInvoiceAudit.Api/              # Thin Controllers, GlobalExceptionMiddleware (RFC 7807), StartupInitializationService
 │   └── tests/
-│       ├── EInvoiceAudit.UnitTests/        # 60 Unit Tests (XML parser, SignedXml tamper, Math, XXE/ZipSlip, PdfPig, VietQR, MinIO)
-│       └── EInvoiceAudit.IntegrationTests/ # 13 Integration Tests (API E2E, RBAC, Partial Unique Index, Soft-delete re-upload, Reconciliation, Reports)
+│       ├── EInvoiceAudit.UnitTests/        # 201 Unit Tests (xUnit + FluentAssertions, không cần hạ tầng)
+│       └── EInvoiceAudit.IntegrationTests/ # 37 Integration Tests (WebApplicationFactory + PostgreSQL/MinIO thật, tự Skip khi thiếu hạ tầng)
 └── frontend/
     ├── Dockerfile
     ├── nginx.conf
     ├── package.json
     └── src/
         ├── api/                            # Axios client (JWT + auto-refresh) & endpoint modules
-        ├── components/                     # AppLayout, ProtectedRoute, StatusBadge, MaskedField
+        ├── components/                     # AppLayout, ProtectedRoute, PageLoading, StatusBadge, MaskedField, TableToolbar
         ├── context/                        # AuthContext
         ├── features/                       # auth/, upload/, invoices/, reconciliation/, reports/, admin/
         ├── types/                          # TypeScript DTO contracts
@@ -167,6 +186,8 @@ cp .env.example .env
 *(Trên Windows PowerShell: `Copy-Item .env.example .env`)*
 
 > **Lưu ý:** Khi triển khai ngoài môi trường phát triển cục bộ, hãy đổi ngay `POSTGRES_PASSWORD`, `MINIO_SECRET_KEY`, `JWT_SECRET` (tối thiểu 32 ký tự) và `SEED_ADMIN_PASSWORD` trong `.env`.
+
+> **Cổng PostgreSQL trên máy host:** `POSTGRES_HOST_PORT` (mặc định `5432`) là cổng Docker mở ra máy host; `POSTGRES_PORT` là cổng mà backend dùng bên trong mạng Docker và luôn giữ `5432`. Nếu máy đã có PostgreSQL cài sẵn chiếm cổng `5432`, đặt `POSTGRES_HOST_PORT=5433` trong `.env` (chỉ cổng host thay đổi) và dùng `POSTGRES_PORT=5433` khi chạy Integration Tests hoặc `dotnet ef` từ máy host.
 
 ### Bước 2 (Tùy chọn): Nạp chứng thư số CA Việt Nam
 Đặt các tệp chứng thư công khai Root CA và Intermediate CA (`.cer` hoặc `.crt`) của NEAC / MISA-CA / VNPT-CA / Viettel-CA... vào thư mục `certs/vn-ca/`. Xem chi tiết tại [certs/vn-ca/README.md](certs/vn-ca/README.md).
@@ -212,25 +233,41 @@ Khi khởi động, dịch vụ `backend` (`StartupInitializationService`) sẽ 
 ## Kiểm thử tự động & Bảo mật
 
 ### Chạy kiểm thử tự động
-Đảm bảo container `postgres` và `minio` đang chạy (`docker compose up -d postgres minio`) trước khi chạy Integration Tests:
 
+**Unit Tests** (không cần Docker):
 ```bash
-# Backend: Unit Tests (60 tests) + Integration Tests (13 tests)
-dotnet test backend/EInvoiceAudit.sln
+dotnet test backend/tests/EInvoiceAudit.UnitTests
+```
 
-# Frontend: Kiểm tra kiểu TypeScript nghiêm ngặt & build production
-npm --prefix frontend run typecheck
+**Integration Tests** chạy trên PostgreSQL và MinIO thật (không dùng Testcontainers), dùng cùng cơ sở dữ liệu cấu hình trong `.env`. Lệnh dưới đây dành cho Bash/Git Bash: nạp `POSTGRES_*`/`MINIO_*` từ `.env`, rồi trỏ tới cổng Docker mở ra máy host:
+```bash
+docker compose up -d postgres minio
+set -a; . <(tr -d '\r' < .env); set +a
+export POSTGRES_HOST=localhost POSTGRES_PORT="${POSTGRES_HOST_PORT:-5432}" MINIO_ENDPOINT=localhost:9000
+dotnet test backend/tests/EInvoiceAudit.IntegrationTests
+```
+- Khi PostgreSQL hoặc MinIO không kết nối được, toàn bộ Integration Tests được đánh dấu **Skipped** kèm lý do (`Integration infrastructure is not reachable: PostgreSQL at localhost:5432 ...`) thay vì FAIL hàng loạt bằng các assertion nghiệp vụ.
+- Đặt `INTEGRATION_TESTS_REQUIRED=true` (CI luôn bật) để thiếu hạ tầng là **FAIL** thay vì Skip.
+- Mỗi test tự tạo dữ liệu với khóa ngẫu nhiên nên chạy lặp lại được trên cùng cơ sở dữ liệu. Người dùng tạm của các bộ test phiên đăng nhập được xóa hẳn sau test; các bộ test nghiệp vụ xóa mềm dữ liệu của mình theo đúng quy tắc không xóa cứng.
+
+**Frontend:**
+```bash
+npm --prefix frontend run typecheck   # tsc cho src/ và vite.config.ts (strict)
 npm --prefix frontend run build
 ```
 
+**CI** (`.github/workflows/ci.yml`, mỗi lần push lên `main` và mỗi Pull Request): khởi chạy `postgres` + `minio` bằng chính `docker-compose.yml`, build Release với `-warnaserror`, chạy Unit + Integration Tests (`INTEGRATION_TESTS_REQUIRED=true`), rồi `npm ci`, typecheck và build Frontend.
+
 **Kết quả kiểm thử hiện tại:**
-- **Backend (`dotnet test`):** **73 / 73 PASS** (`60` Unit Tests + `13` Integration Tests, 0 lỗi, 0 cảnh báo), bao phủ:
-  - Phân tích XML đa nhà cung cấp (`<HDon>` & `<TDiep><DLieu><HDon>`), xác thực chữ ký `SignedXml` và phát hiện sửa đổi chỉ 1 byte trong nội dung hóa đơn.
-  - Ánh xạ hộ kinh doanh CCCD 12 số ↔ MST 10 số trên chứng thư số.
-  - Chặn tấn công **XXE / Billion Laughs**, **Zip Slip**, **Zip Bomb** và giả mạo Magic Bytes.
-  - Sai lệch công thức thuế GTGT, sai lệch đối chiếu PDF ↔ XML, cache VietQR 30 ngày và dự phòng khi API ngoài lỗi.
-  - Luồng API đầy đủ: tải lên → xóa mềm → tải lên lại đúng cặp XML/PDF sang chiều mới đạt `VERIFIED`, đối chiếu CQT (Excel & ZIP XML), báo cáo cảnh báo biến động giá / chứng thư sắp hết hạn, phân quyền RBAC và che thông tin nhạy cảm.
-- **Frontend (`tsc --noEmit` & `vite build`):** **0 lỗi**.
+- **Backend:** `dotnet build` 0 cảnh báo / 0 lỗi; **Unit Tests 201 / 201 PASS**; **Integration Tests 37 / 37 PASS** (tổng **238**). Phạm vi chính:
+  - Phân tích XML đa nhà cung cấp (`<HDon>` & `<TDiep><DLieu><HDon>`), `SignedXml` phát hiện sửa 1 byte, chống XML Signature Wrapping, bắt buộc chữ ký CQT với hóa đơn có mã, `SigningTime` phải nằm trong phần được ký.
+  - `CA_CHAIN` fail-closed với các chế độ thu hồi `Online` / `Offline` / `NoCheck`; cảnh báo chứng thư sắp hết hạn có tính đến chứng thư đã gia hạn.
+  - Ánh xạ CCCD 12 số ↔ MST 10 số; chặn **XXE / Billion Laughs**, **Zip Slip**, **Zip Bomb**, giả mạo Magic Bytes.
+  - Công thức thuế GTGT, `TChat=2/3`, bảng tổng hợp `LTSuat`, quy đổi ngoại tệ `TGia`, đối chiếu PDF ↔ XML, cache VietQR 30 ngày.
+  - Đối chiếu CQT (Excel & ZIP XML) theo trạng thái hủy/thay thế, ghép cặp theo chiều `INPUT`/`OUTPUT`.
+  - Trên PostgreSQL thật: 0 khóa ngoại, 5 cột log, toàn vẹn tham chiếu ở tầng ứng dụng, Partial Unique Index, xóa mềm/khôi phục, lịch sử hậu kiểm theo lượt, luồng tải lên → xóa mềm → tải lại.
+  - Phiên đăng nhập: xoay vòng refresh token với 25 luồng đồng thời, phát hiện dùng lại, khoảng ân hạn F5 (cùng IP/UA, ngoài cửa sổ, khác IP, khác UA, token đời cũ), thu hồi tức thì khi khóa/đổi vai trò, khóa đăng nhập sai, giới hạn tần suất, RBAC và che dữ liệu nhạy cảm.
+- **Frontend:** `tsc --noEmit` 0 lỗi; `vite build` thành công. Các trang được tải theo nhu cầu (`React.lazy`), mã ứng dụng tách khỏi thư viện (`vendor-react`, `vendor-antd`, `vendor-charts`, `vendor-data`). Vite vẫn cảnh báo chunk `vendor-antd` (~1,1 MB, ~357 kB gzip) vượt 500 kB: đây là chính thư viện Ant Design, được trình duyệt lưu cache lâu dài, và cảnh báo được giữ nguyên có chủ đích để phát hiện nếu mã ứng dụng phình to.
 
 ### Nguyên tắc bảo mật & Dữ liệu riêng tư
 - **Không commit dữ liệu thật và bí mật:** Các tệp/thư mục `.env`, `.env.local`, `sample-data/` (hóa đơn XML/PDF thật) và khóa bí mật chứng thư (`*.key`, `*.pem`, `*.pfx`, `*.p12`) đều đã được chặn trong `.gitignore`.
