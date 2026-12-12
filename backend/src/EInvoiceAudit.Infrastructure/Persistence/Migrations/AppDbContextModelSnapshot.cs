@@ -663,6 +663,41 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.ToTable("invoice_items", (string)null);
                 });
 
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.LoginThrottle", b =>
+                {
+                    b.Property<string>("ThrottleKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("throttle_key");
+
+                    b.Property<int>("FailureCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failure_count");
+
+                    b.Property<DateTimeOffset?>("LockedUntil")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("locked_until");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTimeOffset>("WindowStartedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("window_started_at");
+
+                    b.HasKey("ThrottleKey")
+                        .HasName("pk_login_throttles");
+
+                    b.HasIndex("UpdatedAt")
+                        .HasDatabaseName("ix_login_throttles_updated_at");
+
+                    b.ToTable("login_throttles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_login_throttles_failure_count", "failure_count >= 0");
+                        });
+                });
+
             modelBuilder.Entity("EInvoiceAudit.Domain.Entities.PartnerTaxCache", b =>
                 {
                     b.Property<string>("TaxCode")
@@ -892,6 +927,16 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("role");
+
+                    b.Property<int>("SessionVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("session_version");
+
+                    b.Property<DateTimeOffset?>("SessionsRevokedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("sessions_revoked_at");
 
                     b.Property<DateTimeOffset?>("UpdatedDate")
                         .HasColumnType("timestamptz")
