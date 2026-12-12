@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   FileExcelOutlined,
@@ -22,7 +21,6 @@ import {
   Statistic,
   Switch,
   Table,
-  Tag,
   Tooltip as AntdTooltip,
   Typography,
   message,
@@ -42,15 +40,17 @@ import {
 } from 'recharts';
 import { reportsApi } from '../../api/endpoints/reports';
 import { MaskedField } from '../../components/MaskedField';
+import { TableToolbar, filteredEmptyText } from '../../components/TableToolbar';
 import { AuditStatusBadge } from '../../components/StatusBadge';
 import type {
   ExpiringCertAlertDto,
   InvoiceDirection,
-  PriceAnomalyDto,
   StatusBreakdownDto,
   TopPartnerDto,
 } from '../../types';
 import { formatCurrency, formatDate, formatDateTimeVn, triggerBlobDownload } from '../../utils/format';
+import { matchesSearch } from '../../utils/tableSearch';
+import { PriceAnomalyTable } from './PriceAnomalyTable';
 
 const { RangePicker } = DatePicker;
 
@@ -61,6 +61,7 @@ export function DashboardReportPage() {
     dayjs(),
   ]);
   const [onlyVerified, setOnlyVerified] = useState(false);
+  const [partnerSearch, setPartnerSearch] = useState('');
 
   const fromDate = dateRange[0]?.format('YYYY-MM-DD');
   const toDate = dateRange[1]?.format('YYYY-MM-DD');
@@ -112,59 +113,6 @@ export function DashboardReportPage() {
       align: 'right',
       width: 160,
       render: (v: number) => <Typography.Text strong>{formatCurrency(v)}</Typography.Text>,
-    },
-  ];
-
-  const anomalyColumns: ColumnsType<PriceAnomalyDto> = [
-    {
-      title: 'Hóa đơn',
-      key: 'invoice',
-      render: (_, r) => (
-        <Link to={`/invoices/${r.invoiceId}`}>
-          <Typography.Text strong style={{ color: '#1677ff' }}>
-            {r.serialCode} — {r.invoiceNumber}
-          </Typography.Text>
-        </Link>
-      ),
-    },
-    { title: 'Ngày lập', dataIndex: 'issueDate', key: 'issueDate', render: (d: string) => formatDate(d) },
-    {
-      title: 'Nhà cung cấp',
-      key: 'seller',
-      render: (_, r) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Text>{r.sellerName}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            <MaskedField value={r.sellerTaxCode} />
-          </Typography.Text>
-        </Space>
-      ),
-    },
-    { title: 'Mặt hàng / Dịch vụ', dataIndex: 'itemName', key: 'itemName' },
-    {
-      title: 'Giá TB kỳ trước',
-      dataIndex: 'baselineAveragePrice',
-      key: 'baselineAveragePrice',
-      align: 'right',
-      render: (v: number) => formatCurrency(v),
-    },
-    {
-      title: 'Đơn giá hiện tại',
-      dataIndex: 'currentUnitPrice',
-      key: 'currentUnitPrice',
-      align: 'right',
-      render: (v: number) => <Typography.Text strong>{formatCurrency(v)}</Typography.Text>,
-    },
-    {
-      title: 'Biến động',
-      dataIndex: 'spikePercent',
-      key: 'spikePercent',
-      align: 'right',
-      render: (pct: number) => (
-        <Tag color="error" icon={<WarningOutlined />}>
-          +{pct.toFixed(1)}%
-        </Tag>
-      ),
     },
   ];
 
@@ -338,6 +286,7 @@ export function DashboardReportPage() {
                   rowKey="status"
                   columns={statusColumns}
                   dataSource={data.totalsByStatus}
+                  locale={{ emptyText: 'Chưa có hóa đơn nào trong kỳ đã chọn.' }}
                   pagination={false}
                   size="small"
                 />
@@ -345,10 +294,19 @@ export function DashboardReportPage() {
             </Col>
             <Col xs={24} lg={14}>
               <Card title="Top 10 đối tác có giá trị lớn nhất" style={{ height: '100%' }}>
+                <TableToolbar
+                  searchValue={partnerSearch}
+                  onSearchChange={setPartnerSearch}
+                  searchPlaceholder="Tìm theo tên hoặc MST đối tác"
+                  onReset={() => setPartnerSearch('')}
+                />
                 <Table<TopPartnerDto>
-                  rowKey={(r, idx) => `${r.partnerTaxCode}-${idx}`}
+                  rowKey={(r) => r.partnerTaxCode}
                   columns={partnerColumns}
-                  dataSource={data.topPartners}
+                  dataSource={data.topPartners.filter((r) => matchesSearch(partnerSearch, r.partnerName, r.partnerTaxCode))}
+                  locale={{
+                    emptyText: filteredEmptyText(partnerSearch.trim().length > 0, 'Chưa có đối tác nào trong kỳ đã chọn.'),
+                  }}
                   pagination={false}
                   size="small"
                 />
@@ -364,15 +322,7 @@ export function DashboardReportPage() {
               </Space>
             }
           >
-            <Table<PriceAnomalyDto>
-              rowKey={(r, idx) => `${r.invoiceId}-${r.itemName}-${idx}`}
-              columns={anomalyColumns}
-              dataSource={data.priceAnomalies}
-              scroll={{ x: 950 }}
-              size="small"
-              pagination={{ pageSize: 10 }}
-              locale={{ emptyText: 'Không phát hiện mặt hàng nào có đơn giá tăng vượt ngưỡng cảnh báo.' }}
-            />
+            <PriceAnomalyTable rows={data.priceAnomalies} />
           </Card>
         </>
       )}
