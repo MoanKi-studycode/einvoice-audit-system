@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: "true"
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      MINIO_ENDPOINT: localhost:9000
+      INTEGRATION_TESTS_REQUIRED: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Start PostgreSQL and MinIO
+        run: |
+          docker compose up -d --wait postgres minio
+          for attempt in $(seq 1 30); do
+            curl -fsS http://localhost:9000/minio/health/ready && exit 0
+            sleep 2
+          done
+          docker compose logs minio
+          exit 1
+
+      - name: Restore
+        run: dotnet restore backend/EInvoiceAudit.sln
+
+      - name: Build
+        run: dotnet build backend/EInvoiceAudit.sln --no-restore -c Release -warnaserror
+
+      - name: Unit tests
+        run: dotnet test backend/tests/EInvoiceAudit.UnitTests --no-build -c Release
+
+      - name: Integration tests
+        run: dotnet test backend/tests/EInvoiceAudit.IntegrationTests --no-build -c Release
+
+      - name: Stop services
+        if: always()
+        run: docker compose down -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
