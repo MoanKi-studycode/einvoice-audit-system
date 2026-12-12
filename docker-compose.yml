@@ -70,10 +70,21 @@ services:
       UPLOAD_MAX_FILE_MB: ${UPLOAD_MAX_FILE_MB:-10}
       UPLOAD_MAX_ZIP_UNCOMPRESSED_MB: ${UPLOAD_MAX_ZIP_UNCOMPRESSED_MB:-50}
       UPLOAD_MAX_ZIP_ENTRIES: ${UPLOAD_MAX_ZIP_ENTRIES:-200}
+      TRUSTED_PROXIES: ${FRONTEND_PROXY_IP:-172.28.0.10}
+      AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT_IP: ${AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT_IP:-5}
+      AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT: ${AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT:-20}
+      AUTH_FAILED_LOGIN_WINDOW_MINUTES: ${AUTH_FAILED_LOGIN_WINDOW_MINUTES:-15}
+      AUTH_LOGIN_LOCKOUT_MINUTES: ${AUTH_LOGIN_LOCKOUT_MINUTES:-15}
+      AUTH_LOGIN_RATE_LIMIT_PER_MINUTE: ${AUTH_LOGIN_RATE_LIMIT_PER_MINUTE:-20}
+      AUTH_REFRESH_RATE_LIMIT_PER_MINUTE: ${AUTH_REFRESH_RATE_LIMIT_PER_MINUTE:-60}
+      AUTH_SESSION_CACHE_SECONDS: ${AUTH_SESSION_CACHE_SECONDS:-30}
     ports:
       - "5000:8080"
     volumes:
       - ./certs/vn-ca:/app/certs/vn-ca:ro
+    networks:
+      - default
+      - edge
 
   frontend:
     build:
@@ -85,6 +96,15 @@ services:
       - backend
     ports:
       - "3000:80"
+    networks:
+      edge:
+        ipv4_address: ${FRONTEND_PROXY_IP:-172.28.0.10}
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_NETWORK_SUBNET:-172.28.0.0/24}
 
 volumes:
   postgres_data:
