@@ -105,7 +105,7 @@ public sealed class AuthSessionSecurityTests
         var refresh = jwt.GenerateRefreshToken(user);
         var service = CreateAuthService(db, jwt);
 
-        var result = await service.RefreshAsync(refresh.Token, "10.0.0.5");
+        var result = await service.RefreshAsync(refresh.Token, "10.0.0.5", "Browser/1.0");
 
         _sessions.Consumed.Should().ContainSingle().Which.Jti.Should().Be(refresh.Jti);
         _sessions.Revoked.Should().BeEmpty();
@@ -124,7 +124,7 @@ public sealed class AuthSessionSecurityTests
         await db.SaveChangesAsync();
         var service = CreateAuthService(db, jwt);
 
-        var act = () => service.RefreshAsync(refresh.Token, "10.0.0.5");
+        var act = () => service.RefreshAsync(refresh.Token, "10.0.0.5", "Browser/1.0");
 
         (await act.Should().ThrowAsync<UnauthorizedDomainException>()).Which.ErrorCode.Should().Be("SESSION_REVOKED");
         _sessions.Consumed.Should().BeEmpty();
@@ -140,14 +140,57 @@ public sealed class AuthSessionSecurityTests
         _sessions.ConsumeSucceeds = false;
         var service = CreateAuthService(db, jwt);
 
-        var act = () => service.RefreshAsync(refresh.Token, "10.0.0.9");
+        var act = () => service.RefreshAsync(refresh.Token, "10.0.0.9", "Browser/1.0");
 
         (await act.Should().ThrowAsync<UnauthorizedDomainException>()).Which.ErrorCode.Should().Be("REFRESH_TOKEN_REUSED");
+        _sessions.GraceLookups.Should().ContainSingle().Which.Jti.Should().Be(refresh.Jti);
         _sessions.Revoked.Should().ContainSingle().Which.Should().Be(user.Id);
         _auditLog.Entries.Should().ContainSingle(e =>
             e.Action == "REFRESH_TOKEN_REUSE" &&
             e.UserId == user.Id &&
             e.IpAddress == "10.0.0.9");
+    }
+
+    [Fact]
+    public async Task Refresh_Should_Record_Successor_And_Request_Context_When_Consuming()
+    {
+        await using var db = CreateContext();
+        var user = await SeedUserAsync(db, "successor@local.test");
+        var jwt = CreateJwtService(db);
+        var refresh = jwt.GenerateRefreshToken(user);
+        var service = CreateAuthService(db, jwt);
+
+        var result = await service.RefreshAsync(refresh.Token, "10.0.0.5", "Browser/1.0");
+
+        var rotation = _sessions.Rotations.Should().ContainSingle().Subject;
+        rotation.Should().NotBeNull();
+        jwt.ValidateRefreshToken(result.RefreshToken)!.Jti.Should().Be(rotation!.Jti);
+        result.RefreshExpiresAtUtc.Should().Be(rotation.ExpiresAtUtc);
+        _sessions.Contexts.Should().ContainSingle().Which.Should().Be(new RefreshRequestContext("10.0.0.5", "Browser/1.0"));
+        _sessions.GraceLookups.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Refresh_Retried_Within_Grace_Window_Should_Return_The_Same_Successor_Without_Revoking()
+    {
+        await using var db = CreateContext();
+        var user = await SeedUserAsync(db, "grace@local.test", sessionVersion: 3);
+        var jwt = CreateJwtService(db);
+        var refresh = jwt.GenerateRefreshToken(user);
+        var successor = jwt.CreateRefreshRotation();
+        _sessions.ConsumeSucceeds = false;
+        _sessions.GraceRotation = successor;
+        var service = CreateAuthService(db, jwt);
+
+        var result = await service.RefreshAsync(refresh.Token, "10.0.0.5", "Browser/1.0");
+
+        result.RefreshToken.Should().Be(jwt.GenerateRefreshToken(user, successor).Token);
+        var reissued = jwt.ValidateRefreshToken(result.RefreshToken)!;
+        reissued.Jti.Should().Be(successor.Jti);
+        reissued.SessionVersion.Should().Be(3);
+        _sessions.GraceLookups.Should().ContainSingle().Which.Jti.Should().Be(refresh.Jti);
+        _sessions.Revoked.Should().BeEmpty();
+        _auditLog.Entries.Should().NotContain(e => e.Action == "REFRESH_TOKEN_REUSE");
     }
 
     [Fact]
@@ -161,7 +204,7 @@ public sealed class AuthSessionSecurityTests
 
         foreach (var user in new[] { inactive, deleted })
         {
-            var act = () => service.RefreshAsync(jwt.GenerateRefreshToken(user).Token, null);
+            var act = () => service.RefreshAsync(jwt.GenerateRefreshToken(user).Token, null, null);
             (await act.Should().ThrowAsync<UnauthorizedDomainException>()).Which.ErrorCode.Should().Be("USER_INACTIVE");
         }
 
@@ -400,7 +443,11 @@ public sealed class AuthSessionSecurityTests
     private sealed class FakeUserSessions : IUserSessionService
     {
         public bool ConsumeSucceeds { get; set; } = true;
+        public RefreshRotation? GraceRotation { get; set; }
         public List<RefreshTokenClaims> Consumed { get; } = new();
+        public List<RefreshRotation?> Rotations { get; } = new();
+        public List<RefreshRequestContext?> Contexts { get; } = new();
+        public List<RefreshTokenClaims> GraceLookups { get; } = new();
         public List<Guid> Revoked { get; } = new();
 
         public Task<bool> IsAccessTokenSessionValidAsync(
@@ -410,10 +457,25 @@ public sealed class AuthSessionSecurityTests
             UserRole? role,
             CancellationToken cancellationToken = default) => Task.FromResult(true);
 
-        public Task<bool> TryConsumeRefreshTokenAsync(RefreshTokenClaims claims, CancellationToken cancellationToken = default)
+        public Task<bool> TryConsumeRefreshTokenAsync(
+            RefreshTokenClaims claims,
+            RefreshRotation? rotation = null,
+            RefreshRequestContext? context = null,
+            CancellationToken cancellationToken = default)
         {
             Consumed.Add(claims);
+            Rotations.Add(rotation);
+            Contexts.Add(context);
             return Task.FromResult(ConsumeSucceeds);
+        }
+
+        public Task<RefreshRotation?> FindGraceRotationAsync(
+            RefreshTokenClaims claims,
+            RefreshRequestContext context,
+            CancellationToken cancellationToken = default)
+        {
+            GraceLookups.Add(claims);
+            return Task.FromResult(GraceRotation);
         }
 
         public List<Guid> Forgotten { get; } = new();
