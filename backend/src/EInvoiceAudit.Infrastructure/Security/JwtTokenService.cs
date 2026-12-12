@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -14,6 +15,7 @@ public sealed class JwtTokenService : IJwtTokenService
 {
     public const string TokenTypeClaim = "token_type";
     public const string CompanyIdClaim = "company_id";
+    public const string SessionVersionClaim = "sv";
     public const string AccessTokenType = "access";
     public const string RefreshTokenType = "refresh";
 
@@ -49,6 +51,7 @@ public sealed class JwtTokenService : IJwtTokenService
             new("role", user.Role.ToString()),
             new(CompanyIdClaim, user.CompanyId.ToString()),
             new(TokenTypeClaim, AccessTokenType),
+            new(SessionVersionClaim, user.SessionVersion.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer32),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
         };
 
@@ -67,6 +70,7 @@ public sealed class JwtTokenService : IJwtTokenService
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(CompanyIdClaim, user.CompanyId.ToString()),
             new(TokenTypeClaim, RefreshTokenType),
+            new(SessionVersionClaim, user.SessionVersion.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer32),
             new(JwtRegisteredClaimNames.Jti, jti)
         };
 
@@ -120,8 +124,14 @@ public sealed class JwtTokenService : IJwtTokenService
                 return null;
             }
 
+            var sessionVersion = ReadSessionVersion(principal);
+            if (sessionVersion is null)
+            {
+                return null;
+            }
+
             var expiresAtUtc = new DateTimeOffset(DateTime.SpecifyKind(jwt.ValidTo, DateTimeKind.Utc));
-            return new RefreshTokenClaims(userId, companyId, jti, expiresAtUtc);
+            return new RefreshTokenClaims(userId, companyId, jti, expiresAtUtc, sessionVersion.Value);
         }
         catch (SecurityTokenException)
         {
@@ -213,6 +223,17 @@ public sealed class JwtTokenService : IJwtTokenService
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(jwt);
+    }
+
+    public static int? ReadSessionVersion(ClaimsPrincipal principal)
+    {
+        var raw = principal.FindFirst(SessionVersionClaim)?.Value;
+        if (raw is null)
+        {
+            return 0;
+        }
+
+        return int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var version) ? version : null;
     }
 
     private static bool IsDuplicateKeyException(DbUpdateException ex) =>

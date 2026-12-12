@@ -1,4 +1,5 @@
 using EInvoiceAudit.Application.Common.Interfaces;
+using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.External;
 using EInvoiceAudit.Infrastructure.Pdf;
@@ -63,8 +64,12 @@ public static class DependencyInjection
                 : 7;
         });
 
+        services.Configure<LoginProtectionOptions>(options => LoginProtectionOptionsSetup.Bind(options, configuration));
+        services.AddMemoryCache();
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
+        services.AddScoped<IUserSessionService, UserSessionService>();
+        services.AddScoped<ILoginThrottleService, PostgresLoginThrottleService>();
         services.AddSingleton<IDataMaskingService, DataMaskingService>();
         services.AddSingleton<IGdtExcelParser, GdtExcelParser>();
         services.AddSingleton<IGdtZipXmlParser, GdtZipXmlParser>();
