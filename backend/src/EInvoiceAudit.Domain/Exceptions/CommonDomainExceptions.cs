@@ -23,3 +23,14 @@ public sealed class ForbiddenDomainException : DomainException
     {
     }
 }
+
+public sealed class TooManyRequestsDomainException : DomainException
+{
+    public TooManyRequestsDomainException(string message, string errorCode, int retryAfterSeconds)
+        : base(errorCode: errorCode, message: message, statusCode: 429)
+    {
+        RetryAfterSeconds = Math.Max(1, retryAfterSeconds);
+    }
+
+    public int RetryAfterSeconds { get; }
+}
