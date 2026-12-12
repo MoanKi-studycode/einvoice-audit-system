@@ -118,5 +118,5 @@
 * Exports standard accounting Excel statement (`.xlsx`) via `ClosedXML` with option `onlyVerified=true`.
 
 #### UC-17 & UC-18: RBAC, Data Masking & Immutable Audit Log
-* Roles: `ADMIN` (full access + settings + users + audit logs), `ACCOUNTANT` (upload, audit, reconcile, export, soft-delete), `OWNER` (read-only dashboard, reports, invoices, masked sensitive fields if configured).
+* Roles: `ADMIN` (full access + settings + users + audit logs), `ACCOUNTANT` (upload, audit, reconcile, export, soft-delete), `OWNER` (read-only dashboard, reports, invoices and past GDT reconciliation results; cannot upload, run reconciliation, delete or restore; masked sensitive fields if configured). The UI hides every action a role cannot perform instead of letting it fail with 403.
 * `audit_logs` records `UPLOAD`, `VERIFY`, `SOFT_DELETE`, `DOWNLOAD`, `RECONCILE`, `CONFIG_UPDATE`, `LOGIN` with no update/delete endpoints.

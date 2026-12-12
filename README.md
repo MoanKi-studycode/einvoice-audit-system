@@ -53,7 +53,7 @@ Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập k�
 ### 4. Xóa mềm bất biến, Phân quyền & Nhật ký hệ thống
 - **Không xóa cứng (Immutable Archival):** Mọi thao tác xóa hóa đơn đều là xóa mềm (`is_deleted = true`, bắt buộc nhập lý do `deleted_reason`, lưu người xóa và thời điểm xóa) và không bao giờ xóa tệp gốc trong MinIO.
 - **Cho phép tải lên lại sau khi xóa mềm:** Bảng `invoices` áp dụng PostgreSQL Partial Unique Index `ux_invoices_unique_active` (`WHERE is_deleted = false`), kết hợp lưu trữ định danh theo nội dung trên MinIO (`{companyId}/{yyyy}/{MM}/{sha256}.{ext}`) và chỉ mục duy nhất theo cặp `(invoice_id, object_key)` trên `invoice_files` — đảm bảo kế toán có thể xóa hóa đơn tải nhầm chiều Đầu vào rồi tải lên lại đúng cặp XML/PDF đó sang Đầu ra mà vẫn giữ nguyên dấu vết lịch sử cũ.
-- **Phân quyền RBAC & Bảo vệ dữ liệu cá nhân:** 3 vai trò `ADMIN`, `ACCOUNTANT`, `OWNER` (chỉ xem, hỗ trợ che CCCD 12 số và số tài khoản ngân hàng qua `DataMaskingService`); xác thực JWT Access Token + HttpOnly Refresh Token Cookie.
+- **Phân quyền RBAC & Bảo vệ dữ liệu cá nhân:** 3 vai trò `ADMIN`, `ACCOUNTANT`, `OWNER` (chỉ xem báo cáo, hóa đơn và kết quả các phiên đối chiếu CQT; giao diện ẩn mọi thao tác không thuộc quyền; hỗ trợ che CCCD 12 số và số tài khoản ngân hàng qua `DataMaskingService`); xác thực JWT Access Token + HttpOnly Refresh Token Cookie.
 - **Nhật ký hệ thống (`audit_logs`):** Lưu vết chỉ ghi thêm (append-only) toàn bộ sự kiện đăng nhập, tải lên, xác minh, xóa hóa đơn, tải tệp, đối chiếu CQT, thay đổi cấu hình và cảnh báo tệp không an toàn.
 
 ---
