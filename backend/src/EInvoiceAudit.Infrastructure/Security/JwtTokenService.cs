@@ -59,12 +59,24 @@ public sealed class JwtTokenService : IJwtTokenService
         return new AccessTokenResult(token, _options.AccessTokenMinutes * 60);
     }
 
-    public RefreshTokenResult GenerateRefreshToken(User user)
-    {
-        var now = DateTimeOffset.UtcNow;
-        var expires = now.AddDays(_options.RefreshTokenDays);
-        var jti = Guid.NewGuid().ToString("N");
+    public RefreshTokenResult GenerateRefreshToken(User user) =>
+        GenerateRefreshToken(user, CreateRefreshRotation());
 
+    public RefreshRotation CreateRefreshRotation()
+    {
+        var issuedAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        return new RefreshRotation(
+            Guid.NewGuid().ToString("N"),
+            issuedAt,
+            issuedAt.AddDays(_options.RefreshTokenDays));
+    }
+
+    public RefreshTokenResult GenerateRefreshToken(User user, RefreshRotation rotation)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(rotation);
+
+        var jti = rotation.Jti;
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
@@ -74,8 +86,8 @@ public sealed class JwtTokenService : IJwtTokenService
             new(JwtRegisteredClaimNames.Jti, jti)
         };
 
-        var token = CreateSignedJwt(claims, now, expires);
-        return new RefreshTokenResult(token, jti, expires);
+        var token = CreateSignedJwt(claims, rotation.IssuedAtUtc, rotation.ExpiresAtUtc);
+        return new RefreshTokenResult(token, jti, rotation.ExpiresAtUtc);
     }
 
     public RefreshTokenClaims? ValidateRefreshToken(string refreshToken)

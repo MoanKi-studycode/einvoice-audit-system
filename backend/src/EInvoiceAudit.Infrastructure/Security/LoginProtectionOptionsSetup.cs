@@ -5,6 +5,8 @@ namespace EInvoiceAudit.Infrastructure.Security;
 
 public static class LoginProtectionOptionsSetup
 {
+    public const int MaxRefreshReuseGraceSeconds = 30;
+
     public static void Bind(LoginProtectionOptions options, IConfiguration configuration)
     {
         options.MaxFailuresPerAccountAndIp = ReadPositive(configuration, "AUTH_MAX_FAILED_LOGINS_PER_ACCOUNT_IP", options.MaxFailuresPerAccountAndIp);
@@ -14,6 +16,12 @@ public static class LoginProtectionOptionsSetup
         options.LoginRequestsPerMinutePerIp = ReadPositive(configuration, "AUTH_LOGIN_RATE_LIMIT_PER_MINUTE", options.LoginRequestsPerMinutePerIp);
         options.RefreshRequestsPerMinutePerIp = ReadPositive(configuration, "AUTH_REFRESH_RATE_LIMIT_PER_MINUTE", options.RefreshRequestsPerMinutePerIp);
         options.SessionCacheSeconds = ReadNonNegative(configuration, "AUTH_SESSION_CACHE_SECONDS", options.SessionCacheSeconds);
+        options.RefreshReuseGraceSeconds = ReadNonNegative(configuration, "AUTH_REFRESH_REUSE_GRACE_SECONDS", options.RefreshReuseGraceSeconds);
+        if (options.RefreshReuseGraceSeconds > MaxRefreshReuseGraceSeconds)
+        {
+            throw new InvalidOperationException(
+                $"AUTH_REFRESH_REUSE_GRACE_SECONDS must not exceed {MaxRefreshReuseGraceSeconds} seconds.");
+        }
     }
 
     private static int ReadPositive(IConfiguration configuration, string key, int fallback)
