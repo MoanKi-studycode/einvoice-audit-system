@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AuditOutlined,
@@ -17,6 +16,7 @@ import {
   DatePicker,
   Radio,
   Row,
+  Select,
   Space,
   Statistic,
   Table,
@@ -30,37 +30,31 @@ import type { ColumnsType } from 'antd/es/table';
 import type { UploadFile } from 'antd/es/upload';
 import dayjs, { type Dayjs } from 'dayjs';
 import { reconciliationApi } from '../../api/endpoints/reconciliation';
-import { MaskedField } from '../../components/MaskedField';
-import { AuditStatusBadge, DirectionBadge } from '../../components/StatusBadge';
+import { DirectionBadge } from '../../components/StatusBadge';
+import { TableToolbar, filteredEmptyText } from '../../components/TableToolbar';
+import { useAuth } from '../../context/AuthContext';
 import type {
   InvoiceDirection,
-  ReconciliationMatchedItemDto,
-  ReconciliationMismatchItemDto,
-  ReconciliationMissingInternalItemDto,
   ReconciliationRunResponse,
   ReconciliationSessionListItemDto,
+  ReconciliationSourceFormat,
 } from '../../types';
-import { translateReconciliationMismatch } from '../../utils/auditMessageTranslator';
-import { formatCurrency, formatDate, formatDateTimeVn } from '../../utils/format';
+import { DIRECTION_OPTIONS } from '../../utils/filterOptions';
+import { formatDate, formatDateTimeVn } from '../../utils/format';
+import { matchesOption, matchesSearch } from '../../utils/tableSearch';
+import { MatchedResultTable, MismatchResultTable, MissingInternalResultTable } from './ReconciliationResultTables';
 
 const { RangePicker } = DatePicker;
 const { Dragger } = Upload;
 
-function getMismatchReasonTag(reasonCode: string): { color: string; label: string } {
-  switch (reasonCode) {
-    case 'STATUS_MISMATCH_GDT_CANCELLED':
-      return { color: 'error', label: 'Đã bị hủy trên CQT' };
-    case 'STATUS_MISMATCH_GDT_REPLACED':
-      return { color: 'error', label: 'Đã bị thay thế trên CQT' };
-    case 'AMOUNT_MISMATCH':
-      return { color: 'error', label: 'Lệch số tiền' };
-    default:
-      return { color: 'warning', label: 'Thiếu trên CQT' };
-  }
-}
+const SOURCE_FORMAT_OPTIONS: { value: ReconciliationSourceFormat; label: string }[] = [
+  { value: 'GDT_EXCEL', label: 'Excel CQT (.xlsx)' },
+  { value: 'GDT_ZIP_XML', label: 'ZIP XML CQT' },
+];
 
 export function ReconciliationPage() {
   const queryClient = useQueryClient();
+  const { canWrite } = useAuth();
 
   const [direction, setDirection] = useState<InvoiceDirection>('INPUT');
   const [period, setPeriod] = useState<[Dayjs | null, Dayjs | null]>([
@@ -70,11 +64,43 @@ export function ReconciliationPage() {
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [activeSession, setActiveSession] = useState<ReconciliationRunResponse | null>(null);
   const [loadingSessionId, setLoadingSessionId] = useState<string | null>(null);
+  const [sessionSearch, setSessionSearch] = useState('');
+  const [sessionDirection, setSessionDirection] = useState<InvoiceDirection | undefined>(undefined);
+  const [sessionSource, setSessionSource] = useState<ReconciliationSourceFormat | undefined>(undefined);
+  const [sessionRange, setSessionRange] = useState<[Dayjs, Dayjs] | null>(null);
 
   const { data: sessions, isLoading: loadingSessions } = useQuery({
     queryKey: ['reconciliation-sessions'],
     queryFn: () => reconciliationApi.listSessions(),
   });
+
+  const filteredSessions = useMemo(
+    () =>
+      (sessions ?? []).filter((r) => {
+        const overlapsRange =
+          sessionRange === null ||
+          (!dayjs(r.periodTo).isBefore(sessionRange[0], 'day') && !dayjs(r.periodFrom).isAfter(sessionRange[1], 'day'));
+        return (
+          overlapsRange &&
+          matchesOption(sessionDirection, r.direction) &&
+          matchesOption(sessionSource, r.sourceFormat) &&
+          matchesSearch(
+            sessionSearch,
+            formatDate(r.periodFrom),
+            formatDate(r.periodTo),
+            formatDateTimeVn(r.createdAt),
+            dayjs(r.periodFrom).format('MM/YYYY'),
+            dayjs(r.periodTo).format('MM/YYYY'),
+          )
+        );
+      }),
+    [sessions, sessionSearch, sessionDirection, sessionSource, sessionRange],
+  );
+  const isFilteringSessions =
+    sessionSearch.trim().length > 0 ||
+    sessionDirection !== undefined ||
+    sessionSource !== undefined ||
+    sessionRange !== null;
 
   const runMutation = useMutation({
     mutationFn: async () => {
@@ -110,157 +136,6 @@ export function ReconciliationPage() {
       setLoadingSessionId(null);
     }
   };
-
-  const matchedColumns: ColumnsType<ReconciliationMatchedItemDto> = [
-    {
-      title: 'Ký hiệu / Số HĐ',
-      key: 'key',
-      render: (_, r) => (
-        <Link to={`/invoices/${r.internalInvoiceId}`}>
-          <Typography.Text strong style={{ color: '#1677ff' }}>
-            {r.templateCode}
-            {r.serialCode} — {r.invoiceNumber}
-          </Typography.Text>
-        </Link>
-      ),
-    },
-    { title: 'Ngày lập', dataIndex: 'issueDate', key: 'issueDate', render: (d: string) => formatDate(d) },
-    {
-      title: 'MST người bán',
-      dataIndex: 'sellerTaxCode',
-      key: 'sellerTaxCode',
-      render: (v: string) => <MaskedField value={v} />,
-    },
-    { title: 'Tên người bán', dataIndex: 'sellerName', key: 'sellerName' },
-    {
-      title: 'Tổng tiền nội bộ',
-      dataIndex: 'internalTotalAmount',
-      key: 'internalTotalAmount',
-      align: 'right',
-      render: (v: number) => formatCurrency(v),
-    },
-    {
-      title: 'Tổng tiền CQT',
-      dataIndex: 'gdtTotalAmount',
-      key: 'gdtTotalAmount',
-      align: 'right',
-      render: (v: number) => formatCurrency(v),
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'auditStatus',
-      key: 'auditStatus',
-      render: (s) => <AuditStatusBadge status={s} />,
-    },
-  ];
-
-  const missingInternalColumns: ColumnsType<ReconciliationMissingInternalItemDto> = [
-    {
-      title: 'Ký hiệu / Số HĐ (CQT)',
-      key: 'key',
-      render: (_, r) => (
-        <Typography.Text strong>
-          {r.templateCode}
-          {r.serialCode} — {r.invoiceNumber}
-        </Typography.Text>
-      ),
-    },
-    { title: 'Ngày lập', dataIndex: 'issueDate', key: 'issueDate', render: (d: string | null) => formatDate(d) },
-    {
-      title: 'MST người bán',
-      dataIndex: 'sellerTaxCode',
-      key: 'sellerTaxCode',
-      render: (v: string) => <MaskedField value={v} />,
-    },
-    { title: 'Tên người bán', dataIndex: 'sellerName', key: 'sellerName', render: (v: string | null) => v || '—' },
-    {
-      title: 'Tiền chưa thuế',
-      dataIndex: 'gdtTotalBeforeTax',
-      key: 'gdtTotalBeforeTax',
-      align: 'right',
-      render: (v: number) => formatCurrency(v),
-    },
-    {
-      title: 'Thuế GTGT',
-      dataIndex: 'gdtTotalVat',
-      key: 'gdtTotalVat',
-      align: 'right',
-      render: (v: number) => formatCurrency(v),
-    },
-    {
-      title: 'Tổng thanh toán CQT',
-      dataIndex: 'gdtTotalAmount',
-      key: 'gdtTotalAmount',
-      align: 'right',
-      render: (v: number) => <Typography.Text strong>{formatCurrency(v)}</Typography.Text>,
-    },
-    {
-      title: 'Trạng thái CQT',
-      dataIndex: 'gdtStatus',
-      key: 'gdtStatus',
-      render: (v: string | null) => (v ? <Tag color="orange">{v}</Tag> : '—'),
-    },
-  ];
-
-  const mismatchColumns: ColumnsType<ReconciliationMismatchItemDto> = [
-    {
-      title: 'Ký hiệu / Số HĐ',
-      key: 'key',
-      render: (_, r) => (
-        <Link to={`/invoices/${r.internalInvoiceId}`}>
-          <Typography.Text strong style={{ color: '#1677ff' }}>
-            {r.templateCode}
-            {r.serialCode} — {r.invoiceNumber}
-          </Typography.Text>
-        </Link>
-      ),
-    },
-    { title: 'Ngày lập', dataIndex: 'issueDate', key: 'issueDate', render: (d: string) => formatDate(d) },
-    {
-      title: 'MST người bán',
-      dataIndex: 'sellerTaxCode',
-      key: 'sellerTaxCode',
-      render: (v: string) => <MaskedField value={v} />,
-    },
-    { title: 'Tên người bán', dataIndex: 'sellerName', key: 'sellerName' },
-    {
-      title: 'Tổng tiền nội bộ',
-      dataIndex: 'internalTotalAmount',
-      key: 'internalTotalAmount',
-      align: 'right',
-      render: (v: number) => formatCurrency(v),
-    },
-    {
-      title: 'Tổng tiền CQT',
-      dataIndex: 'gdtTotalAmount',
-      key: 'gdtTotalAmount',
-      align: 'right',
-      render: (v: number | null) => (v === null ? <Tag color="red">Không có trên CQT</Tag> : formatCurrency(v)),
-    },
-    {
-      title: 'Nguyên nhân sai lệch',
-      key: 'reason',
-      render: (_, r) => {
-        const badge = getMismatchReasonTag(r.reasonCode);
-        const isStatusMismatch =
-          r.reasonCode === 'STATUS_MISMATCH_GDT_CANCELLED' ||
-          r.reasonCode === 'STATUS_MISMATCH_GDT_REPLACED';
-        return (
-          <Space direction="vertical" size={2}>
-            <Space size={4} wrap>
-              <Tag color={badge.color}>{badge.label}</Tag>
-              {r.gdtStatus && (
-                <Tag color={isStatusMismatch ? 'red' : 'default'}>CQT: {r.gdtStatus}</Tag>
-              )}
-            </Space>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {translateReconciliationMismatch(r)}
-            </Typography.Text>
-          </Space>
-        );
-      },
-    },
-  ];
 
   const sessionHistoryColumns: ColumnsType<ReconciliationSessionListItemDto> = [
     {
@@ -319,69 +194,80 @@ export function ReconciliationPage() {
 
   return (
     <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Card title="Đối chiếu Cuối kỳ với Dữ liệu Tổng cục Thuế (hoadondientu.gdt.gov.vn)">
-        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-          <Alert
-            type="info"
-            showIcon
-            message="Hỗ trợ cả tệp bảng kê Excel (.xlsx) xuất từ cổng hoadondientu.gdt.gov.vn và gói nén .zip chứa nhiều tệp XML."
-          />
+      {!canWrite && (
+        <Alert
+          type="info"
+          showIcon
+          message="Bạn đang xem kết quả đối chiếu ở chế độ chỉ xem"
+          description="Việc tải bảng kê và chạy đối chiếu với dữ liệu Tổng cục Thuế do Kế toán hoặc Quản trị viên thực hiện. Chọn một phiên trong phần lịch sử bên dưới để xem chi tiết."
+        />
+      )}
 
-          <Row gutter={[16, 16]} align="middle">
-            <Col xs={24} md={10}>
-              <Space direction="vertical" size={4}>
-                <Typography.Text strong>Chiều hóa đơn đối chiếu</Typography.Text>
-                <Radio.Group
-                  value={direction}
-                  onChange={(e) => setDirection(e.target.value as InvoiceDirection)}
-                  optionType="button"
-                  buttonStyle="solid"
-                >
-                  <Radio.Button value="INPUT">Hóa đơn Đầu vào</Radio.Button>
-                  <Radio.Button value="OUTPUT">Hóa đơn Đầu ra</Radio.Button>
-                </Radio.Group>
-              </Space>
-            </Col>
-            <Col xs={24} md={14}>
-              <Space direction="vertical" size={4} style={{ width: '100%' }}>
-                <Typography.Text strong>Kỳ đối chiếu (Ngày lập hóa đơn)</Typography.Text>
-                <RangePicker
-                  format="DD/MM/YYYY"
-                  value={period}
-                  onChange={(range) => setPeriod(range ?? [null, null])}
-                  style={{ width: '100%', maxWidth: 360 }}
-                />
-              </Space>
-            </Col>
-          </Row>
+      {canWrite && (
+        <Card title="Đối chiếu Cuối kỳ với Dữ liệu Tổng cục Thuế (hoadondientu.gdt.gov.vn)">
+          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+            <Alert
+              type="info"
+              showIcon
+              message="Hỗ trợ cả tệp bảng kê Excel (.xlsx) xuất từ cổng hoadondientu.gdt.gov.vn và gói nén .zip chứa nhiều tệp XML."
+            />
 
-          <Dragger
-            accept=".xlsx,.zip"
-            maxCount={1}
-            fileList={fileList}
-            beforeUpload={() => false}
-            onChange={({ fileList: next }) => setFileList(next.slice(-1))}
-            onRemove={() => setFileList([])}
-          >
-            <p className="ant-upload-drag-icon">
-              <InboxOutlined />
-            </p>
-            <p className="ant-upload-text">Kéo thả tệp .xlsx hoặc .zip từ cổng Tổng cục Thuế vào đây</p>
-            <p className="ant-upload-hint">Hệ thống đối chiếu 1-1 theo (MST người bán, Mẫu số, Ký hiệu, Số HĐ) và Tổng tiền.</p>
-          </Dragger>
+            <Row gutter={[16, 16]} align="middle">
+              <Col xs={24} md={10}>
+                <Space direction="vertical" size={4}>
+                  <Typography.Text strong>Chiều hóa đơn đối chiếu</Typography.Text>
+                  <Radio.Group
+                    value={direction}
+                    onChange={(e) => setDirection(e.target.value as InvoiceDirection)}
+                    optionType="button"
+                    buttonStyle="solid"
+                  >
+                    <Radio.Button value="INPUT">Hóa đơn Đầu vào</Radio.Button>
+                    <Radio.Button value="OUTPUT">Hóa đơn Đầu ra</Radio.Button>
+                  </Radio.Group>
+                </Space>
+              </Col>
+              <Col xs={24} md={14}>
+                <Space direction="vertical" size={4} style={{ width: '100%' }}>
+                  <Typography.Text strong>Kỳ đối chiếu (Ngày lập hóa đơn)</Typography.Text>
+                  <RangePicker
+                    format="DD/MM/YYYY"
+                    value={period}
+                    onChange={(range) => setPeriod(range ?? [null, null])}
+                    style={{ width: '100%', maxWidth: 360 }}
+                  />
+                </Space>
+              </Col>
+            </Row>
 
-          <Button
-            type="primary"
-            size="large"
-            icon={<AuditOutlined />}
-            disabled={fileList.length === 0 || !period[0] || !period[1]}
-            loading={runMutation.isPending}
-            onClick={() => runMutation.mutate()}
-          >
-            Chạy đối chiếu CQT
-          </Button>
-        </Space>
-      </Card>
+            <Dragger
+              accept=".xlsx,.zip"
+              maxCount={1}
+              fileList={fileList}
+              beforeUpload={() => false}
+              onChange={({ fileList: next }) => setFileList(next.slice(-1))}
+              onRemove={() => setFileList([])}
+            >
+              <p className="ant-upload-drag-icon">
+                <InboxOutlined />
+              </p>
+              <p className="ant-upload-text">Kéo thả tệp .xlsx hoặc .zip từ cổng Tổng cục Thuế vào đây</p>
+              <p className="ant-upload-hint">Hệ thống đối chiếu 1-1 theo (MST người bán, Mẫu số, Ký hiệu, Số HĐ) và Tổng tiền.</p>
+            </Dragger>
+
+            <Button
+              type="primary"
+              size="large"
+              icon={<AuditOutlined />}
+              disabled={fileList.length === 0 || !period[0] || !period[1]}
+              loading={runMutation.isPending}
+              onClick={() => runMutation.mutate()}
+            >
+              Chạy đối chiếu CQT
+            </Button>
+          </Space>
+        </Card>
+      )}
 
       {activeSession && (
         <Card
@@ -443,39 +329,21 @@ export function ReconciliationPage() {
                   key: 'matched',
                   label: `Khớp (${activeSession.matched.length})`,
                   children: (
-                    <Table<ReconciliationMatchedItemDto>
-                      rowKey="internalInvoiceId"
-                      columns={matchedColumns}
-                      dataSource={activeSession.matched}
-                      scroll={{ x: 900 }}
-                      size="small"
-                    />
+                    <MatchedResultTable rows={activeSession.matched} />
                   ),
                 },
                 {
                   key: 'missingInInternal',
                   label: `Thiếu trong hệ thống (${activeSession.missingInInternal.length})`,
                   children: (
-                    <Table<ReconciliationMissingInternalItemDto>
-                      rowKey={(r, idx) => `${r.sellerTaxCode}-${r.serialCode}-${r.invoiceNumber}-${idx}`}
-                      columns={missingInternalColumns}
-                      dataSource={activeSession.missingInInternal}
-                      scroll={{ x: 960 }}
-                      size="small"
-                    />
+                    <MissingInternalResultTable rows={activeSession.missingInInternal} />
                   ),
                 },
                 {
                   key: 'missingOrMismatchInGdt',
                   label: `Lệch / Thiếu trên CQT (${activeSession.missingOrMismatchInGdt.length})`,
                   children: (
-                    <Table<ReconciliationMismatchItemDto>
-                      rowKey="internalInvoiceId"
-                      columns={mismatchColumns}
-                      dataSource={activeSession.missingOrMismatchInGdt}
-                      scroll={{ x: 960 }}
-                      size="small"
-                    />
+                    <MismatchResultTable rows={activeSession.missingOrMismatchInGdt} />
                   ),
                 },
               ]}
@@ -485,14 +353,62 @@ export function ReconciliationPage() {
       )}
 
       <Card title="Lịch sử các phiên đối chiếu">
+        <TableToolbar
+          searchValue={sessionSearch}
+          onSearchChange={setSessionSearch}
+          searchPlaceholder="Tìm theo kỳ hoặc ngày đối chiếu (vd: 03/2026)"
+          hasActiveFilters={sessionDirection !== undefined || sessionSource !== undefined || sessionRange !== null}
+          onReset={() => {
+            setSessionSearch('');
+            setSessionDirection(undefined);
+            setSessionSource(undefined);
+            setSessionRange(null);
+          }}
+          shownCount={filteredSessions.length}
+          totalCount={sessions?.length ?? 0}
+          filters={
+            <>
+              <Select<InvoiceDirection>
+                allowClear
+                placeholder="Tất cả chiều hóa đơn"
+                options={DIRECTION_OPTIONS}
+                value={sessionDirection}
+                onChange={setSessionDirection}
+                style={{ width: 190 }}
+              />
+              <Select<ReconciliationSourceFormat>
+                allowClear
+                placeholder="Tất cả nguồn dữ liệu"
+                options={SOURCE_FORMAT_OPTIONS}
+                value={sessionSource}
+                onChange={setSessionSource}
+                style={{ width: 190 }}
+              />
+              <RangePicker
+                format="DD/MM/YYYY"
+                placeholder={['Kỳ từ ngày', 'Đến ngày']}
+                value={sessionRange}
+                onChange={(range) => setSessionRange(range && range[0] && range[1] ? [range[0], range[1]] : null)}
+              />
+            </>
+          }
+        />
         <Table<ReconciliationSessionListItemDto>
           rowKey="id"
           loading={loadingSessions}
           columns={sessionHistoryColumns}
-          dataSource={sessions ?? []}
+          dataSource={filteredSessions}
+          locale={{
+            emptyText: filteredEmptyText(
+              isFilteringSessions,
+              canWrite
+                ? 'Chưa có phiên đối chiếu nào. Hãy tải bảng kê từ cổng Tổng cục Thuế để bắt đầu.'
+                : 'Chưa có phiên đối chiếu nào được thực hiện.',
+            ),
+          }}
           scroll={{ x: 850 }}
           size="small"
-          pagination={{ pageSize: 10 }}
+          pagination={{ pageSize: 10, showTotal: (total) => `Tổng ${total} phiên` }}
         />
       </Card>
     </Space>
