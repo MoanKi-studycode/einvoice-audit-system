@@ -177,7 +177,7 @@ einvoice-audit-system/
 
 ### Yêu cầu môi trường
 - **Docker** và **Docker Compose** (khuyên dùng để khởi chạy toàn bộ hệ thống chỉ với một lệnh).
-- *(Tùy chọn, để chạy test hoặc phát triển cục bộ)* **.NET 8 SDK** và **Node.js 20+**.
+- *(Tùy chọn, để chạy test hoặc phát triển cục bộ)* **.NET 8 SDK** và **Node.js 22+**.
 
 ### Bước 1: Tạo tệp cấu hình môi trường
 ```bash
