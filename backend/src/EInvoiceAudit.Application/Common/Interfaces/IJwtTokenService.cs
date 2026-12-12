@@ -8,10 +8,14 @@ public sealed record RefreshTokenResult(string Token, string Jti, DateTimeOffset
 
 public sealed record RefreshTokenClaims(Guid UserId, Guid CompanyId, string Jti, DateTimeOffset ExpiresAtUtc, int SessionVersion);
 
+public sealed record RefreshRotation(string Jti, DateTimeOffset IssuedAtUtc, DateTimeOffset ExpiresAtUtc);
+
 public interface IJwtTokenService
 {
     AccessTokenResult GenerateAccessToken(User user);
     RefreshTokenResult GenerateRefreshToken(User user);
+    RefreshRotation CreateRefreshRotation();
+    RefreshTokenResult GenerateRefreshToken(User user, RefreshRotation rotation);
     RefreshTokenClaims? ValidateRefreshToken(string refreshToken);
     Task RevokeRefreshTokenAsync(
         string jti,

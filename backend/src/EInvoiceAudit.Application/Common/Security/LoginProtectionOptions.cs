@@ -9,4 +9,5 @@ public sealed class LoginProtectionOptions
     public int LoginRequestsPerMinutePerIp { get; set; } = 20;
     public int RefreshRequestsPerMinutePerIp { get; set; } = 60;
     public int SessionCacheSeconds { get; set; } = 30;
+    public int RefreshReuseGraceSeconds { get; set; } = 5;
 }

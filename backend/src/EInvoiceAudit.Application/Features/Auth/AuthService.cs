@@ -100,6 +100,7 @@ public sealed class AuthService : IAuthService
     public async Task<AuthRefreshResult> RefreshAsync(
         string? refreshToken,
         string? ipAddress,
+        string? userAgent,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(refreshToken))
@@ -124,31 +125,43 @@ public sealed class AuthService : IAuthService
             throw new UnauthorizedDomainException("The session has been revoked. Please sign in again.", "SESSION_REVOKED");
         }
 
-        if (!await _userSessions.TryConsumeRefreshTokenAsync(claims, cancellationToken))
+        var context = new RefreshRequestContext(ipAddress, userAgent);
+        var rotation = _jwtTokenService.CreateRefreshRotation();
+        if (!await _userSessions.TryConsumeRefreshTokenAsync(claims, rotation, context, cancellationToken))
         {
-            await _userSessions.RevokeAllSessionsAsync(user.Id, cancellationToken);
-            await _auditLogService.WriteAsync(
-                companyId: user.CompanyId,
-                userId: user.Id,
-                action: "REFRESH_TOKEN_REUSE",
-                entityType: "User",
-                entityId: user.Id.ToString(),
-                payload: new { jti = claims.Jti, sessionVersion = claims.SessionVersion, sessionsRevoked = true },
-                ipAddress: ipAddress,
-                cancellationToken: cancellationToken);
-
-            throw new UnauthorizedDomainException(
-                "This refresh token was already used. All sessions of the account have been revoked; please sign in again.",
-                "REFRESH_TOKEN_REUSED");
+            rotation = await _userSessions.FindGraceRotationAsync(claims, context, cancellationToken)
+                ?? await RevokeReusedRefreshTokenAsync(user, claims, ipAddress, cancellationToken);
         }
 
         var newAccessToken = _jwtTokenService.GenerateAccessToken(user);
-        var newRefreshToken = _jwtTokenService.GenerateRefreshToken(user);
+        var newRefreshToken = _jwtTokenService.GenerateRefreshToken(user, rotation);
 
         return new AuthRefreshResult(
             Response: new RefreshResponse(newAccessToken.Token, newAccessToken.ExpiresInSeconds),
             RefreshToken: newRefreshToken.Token,
             RefreshExpiresAtUtc: newRefreshToken.ExpiresAtUtc);
+    }
+
+    private async Task<RefreshRotation> RevokeReusedRefreshTokenAsync(
+        User user,
+        RefreshTokenClaims claims,
+        string? ipAddress,
+        CancellationToken cancellationToken)
+    {
+        await _userSessions.RevokeAllSessionsAsync(user.Id, cancellationToken);
+        await _auditLogService.WriteAsync(
+            companyId: user.CompanyId,
+            userId: user.Id,
+            action: "REFRESH_TOKEN_REUSE",
+            entityType: "User",
+            entityId: user.Id.ToString(),
+            payload: new { jti = claims.Jti, sessionVersion = claims.SessionVersion, sessionsRevoked = true },
+            ipAddress: ipAddress,
+            cancellationToken: cancellationToken);
+
+        throw new UnauthorizedDomainException(
+            "This refresh token was already used. All sessions of the account have been revoked; please sign in again.",
+            "REFRESH_TOKEN_REUSED");
     }
 
     public async Task LogoutAsync(string? refreshToken, CancellationToken cancellationToken = default)

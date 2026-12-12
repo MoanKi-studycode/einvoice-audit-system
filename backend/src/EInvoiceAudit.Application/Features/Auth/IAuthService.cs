@@ -22,6 +22,7 @@ public interface IAuthService
     Task<AuthRefreshResult> RefreshAsync(
         string? refreshToken,
         string? ipAddress,
+        string? userAgent,
         CancellationToken cancellationToken = default);
 
     Task LogoutAsync(
