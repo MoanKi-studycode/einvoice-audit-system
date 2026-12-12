@@ -24,8 +24,14 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
         {
             var overrides = new Dictionary<string, string?>
             {
-                ["CA_REVOCATION_MODE"] = "NoCheck"
+                ["CA_REVOCATION_MODE"] = "NoCheck",
+                ["AUTH_LOGIN_RATE_LIMIT_PER_MINUTE"] = "1000",
+                ["AUTH_REFRESH_RATE_LIMIT_PER_MINUTE"] = "1000"
             };
+            foreach (var (key, value) in AdditionalConfiguration())
+            {
+                overrides[key] = value;
+            }
             if (vnCaCertsPath is not null)
             {
                 overrides["VN_CA_CERTS_PATH"] = vnCaCertsPath;
@@ -45,6 +51,9 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
             }
         });
     }
+
+    protected virtual IReadOnlyDictionary<string, string?> AdditionalConfiguration() =>
+        new Dictionary<string, string?>();
 
     private static string? LocateVnCaCertsDirectory()
     {

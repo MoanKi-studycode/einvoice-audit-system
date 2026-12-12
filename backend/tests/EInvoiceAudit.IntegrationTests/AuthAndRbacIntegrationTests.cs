@@ -26,11 +26,24 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
     [Fact]
     public async Task Login_Refresh_And_Logout_Flow_Should_Work_With_HttpOnly_Cookie_And_AuditLog()
     {
+        var sessionUser = await AuthTestUsers.CreateAsync(_factory, UserRole.ADMIN, "flow");
+        try
+        {
+            await AssertLoginRefreshLogoutFlowAsync(sessionUser);
+        }
+        finally
+        {
+            await AuthTestUsers.PurgeAsync(_factory, sessionUser.Id);
+        }
+    }
+
+    private async Task AssertLoginRefreshLogoutFlowAsync(User sessionUser)
+    {
         using var client = _factory.CreateClient();
 
         var loginResponse = await client.PostAsJsonAsync(
             "/api/v1/auth/login",
-            new LoginRequest("admin@local.test", "ChangeMe@123"));
+            new LoginRequest(sessionUser.Email, AuthTestUsers.Password));
 
         loginResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -75,6 +88,15 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         var replayResponse = await client.SendAsync(replayReq);
         replayResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         replayResponse.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        JsonDocument.Parse(await replayResponse.Content.ReadAsStringAsync())
+            .RootElement.GetProperty("errorCode").GetString().Should().Be("REFRESH_TOKEN_REUSED");
+
+        using var rotatedAfterReuseReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh");
+        rotatedAfterReuseReq.Headers.Add("Cookie", secondRefreshCookie);
+        var rotatedAfterReuseResponse = await client.SendAsync(rotatedAfterReuseReq);
+        rotatedAfterReuseResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        JsonDocument.Parse(await rotatedAfterReuseResponse.Content.ReadAsStringAsync())
+            .RootElement.GetProperty("errorCode").GetString().Should().Be("SESSION_REVOKED");
 
         using var logoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout");
         logoutReq.Headers.Add("Cookie", secondRefreshCookie);
@@ -93,6 +115,7 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
         string? revokedJti = null;
         string? secondRevokedJti = null;
         var expiredJti = $"expired-{Guid.NewGuid():N}";
+        var sessionUser = await AuthTestUsers.CreateAsync(_factory, UserRole.ADMIN, "restart");
 
         try
         {
@@ -103,7 +126,7 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
             {
                 var loginResponse = await clientBeforeRestart.PostAsJsonAsync(
                     "/api/v1/auth/login",
-                    new LoginRequest("admin@local.test", "ChangeMe@123"));
+                    new LoginRequest(sessionUser.Email, AuthTestUsers.Password));
                 loginResponse.StatusCode.Should().Be(HttpStatusCode.OK);
                 var loginDto = await loginResponse.Content.ReadFromJsonAsync<LoginResponse>();
                 loginDto.Should().NotBeNull();
@@ -150,11 +173,11 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
             replayAfterRestartResp.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
 
             var problemDoc = JsonDocument.Parse(await replayAfterRestartResp.Content.ReadAsStringAsync());
-            problemDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("INVALID_REFRESH_TOKEN");
+            problemDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("REFRESH_TOKEN_REUSED");
 
             var secondLoginResp = await clientAfterRestart.PostAsJsonAsync(
                 "/api/v1/auth/login",
-                new LoginRequest("admin@local.test", "ChangeMe@123"));
+                new LoginRequest(sessionUser.Email, AuthTestUsers.Password));
             secondLoginResp.StatusCode.Should().Be(HttpStatusCode.OK);
             secondLoginResp.Headers.TryGetValues("Set-Cookie", out var secondSetCookies).Should().BeTrue();
             var secondRefreshCookie = secondSetCookies!.First(c => c.StartsWith("refreshToken=", StringComparison.Ordinal)).Split(';')[0];
@@ -188,6 +211,8 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
                 db.RevokedRefreshTokens.RemoveRange(rows);
                 await db.SaveChangesAsync();
             }
+
+            await AuthTestUsers.PurgeAsync(_factory, sessionUser.Id);
         }
     }
 
