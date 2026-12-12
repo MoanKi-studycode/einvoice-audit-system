@@ -17,6 +17,79 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
         _factory = factory;
     }
 
+    private const string TemporaryDatabasePrefix = "einvoice_test_";
+
+    [IntegrationFact]
+    public async Task Concurrent_Initialization_Of_An_Empty_Database_Should_Serialize_Migrations_And_Seed_A_Single_Admin()
+    {
+        using var _ = _factory.CreateClient();
+        var temporaryConnectionString = BuildTemporaryDatabaseConnectionString();
+
+        try
+        {
+            var runs = Enumerable.Range(0, 6).Select(async _ =>
+            {
+                using var scope = _factory.Services.CreateScope();
+                scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.SetConnectionString(temporaryConnectionString);
+                await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>().InitializeAsync();
+            }).ToList();
+
+            await FluentActions.Awaiting(() => Task.WhenAll(runs)).Should().NotThrowAsync();
+
+            using var verifyScope = _factory.Services.CreateScope();
+            var db = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Database.SetConnectionString(temporaryConnectionString);
+            (await ReadCurrentDatabaseNameAsync(db)).Should().StartWith(TemporaryDatabasePrefix);
+            (await db.Database.GetPendingMigrationsAsync()).Should().BeEmpty();
+            (await db.Companies.CountAsync()).Should().Be(1);
+            (await db.Users.CountAsync(u => u.Email.ToLower() == "admin@local.test")).Should().Be(1);
+        }
+        finally
+        {
+            await DropTemporaryDatabaseAsync(temporaryConnectionString);
+        }
+    }
+
+    private string BuildTemporaryDatabaseConnectionString()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var current = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString();
+        var builder = new NpgsqlConnectionStringBuilder(current)
+        {
+            Database = TemporaryDatabasePrefix + Guid.NewGuid().ToString("N")
+        };
+        return builder.ConnectionString;
+    }
+
+    private async Task DropTemporaryDatabaseAsync(string temporaryConnectionString)
+    {
+        var configuredName = new NpgsqlConnectionStringBuilder(temporaryConnectionString).Database;
+        if (configuredName is null || !configuredName.StartsWith(TemporaryDatabasePrefix, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Refusing to drop database '{configuredName}': it is not a temporary '{TemporaryDatabasePrefix}' database.");
+        }
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.SetConnectionString(temporaryConnectionString);
+        if (!await db.Database.CanConnectAsync())
+        {
+            return;
+        }
+
+        var connectedName = await ReadCurrentDatabaseNameAsync(db);
+        if (!string.Equals(connectedName, configuredName, StringComparison.Ordinal) ||
+            !connectedName.StartsWith(TemporaryDatabasePrefix, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Refusing to drop database: connected to '{connectedName}', expected temporary database '{configuredName}'.");
+        }
+
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    private static async Task<string> ReadCurrentDatabaseNameAsync(AppDbContext db) =>
+        await db.Database.SqlQueryRaw<string>("SELECT current_database() AS \"Value\"").SingleAsync();
+
     [IntegrationFact]
     public async Task DbSeeder_Should_Be_Idempotent_And_Create_Default_Company_And_Admin()
     {
