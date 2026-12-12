@@ -1,23 +1,33 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
+import { PageLoading } from './components/PageLoading';
 import { AuthProvider } from './context/AuthContext';
-import { AuditLogsPage } from './features/admin/AuditLogsPage';
-import { CompanySettingsPage } from './features/admin/CompanySettingsPage';
-import { UsersPage } from './features/admin/UsersPage';
-import { LoginPage } from './features/auth/LoginPage';
-import { InvoiceDetailPage } from './features/invoices/InvoiceDetailPage';
-import { InvoiceListPage } from './features/invoices/InvoiceListPage';
-import { ReconciliationPage } from './features/reconciliation/ReconciliationPage';
-import { DashboardReportPage } from './features/reports/DashboardReportPage';
-import { UploadDropzonePage } from './features/upload/UploadDropzonePage';
+
+const AuditLogsPage = lazy(() => import('./features/admin/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })));
+const CompanySettingsPage = lazy(() => import('./features/admin/CompanySettingsPage').then((module) => ({ default: module.CompanySettingsPage })));
+const UsersPage = lazy(() => import('./features/admin/UsersPage').then((module) => ({ default: module.UsersPage })));
+const LoginPage = lazy(() => import('./features/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
+const InvoiceDetailPage = lazy(() => import('./features/invoices/InvoiceDetailPage').then((module) => ({ default: module.InvoiceDetailPage })));
+const InvoiceListPage = lazy(() => import('./features/invoices/InvoiceListPage').then((module) => ({ default: module.InvoiceListPage })));
+const ReconciliationPage = lazy(() => import('./features/reconciliation/ReconciliationPage').then((module) => ({ default: module.ReconciliationPage })));
+const DashboardReportPage = lazy(() => import('./features/reports/DashboardReportPage').then((module) => ({ default: module.DashboardReportPage })));
+const UploadDropzonePage = lazy(() => import('./features/upload/UploadDropzonePage').then((module) => ({ default: module.UploadDropzonePage })));
 
 export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <Routes>
-          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/login"
+            element={
+              <Suspense fallback={<PageLoading />}>
+                <LoginPage />
+              </Suspense>
+            }
+          />
 
           <Route
             element={

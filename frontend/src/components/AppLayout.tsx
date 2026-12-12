@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AuditOutlined,
@@ -15,6 +15,7 @@ import {
 import { Avatar, Button, Dropdown, Layout, Menu, Space, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useAuth } from '../context/AuthContext';
+import { PageLoading } from './PageLoading';
 import { RoleBadge } from './StatusBadge';
 
 const { Header, Sider, Content } = Layout;
@@ -207,7 +208,9 @@ export function AppLayout() {
         </Header>
 
         <Content style={{ margin: 24, minHeight: 280 }}>
-          <Outlet />
+          <Suspense fallback={<PageLoading />}>
+            <Outlet />
+          </Suspense>
         </Content>
       </Layout>
     </Layout>
