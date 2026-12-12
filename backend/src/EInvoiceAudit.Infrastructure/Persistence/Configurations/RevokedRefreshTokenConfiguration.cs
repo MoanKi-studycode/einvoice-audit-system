@@ -28,6 +28,19 @@ public sealed class RevokedRefreshTokenConfiguration : IEntityTypeConfiguration<
             .HasDefaultValueSql("NOW()")
             .IsRequired();
 
+        builder.Property(x => x.ReplacedByJti)
+            .HasMaxLength(64);
+
+        builder.Property(x => x.ReplacementIssuedAt)
+            .HasColumnType("timestamptz");
+
+        builder.Property(x => x.ReplacementExpiresAt)
+            .HasColumnType("timestamptz");
+
+        builder.Property(x => x.ConsumerFingerprint)
+            .HasMaxLength(64)
+            .IsFixedLength();
+
         builder.HasIndex(x => x.ExpiresAt)
             .HasDatabaseName("ix_revoked_refresh_tokens_expires_at");
     }
