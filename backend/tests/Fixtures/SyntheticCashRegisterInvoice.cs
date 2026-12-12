@@ -13,7 +13,7 @@ public sealed class SyntheticCashRegisterInvoice
         "00000913", 300000m, "M2-26-76AH1-00003000992", "DQFVHEAR9WAJ", "2026-11-25T14:46:03", "4200433424", "Trường Đại Học Nha Trang");
 
     public static readonly SyntheticCashRegisterInvoice Invoice914 = new(
-        "00000914", 1300000m, "M2-26-76AH1-00003000993", "50FAHMWJ031M", "2026-11-25T15:32:31", "4200237109", "Công ty TNHH Khách Hàng 914");
+        "00000914", 1300000m, "M2-26-76AH1-00003000993", "FAHMWJ031M50", "2026-11-25T15:32:31", "4200237109", "Công ty TNHH Khách Hàng 914");
 
     public static readonly SyntheticCashRegisterInvoice Invoice915 = new(
         "00000915", 2750000m, "M2-26-76AH1-00003000994", "R7KQ2M8XWB1T", "2026-11-25T18:59:45", "4200750952", "Công ty TNHH Khách Hàng 915");
