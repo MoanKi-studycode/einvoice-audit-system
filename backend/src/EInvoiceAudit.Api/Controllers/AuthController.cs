@@ -51,7 +51,8 @@ public sealed class AuthController : ControllerBase
     {
         var refreshToken = Request.Cookies[RefreshTokenCookieName];
         var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
-        var result = await _authService.RefreshAsync(refreshToken, ipAddress, cancellationToken);
+        var userAgent = Request.Headers.UserAgent.ToString();
+        var result = await _authService.RefreshAsync(refreshToken, ipAddress, userAgent, cancellationToken);
 
         SetRefreshTokenCookie(result.RefreshToken, result.RefreshExpiresAtUtc);
         return Ok(result.Response);
