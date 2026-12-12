@@ -14,5 +14,7 @@ public interface IAdminService
 
     Task<UserDto> UpdateUserAsync(Guid userId, UpdateUserRequest request, CancellationToken cancellationToken = default);
 
+    Task DeleteUserAsync(Guid userId, DeleteUserRequest request, CancellationToken cancellationToken = default);
+
     Task<AuditLogListResponse> ListAuditLogsAsync(AuditLogListQuery query, CancellationToken cancellationToken = default);
 }

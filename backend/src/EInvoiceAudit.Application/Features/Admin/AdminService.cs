@@ -20,6 +20,8 @@ public sealed class AdminService : IAdminService
     private readonly IValidator<UpdateCompanyRequest> _updateCompanyValidator;
     private readonly IValidator<CreateUserRequest> _createUserValidator;
     private readonly IValidator<UpdateUserRequest> _updateUserValidator;
+    private readonly IValidator<DeleteUserRequest> _deleteUserValidator;
+    private readonly IUserSessionService _userSessions;
 
     public AdminService(
         IAppDbContext dbContext,
@@ -28,7 +30,9 @@ public sealed class AdminService : IAdminService
         IAuditLogService auditLogService,
         IValidator<UpdateCompanyRequest> updateCompanyValidator,
         IValidator<CreateUserRequest> createUserValidator,
-        IValidator<UpdateUserRequest> updateUserValidator)
+        IValidator<UpdateUserRequest> updateUserValidator,
+        IValidator<DeleteUserRequest> deleteUserValidator,
+        IUserSessionService userSessions)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -37,6 +41,8 @@ public sealed class AdminService : IAdminService
         _updateCompanyValidator = updateCompanyValidator;
         _createUserValidator = createUserValidator;
         _updateUserValidator = updateUserValidator;
+        _deleteUserValidator = deleteUserValidator;
+        _userSessions = userSessions;
     }
 
     public async Task<CompanyProfileDto> GetCompanyAsync(CancellationToken cancellationToken = default)
@@ -180,6 +186,11 @@ public sealed class AdminService : IAdminService
             }
         }
 
+        var deactivated = request.IsActive == false && user.IsActive;
+        var roleChanged = request.Role.HasValue && request.Role.Value != user.Role;
+        var passwordChanged = !string.IsNullOrEmpty(request.Password);
+        var revokeSessions = deactivated || roleChanged || passwordChanged;
+
         if (!string.IsNullOrWhiteSpace(request.FullName))
         {
             user.FullName = request.FullName.Trim();
@@ -202,6 +213,15 @@ public sealed class AdminService : IAdminService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        if (revokeSessions)
+        {
+            await _userSessions.RevokeAllSessionsAsync(user.Id, cancellationToken);
+        }
+        else
+        {
+            _userSessions.ForgetCachedSession(user.Id);
+        }
+
         await _auditLogService.WriteAsync(
             companyId,
             actorId,
@@ -214,12 +234,54 @@ public sealed class AdminService : IAdminService
                 email = user.Email,
                 role = user.Role.ToString(),
                 isActive = user.IsActive,
-                passwordChanged = !string.IsNullOrEmpty(request.Password)
+                passwordChanged,
+                sessionsRevoked = revokeSessions
             },
             _currentUser.IpAddress,
             cancellationToken);
 
         return MapUser(user);
+    }
+
+    public async Task DeleteUserAsync(
+        Guid userId,
+        DeleteUserRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await ValidationHelper.ValidateAndThrowDomainAsync(_deleteUserValidator, request, cancellationToken);
+
+        var (companyId, actorId) = RequireAuthenticatedContext();
+        if (userId == actorId)
+        {
+            throw new DomainException("CANNOT_DELETE_SELF", "You cannot delete your own admin account.", 400);
+        }
+
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == userId && u.CompanyId == companyId, cancellationToken)
+            ?? throw new NotFoundException($"User '{userId}' was not found.", "USER_NOT_FOUND");
+
+        user.IsActive = false;
+        user.MarkDeleted();
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _userSessions.RevokeAllSessionsAsync(user.Id, cancellationToken);
+
+        await _auditLogService.WriteAsync(
+            companyId,
+            actorId,
+            "CONFIG_UPDATE",
+            "User",
+            user.Id.ToString(),
+            new
+            {
+                action = "USER_DELETE",
+                email = user.Email,
+                role = user.Role.ToString(),
+                reason = request.Reason.Trim(),
+                sessionsRevoked = true
+            },
+            _currentUser.IpAddress,
+            cancellationToken);
     }
 
     public async Task<AuditLogListResponse> ListAuditLogsAsync(

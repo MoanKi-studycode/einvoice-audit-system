@@ -1,5 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Exceptions;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -13,19 +15,27 @@ public sealed class AuthService : IAuthService
     private readonly IJwtTokenService _jwtTokenService;
     private readonly IAuditLogService _auditLogService;
     private readonly IValidator<LoginRequest> _loginValidator;
+    private readonly ILoginThrottleService _loginThrottle;
+    private readonly IUserSessionService _userSessions;
+    private readonly Lazy<string> _decoyPasswordHash;
 
     public AuthService(
         IAppDbContext dbContext,
         IPasswordHasher passwordHasher,
         IJwtTokenService jwtTokenService,
         IAuditLogService auditLogService,
-        IValidator<LoginRequest> loginValidator)
+        IValidator<LoginRequest> loginValidator,
+        ILoginThrottleService loginThrottle,
+        IUserSessionService userSessions)
     {
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
         _jwtTokenService = jwtTokenService;
         _auditLogService = auditLogService;
         _loginValidator = loginValidator;
+        _loginThrottle = loginThrottle;
+        _userSessions = userSessions;
+        _decoyPasswordHash = new Lazy<string>(() => _passwordHasher.Hash(Guid.NewGuid().ToString("N")));
     }
 
     public async Task<AuthLoginResult> LoginAsync(
@@ -48,14 +58,23 @@ public sealed class AuthService : IAuthService
         }
 
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var lockout = await _loginThrottle.GetLockoutAsync(normalizedEmail, ipAddress, cancellationToken);
+        if (lockout.IsLocked)
+        {
+            throw LoginLockedException(lockout);
+        }
+
         var user = await _dbContext.Users
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, cancellationToken);
 
-        if (user is null || !user.IsActive || !_passwordHasher.Verify(request.Password, user.PasswordHash))
+        if (!IsValidLogin(user, request.Password))
         {
+            await _loginThrottle.RegisterFailureAsync(normalizedEmail, ipAddress, cancellationToken);
             throw new UnauthorizedDomainException("Invalid email or password.", "INVALID_CREDENTIALS");
         }
+
+        await _loginThrottle.ResetAsync(normalizedEmail, ipAddress, cancellationToken);
 
         var accessToken = _jwtTokenService.GenerateAccessToken(user);
         var refreshToken = _jwtTokenService.GenerateRefreshToken(user);
@@ -80,6 +99,7 @@ public sealed class AuthService : IAuthService
 
     public async Task<AuthRefreshResult> RefreshAsync(
         string? refreshToken,
+        string? ipAddress,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(refreshToken))
@@ -87,11 +107,8 @@ public sealed class AuthService : IAuthService
             throw new UnauthorizedDomainException("Refresh token is missing.", "REFRESH_TOKEN_MISSING");
         }
 
-        var claims = _jwtTokenService.ValidateRefreshToken(refreshToken);
-        if (claims is null || await _jwtTokenService.IsRefreshTokenRevokedAsync(claims.Jti, cancellationToken))
-        {
-            throw new UnauthorizedDomainException("Refresh token is expired or revoked.", "INVALID_REFRESH_TOKEN");
-        }
+        var claims = _jwtTokenService.ValidateRefreshToken(refreshToken)
+            ?? throw new UnauthorizedDomainException("Refresh token is expired or revoked.", "INVALID_REFRESH_TOKEN");
 
         var user = await _dbContext.Users
             .AsNoTracking()
@@ -102,11 +119,28 @@ public sealed class AuthService : IAuthService
             throw new UnauthorizedDomainException("User account is inactive or no longer exists.", "USER_INACTIVE");
         }
 
-        await _jwtTokenService.RevokeRefreshTokenAsync(
-            claims.Jti,
-            claims.UserId,
-            claims.ExpiresAtUtc,
-            cancellationToken);
+        if (claims.SessionVersion != user.SessionVersion)
+        {
+            throw new UnauthorizedDomainException("The session has been revoked. Please sign in again.", "SESSION_REVOKED");
+        }
+
+        if (!await _userSessions.TryConsumeRefreshTokenAsync(claims, cancellationToken))
+        {
+            await _userSessions.RevokeAllSessionsAsync(user.Id, cancellationToken);
+            await _auditLogService.WriteAsync(
+                companyId: user.CompanyId,
+                userId: user.Id,
+                action: "REFRESH_TOKEN_REUSE",
+                entityType: "User",
+                entityId: user.Id.ToString(),
+                payload: new { jti = claims.Jti, sessionVersion = claims.SessionVersion, sessionsRevoked = true },
+                ipAddress: ipAddress,
+                cancellationToken: cancellationToken);
+
+            throw new UnauthorizedDomainException(
+                "This refresh token was already used. All sessions of the account have been revoked; please sign in again.",
+                "REFRESH_TOKEN_REUSED");
+        }
 
         var newAccessToken = _jwtTokenService.GenerateAccessToken(user);
         var newRefreshToken = _jwtTokenService.GenerateRefreshToken(user);
@@ -131,5 +165,25 @@ public sealed class AuthService : IAuthService
                     cancellationToken);
             }
         }
+    }
+
+    private bool IsValidLogin([NotNullWhen(true)] User? user, string password)
+    {
+        if (user is null)
+        {
+            _passwordHasher.Verify(password, _decoyPasswordHash.Value);
+            return false;
+        }
+
+        return _passwordHasher.Verify(password, user.PasswordHash) && user.IsActive;
+    }
+
+    private static TooManyRequestsDomainException LoginLockedException(LoginLockout lockout)
+    {
+        var minutes = Math.Max(1, (int)Math.Ceiling(lockout.RetryAfterSeconds / 60d));
+        return new TooManyRequestsDomainException(
+            $"Bạn đã đăng nhập sai quá nhiều lần. Vì lý do an toàn, việc đăng nhập tạm bị khóa, vui lòng thử lại sau khoảng {minutes} phút.",
+            "LOGIN_TEMPORARILY_LOCKED",
+            lockout.RetryAfterSeconds);
     }
 }

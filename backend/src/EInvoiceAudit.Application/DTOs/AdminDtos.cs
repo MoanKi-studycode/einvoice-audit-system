@@ -46,6 +46,8 @@ public sealed record UpdateUserRequest(
     bool? IsActive,
     string? Password);
 
+public sealed record DeleteUserRequest(string Reason);
+
 public sealed record AuditLogDto(
     long Id,
     Guid CompanyId,

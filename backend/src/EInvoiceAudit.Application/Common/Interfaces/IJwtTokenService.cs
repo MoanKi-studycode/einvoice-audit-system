@@ -6,7 +6,7 @@ public sealed record AccessTokenResult(string Token, int ExpiresInSeconds);
 
 public sealed record RefreshTokenResult(string Token, string Jti, DateTimeOffset ExpiresAtUtc);
 
-public sealed record RefreshTokenClaims(Guid UserId, Guid CompanyId, string Jti, DateTimeOffset ExpiresAtUtc);
+public sealed record RefreshTokenClaims(Guid UserId, Guid CompanyId, string Jti, DateTimeOffset ExpiresAtUtc, int SessionVersion);
 
 public interface IJwtTokenService
 {
