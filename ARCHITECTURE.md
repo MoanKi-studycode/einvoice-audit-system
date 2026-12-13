@@ -423,8 +423,8 @@ FRONTEND_PROXY_IP=172.28.0.10
 | `POST` | `/api/v1/invoices/{id}/retry-checks` | Empty body | `200 OK` Re-runs all checks as a new `run_no`; the previous run is kept with `deleted=true` | `404`, `409 AUDIT_RUN_CONFLICT` |
 | `GET` | `/api/v1/invoices/{id}/audit-history` | Path: `id` (UUID) | `200 OK` `{ "invoiceId", "runs": [{ "runNo", "checkedAt", "containsCurrentChecks", "checks": [{ ..., "isCurrent", "supersededAt" }] }] }`, newest run first | `404` |
 | `DELETE` | `/api/v1/invoices/{id}` | `{ "reason": "Hóa đơn nhập nhầm kỳ" }` | `200 OK` Soft-deletes (`deleted=true`) + writes `audit_logs` | `400` Missing reason, `403` |
-| `GET` | `/api/v1/invoices/{id}/files/{fileId}/download` | Auth JWT required | `200 OK` Binary stream (`application/xml` or `application/pdf`) | `403`, `404` |
-| `POST` | `/api/v1/invoices/export-zip` | `{ "invoiceIds": ["uuid1", "uuid2"] }` | `200 OK` `application/zip` structured as `YYYY/MM/{SellerTaxCode}/` | `400` |
+| `GET` | `/api/v1/invoices/{id}/files/{fileId}/download` | **`ADMIN` or `ACCOUNTANT` only** (`RequireAccountantOrAdmin`); also used for PDF preview | `200 OK` Binary stream (`application/xml` or `application/pdf`), audit log `DOWNLOAD` | `403` for `OWNER` (original files are never masked), `404` |
+| `POST` | `/api/v1/invoices/export-zip` | **`ADMIN` or `ACCOUNTANT` only** (`RequireAccountantOrAdmin`); `{ "invoiceIds": ["uuid1", "uuid2"] }` | `200 OK` `application/zip` structured as `YYYY/MM/{SellerTaxCode}/`, audit log `DOWNLOAD` | `400`, `403` for `OWNER` |
 
 **Sample Response — `POST /api/v1/invoices/upload`:**
 ```json
