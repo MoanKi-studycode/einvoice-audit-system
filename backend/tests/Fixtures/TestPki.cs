@@ -16,6 +16,14 @@ public static class TestPki
 
     public static byte[] SharedRootCertificateBytes => SharedRoot.Export(X509ContentType.Cert);
 
+    private static readonly Lazy<X509Certificate2> SharedCqtRootLazy = new(
+        () => CreateRoot("CN=EInvoiceAudit Test CQT Root CA, O=EInvoiceAudit Tests, C=VN"),
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    public static X509Certificate2 SharedCqtRoot => SharedCqtRootLazy.Value;
+
+    public static byte[] SharedCqtRootCertificateBytes => SharedCqtRoot.Export(X509ContentType.Cert);
+
     public static X509Certificate2 CreateRoot(string subject)
     {
         using var key = RSA.Create(2048);
