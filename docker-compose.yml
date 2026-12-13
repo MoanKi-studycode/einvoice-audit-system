@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     container_name: einvoice-postgres
     restart: unless-stopped
     environment:
@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-einvoice_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
     ports:
-      - "${POSTGRES_HOST_PORT:-5432}:5432"
+      - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -18,7 +18,7 @@ services:
       retries: 10
 
   minio:
-    image: cgr.dev/chainguard/minio:latest
+    image: cgr.dev/chainguard/minio@sha256:b288eaa709ba2f799a39e9a8ceda71a08fabf90109b12c90badba9afff29485c
     container_name: einvoice-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -26,8 +26,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-change_me_minio_secret}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:9000:9000"
+      - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:9001:9001"
     volumes:
       - minio_data:/data
 
@@ -83,8 +83,9 @@ services:
       AUTH_REFRESH_RATE_LIMIT_PER_MINUTE: ${AUTH_REFRESH_RATE_LIMIT_PER_MINUTE:-60}
       AUTH_SESSION_CACHE_SECONDS: ${AUTH_SESSION_CACHE_SECONDS:-30}
       AUTH_REFRESH_REUSE_GRACE_SECONDS: ${AUTH_REFRESH_REUSE_GRACE_SECONDS:-5}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-true}
     ports:
-      - "5000:8080"
+      - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:5000:8080"
     volumes:
       - ./certs/vn-ca:/app/certs/vn-ca:ro
       - ./certs/cqt-ca:/app/certs/cqt-ca:ro
@@ -101,7 +102,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "3000:80"
+      - "${FRONTEND_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_HOST_PORT:-3000}:80"
     networks:
       edge:
         ipv4_address: ${FRONTEND_PROXY_IP:-172.28.0.10}

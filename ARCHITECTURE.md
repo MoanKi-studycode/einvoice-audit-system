@@ -29,7 +29,7 @@ flowchart LR
         OCSP[VN CA CRL/OCSP Servers]
     end
 
-    UI -->|HTTPS REST + JWT + Multipart| MW
+    UI -->|HTTP/HTTPS REST via Nginx + JWT + Multipart| MW
     MW --> ING
     ING -->|SHA-256 + Raw XML/PDF| MINIO
     ING --> XML
@@ -394,11 +394,23 @@ AUTH_REFRESH_REUSE_GRACE_SECONDS=5
 
 EDGE_NETWORK_SUBNET=172.28.0.0/24
 FRONTEND_PROXY_IP=172.28.0.10
+AUTH_COOKIE_SECURE=true
+INTERNAL_BIND_ADDRESS=127.0.0.1
+FRONTEND_BIND_ADDRESS=0.0.0.0
+FRONTEND_HOST_PORT=3000
 ```
 
 * `POSTGRES_PORT` is the port the backend uses inside the Docker network and stays `5432`. `POSTGRES_HOST_PORT` only changes the port published on the host (for example `5433` when a native PostgreSQL already owns `5432`); host-side tools (`dotnet ef`, Integration Tests) then connect with `POSTGRES_HOST=localhost` and `POSTGRES_PORT=$POSTGRES_HOST_PORT`.
 * `CA_REVOCATION_MODE` is `Online` (OCSP/CRL, required in production), `Offline` (cached CRLs only) or `NoCheck` (development only; `CA_CHAIN` is then always `WARNING CA_REVOCATION_NOT_CHECKED`, never `PASS`).
 * Docker Compose passes `FRONTEND_PROXY_IP` to the backend as `TRUSTED_PROXIES`; outside Compose, set `TRUSTED_PROXIES` (IP list) or `TRUSTED_PROXY_NETWORKS` (CIDR list) directly. The list is explicit: loopback is not trusted by default, so a reverse proxy on the same host needs `TRUSTED_PROXIES=127.0.0.1` (or `::1`). When both are empty, `X-Forwarded-For`/`X-Forwarded-Proto` are ignored and a startup warning is logged.
+
+### 3.1 Deployment Hardening (Issue #44)
+
+* **Single public entry point.** Only the frontend nginx is published on `FRONTEND_BIND_ADDRESS:FRONTEND_HOST_PORT` (default `0.0.0.0:3000`). The backend (`5000`), PostgreSQL (`POSTGRES_HOST_PORT`), MinIO API (`9000`) and console (`9001`) are published on `INTERNAL_BIND_ADDRESS` (default `127.0.0.1`), so the LAN cannot bypass nginx or reach MinIO/PostgreSQL directly; operators use an SSH tunnel. CI still reaches PostgreSQL and MinIO on `localhost`.
+* **Pinned images.** PostgreSQL is pinned to `16.16` plus digest and MinIO (`cgr.dev/chainguard/minio`, which only publishes `latest`) by digest, so builds are reproducible. Upgrade deliberately: pull, run the test suite, then replace the digest.
+* **Non-root backend.** The runtime image runs as the aspnet `app` user (UID 1654); `/app/certs/*` stays world-readable and is mounted read-only, and the application directory is not writable.
+* **Security headers.** nginx sends `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin` and `server_tokens off` on every response, including proxied API errors, plus `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; object-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`. `'unsafe-inline'` styles are required by Ant Design's CSS-in-JS; `blob:` frames and objects are required by the in-app PDF preview (a blob document inherits this policy and the browser PDF viewer loads as an object). No inline or `eval` script is allowed. Location blocks must not use `add_header`, otherwise nginx drops the server-level headers.
+* **TLS and the refresh cookie.** Compose serves plain HTTP on port 3000. For any deployment reachable beyond a trusted LAN, terminate TLS in front of it (a reverse proxy such as nginx or Caddy with a certificate, forwarding to `127.0.0.1:3000` with `FRONTEND_BIND_ADDRESS=127.0.0.1`) and keep `AUTH_COOKIE_SECURE=true` (default), so the `HttpOnly; SameSite=Strict` refresh cookie is also `Secure`. Only an internal LAN accessed as `http://<LAN-IP>:3000` may set `AUTH_COOKIE_SECURE=false`; browsers otherwise refuse to store a `Secure` cookie over HTTP and every session ends when the 30-minute access token expires. The backend logs a startup warning while the flag is off; any value other than an explicit `false` keeps the cookie `Secure`.
 
 ## 4. API Endpoints Specification (`/api/v1`)
 

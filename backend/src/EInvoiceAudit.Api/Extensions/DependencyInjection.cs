@@ -36,6 +36,9 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
         services.AddHostedService<StartupInitializationService>();
+        services.Configure<AuthCookieOptions>(options =>
+            options.Secure = AuthCookieOptions.ParseSecure(configuration[AuthCookieOptions.SecureConfigurationKey]));
+        services.AddHostedService<AuthCookieSecurityStartupCheck>();
 
         var jwtSecret = configuration["JWT_SECRET"]
             ?? throw new InvalidOperationException("JWT_SECRET configuration value is required.");

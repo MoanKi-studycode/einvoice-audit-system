@@ -15,8 +15,11 @@ RUN dotnet publish src/EInvoiceAudit.Api/EInvoiceAudit.Api.csproj -c Release -o 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
 WORKDIR /app
 
-RUN mkdir -p /app/certs/vn-ca /app/certs/cqt-ca
+RUN mkdir -p /app/certs/vn-ca /app/certs/cqt-ca \
+    && chmod 0755 /app/certs /app/certs/vn-ca /app/certs/cqt-ca
 COPY --from=build /app/publish .
+
+USER $APP_UID
 
 EXPOSE 8080
 ENV ASPNETCORE_URLS=http://+:8080

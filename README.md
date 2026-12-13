@@ -218,10 +218,16 @@ Khi khởi động, dịch vụ `backend` (`StartupInitializationService`) sẽ 
 
 | Dịch vụ | Địa chỉ | Ghi chú |
 | :--- | :--- | :--- |
-| **Giao diện Web (Frontend)** | `http://localhost:3000` | Cổng quản trị & nghiệp vụ kế toán |
-| **Backend Health Check** | `http://localhost:5000/health` | Trả về `{"status":"healthy"}` |
-| **Swagger OpenAPI** | `http://localhost:5000/swagger` | Khả dụng khi đặt `ASPNETCORE_ENVIRONMENT=Development` |
-| **MinIO Console** | `http://localhost:9001` | Đăng nhập theo `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` trong `.env` |
+| **Giao diện Web (Frontend)** | `http://localhost:3000` | Cổng quản trị & nghiệp vụ kế toán (cổng duy nhất mở ra mạng LAN) |
+| **Backend Health Check** | `http://localhost:5000/health` | Trả về `{"status":"healthy"}`; chỉ truy cập được trên chính máy chủ |
+| **Swagger OpenAPI** | `http://localhost:5000/swagger` | Khả dụng khi đặt `ASPNETCORE_ENVIRONMENT=Development`; chỉ trên máy chủ |
+| **MinIO Console** | `http://localhost:9001` | Đăng nhập theo `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` trong `.env`; chỉ trên máy chủ |
+
+> **Bảo mật triển khai (Issue #44):**
+> - Backend (`5000`), PostgreSQL, MinIO (`9000`, `9001`) chỉ mở trên `INTERNAL_BIND_ADDRESS` (mặc định `127.0.0.1`), nên máy khác trong LAN chỉ vào được qua Nginx ở cổng `3000`. Cần quản trị từ xa thì dùng SSH tunnel, ví dụ `ssh -L 9001:127.0.0.1:9001 user@may-chu`.
+> - Image MinIO và PostgreSQL được ghim theo digest, backend chạy bằng user không phải root (UID 1654), Nginx gửi kèm CSP và các security header.
+> - **HTTPS:** Compose chỉ phục vụ HTTP. Nếu hệ thống truy cập được ngoài mạng nội bộ tin cậy, đặt một reverse proxy có chứng chỉ TLS (Nginx/Caddy) phía trước, trỏ về `127.0.0.1:3000` (đặt `FRONTEND_BIND_ADDRESS=127.0.0.1`) và giữ `AUTH_COOKIE_SECURE=true` (mặc định).
+> - **Chỉ dùng HTTP nội bộ LAN** (`http://<IP-LAN>:3000`): đặt `AUTH_COOKIE_SECURE=false`, nếu không trình duyệt sẽ không lưu cookie refresh và phiên đăng nhập hết hạn sau 30 phút. Backend sẽ ghi cảnh báo khi khởi động để nhắc rằng cookie có thể đi qua HTTP không mã hóa.
 
 - **Tài khoản quản trị khởi tạo mặc định** (cấu hình trong `.env.example` / `DbSeeder`):
   - Email: `admin@local.test`
