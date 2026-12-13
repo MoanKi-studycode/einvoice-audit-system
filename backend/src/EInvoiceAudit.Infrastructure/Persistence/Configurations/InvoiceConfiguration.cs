@@ -180,6 +180,17 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
             .HasDatabaseName("ix_invoices_company_date_status")
             .HasFilter("deleted = FALSE");
 
+        builder.Property(x => x.SearchText)
+            .HasColumnName(InvoiceSearchTextSql.ColumnName)
+            .HasColumnType("text")
+            .HasComputedColumnSql(InvoiceSearchTextSql.ComputedExpression, stored: true)
+            .IsRequired();
+
+        builder.HasIndex(x => x.SearchText)
+            .HasDatabaseName(InvoiceSearchTextSql.IndexName)
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+
         builder.Ignore(x => x.ActiveItems);
         builder.Ignore(x => x.ActiveFiles);
         builder.Ignore(x => x.ActiveAuditChecks);

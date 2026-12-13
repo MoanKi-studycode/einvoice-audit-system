@@ -20,6 +20,7 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "8.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pgcrypto");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
@@ -351,6 +352,13 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("related_invoice_ref");
 
+                    b.Property<string>("SearchText")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasColumnName("search_text")
+                        .HasComputedColumnSql("lower(translate(normalize(seller_tax_code || ' ' || seller_name || ' ' || coalesce(buyer_tax_code, '') || ' ' || coalesce(buyer_name, '') || ' ' || invoice_number || ' ' || serial_code || ' ' || coalesce(mccqt, '') || ' ' || coalesce(lookup_code, ''), NFC), 'àÀáÁảẢãÃạẠăĂằẰắẮẳẲẵẴặẶâÂầẦấẤẩẨẫẪậẬèÈéÉẻẺẽẼẹẸêÊềỀếẾểỂễỄệỆìÌíÍỉỈĩĨịỊòÒóÓỏỎõÕọỌôÔồỒốỐổỔỗỖộỘơƠờỜớỚởỞỡỠợỢùÙúÚủỦũŨụỤưƯừỪứỨửỬữỮựỰỳỲýÝỷỶỹỸỵỴđĐ', 'aAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAeEeEeEeEeEeEeEeEeEeEeEiIiIiIiIiIoOoOoOoOoOoOoOoOoOoOoOoOoOoOoOoOoOuUuUuUuUuUuUuUuUuUuUuUyYyYyYyYyYdD'))", true);
+
                     b.Property<string>("SellerAddress")
                         .HasColumnType("text")
                         .HasColumnName("seller_address");
@@ -441,6 +449,12 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DeletedBy")
                         .HasDatabaseName("ix_invoices_deleted_by");
+
+                    b.HasIndex("SearchText")
+                        .HasDatabaseName("ix_invoices_search_text_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("SearchText"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("CompanyId", "Direction", "IssueDate", "AuditStatus")
                         .IsDescending(false, false, true, false)

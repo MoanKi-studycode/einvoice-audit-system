@@ -40,6 +40,7 @@ public class Invoice : AuditableEntity
     public string? DeletedReason { get; set; }
     public Guid? DeletedBy { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    public string SearchText { get; private set; } = string.Empty;
 
     public Company Company { get; set; } = null!;
     public User? DeletedByUser { get; set; }
