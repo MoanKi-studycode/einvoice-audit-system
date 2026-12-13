@@ -194,6 +194,14 @@ public sealed record RestoreInvoiceResponse(
 
 public sealed record ExportZipRequest(IReadOnlyList<Guid> InvoiceIds);
 
+public sealed record UploadLimitsDto(
+    long MaxFileMegabytes,
+    long MaxZipUncompressedMegabytes,
+    int MaxZipEntries,
+    int MaxBatchFiles,
+    long MaxBatchUncompressedMegabytes,
+    int MaxRequestMegabytes);
+
 public sealed record BinaryFileResponse(
     byte[] Content,
     string ContentType,

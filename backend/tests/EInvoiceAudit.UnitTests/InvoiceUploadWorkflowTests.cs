@@ -472,6 +472,9 @@ public class InvoiceUploadWorkflowTests
             throw new NotImplementedException();
 
         public UploadBatchBudget CreateBatchBudget() => new(500, 200L * 1024 * 1024);
+
+        public UploadLimitsSnapshot DescribeLimits() =>
+            new(10L * 1024 * 1024, 50L * 1024 * 1024, 200, 500, 200L * 1024 * 1024);
     }
 
     private sealed class StubXmlAuditEngine(ParsedInvoice parsed) : IXmlAuditEngine
