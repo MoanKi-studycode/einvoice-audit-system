@@ -270,9 +270,10 @@ dotnet test backend/tests/EInvoiceAudit.UnitTests
 ```bash
 docker compose up -d postgres minio
 set -a; . <(tr -d '\r' < .env); set +a
-export POSTGRES_HOST=localhost POSTGRES_PORT="${POSTGRES_HOST_PORT:-5432}" MINIO_ENDPOINT=localhost:9000
+export POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="${POSTGRES_HOST_PORT:-5432}" MINIO_ENDPOINT=127.0.0.1:9000
 dotnet test backend/tests/EInvoiceAudit.IntegrationTests
 ```
+- Dùng `127.0.0.1`, không dùng `localhost`. Từ Issue #44, Docker chỉ mở cổng PostgreSQL/MinIO trên IPv4 loopback. Trên Windows, `localhost` thử `::1` (IPv6) trước, nên mỗi kết nối mới bị chậm thêm vài giây; khi đó các test khởi tạo đồng thời vượt timeout 30 giây của Npgsql (`Timeout during reading attempt`).
 - Khi PostgreSQL hoặc MinIO không kết nối được, toàn bộ Integration Tests được đánh dấu **Skipped** kèm lý do (`Integration infrastructure is not reachable: PostgreSQL at localhost:5432 ...`) thay vì FAIL hàng loạt bằng các assertion nghiệp vụ.
 - Đặt `INTEGRATION_TESTS_REQUIRED=true` (CI luôn bật) để thiếu hạ tầng là **FAIL** thay vì Skip.
 - Mỗi test tự tạo dữ liệu với khóa ngẫu nhiên nên chạy lặp lại được trên cùng cơ sở dữ liệu. Người dùng tạm của các bộ test phiên đăng nhập được xóa hẳn sau test; các bộ test nghiệp vụ xóa mềm dữ liệu của mình theo đúng quy tắc không xóa cứng.
