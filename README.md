@@ -232,6 +232,8 @@ Khi khởi động, dịch vụ `backend` (`StartupInitializationService`) sẽ 
 - **Tài khoản quản trị khởi tạo mặc định** (cấu hình trong `.env.example` / `DbSeeder`):
   - Email: `admin@local.test`
   - Mật khẩu: `ChangeMe@123`
+
+> **Giới hạn tải lên (Issue #43):** mỗi lần tải lên tối đa **60 MB** tổng dung lượng gửi đi (Nginx `client_max_body_size`, backend `[RequestSizeLimit]` và giao diện dùng chung một giá trị), tối đa `UPLOAD_MAX_BATCH_FILES` tệp và `UPLOAD_MAX_BATCH_UNCOMPRESSED_MB` sau giải nén cho cả lô. Trang **Tải lên** hiển thị các giới hạn đang áp dụng và chặn lô quá lớn ngay trước khi gửi; nếu vẫn vượt, hệ thống báo bằng tiếng Việt và gợi ý chia nhỏ lô. Mọi lỗi API đều hiển thị bằng tiếng Việt, mã lỗi chỉ hiện ở dòng phụ để hỗ trợ kỹ thuật tra cứu.
 - Sau lần đăng nhập đầu tiên, vào mục **Quản trị hệ thống → Thông tin doanh nghiệp** để khai báo tên đơn vị, mã số thuế và đổi mật khẩu quản trị.
 
 ---
