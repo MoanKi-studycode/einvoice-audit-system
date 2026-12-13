@@ -12,6 +12,7 @@ import type {
   RestoreInvoiceResponse,
   SoftDeleteInvoiceRequest,
   SoftDeleteInvoiceResponse,
+  UploadLimitsDto,
 } from '../../types';
 
 export interface DownloadedBlobFile {
@@ -20,6 +21,13 @@ export interface DownloadedBlobFile {
 }
 
 export const invoicesApi = {
+  async uploadLimits(): Promise<UploadLimitsDto> {
+    const { data } = await apiClient.get<UploadLimitsDto>('/invoices/upload-limits', {
+      _skipErrorNotification: true,
+    });
+    return data;
+  },
+
   async uploadBatch(files: File[], direction: InvoiceDirection): Promise<BatchUploadResponse> {
     const formData = new FormData();
     formData.append('direction', direction);

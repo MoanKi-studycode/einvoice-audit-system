@@ -41,6 +41,7 @@ import type {
 } from '../../types';
 import { DIRECTION_OPTIONS } from '../../utils/filterOptions';
 import { formatDate, formatDateTimeVn } from '../../utils/format';
+import { MAX_UPLOAD_REQUEST_MB, formatMegabytes } from '../../utils/uploadLimits';
 import { matchesOption, matchesSearch } from '../../utils/tableSearch';
 import { MatchedResultTable, MismatchResultTable, MissingInternalResultTable } from './ReconciliationResultTables';
 
@@ -101,6 +102,9 @@ export function ReconciliationPage() {
     sessionDirection !== undefined ||
     sessionSource !== undefined ||
     sessionRange !== null;
+
+  const selectedFileSize = fileList[0]?.size ?? fileList[0]?.originFileObj?.size ?? 0;
+  const fileTooLarge = selectedFileSize > MAX_UPLOAD_REQUEST_MB * 1024 * 1024;
 
   const runMutation = useMutation({
     mutationFn: async () => {
@@ -253,13 +257,22 @@ export function ReconciliationPage() {
               </p>
               <p className="ant-upload-text">Kéo thả tệp .xlsx hoặc .zip từ cổng Tổng cục Thuế vào đây</p>
               <p className="ant-upload-hint">Hệ thống đối chiếu 1-1 theo (MST người bán, Mẫu số, Ký hiệu, Số HĐ) và Tổng tiền.</p>
+              <p className="ant-upload-hint">{`Dung lượng tối đa ${MAX_UPLOAD_REQUEST_MB} MB cho mỗi tệp bảng kê hoặc gói ZIP.`}</p>
             </Dragger>
+
+            {fileTooLarge && (
+              <Alert
+                type="error"
+                showIcon
+                message={`Tệp đã chọn (${formatMegabytes(selectedFileSize)}) vượt quá ${MAX_UPLOAD_REQUEST_MB} MB. Vui lòng xuất bảng kê theo kỳ ngắn hơn hoặc chia nhỏ gói ZIP.`}
+              />
+            )}
 
             <Button
               type="primary"
               size="large"
               icon={<AuditOutlined />}
-              disabled={fileList.length === 0 || !period[0] || !period[1]}
+              disabled={fileList.length === 0 || fileTooLarge || !period[0] || !period[1]}
               loading={runMutation.isPending}
               onClick={() => runMutation.mutate()}
             >
