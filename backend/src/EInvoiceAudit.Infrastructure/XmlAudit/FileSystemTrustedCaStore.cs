@@ -24,13 +24,23 @@ public sealed class FileSystemTrustedCaStore : ITrustedCaStore
     private const string PemPkcs7Header = "-----BEGIN PKCS7-----";
     private const string PemPkcs7Footer = "-----END PKCS7-----";
 
+    public const string VnCaStoreName = "VN CA";
+    public const string CqtCaStoreName = "CQT CA";
+
     private readonly ILogger<FileSystemTrustedCaStore> _logger;
+    private readonly string _storeName;
     private readonly Lazy<(List<X509Certificate2> Roots, List<X509Certificate2> Intermediates)> _certificates;
 
     public FileSystemTrustedCaStore(IOptions<SignatureVerifierOptions> options, ILogger<FileSystemTrustedCaStore> logger)
+        : this(options.Value.VnCaCertsPath, VnCaStoreName, logger)
+    {
+    }
+
+    public FileSystemTrustedCaStore(string sourcePath, string storeName, ILogger<FileSystemTrustedCaStore> logger)
     {
         _logger = logger;
-        SourcePath = Path.GetFullPath(options.Value.VnCaCertsPath);
+        _storeName = storeName;
+        SourcePath = Path.GetFullPath(sourcePath);
         _certificates = new Lazy<(List<X509Certificate2>, List<X509Certificate2>)>(Load, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
@@ -103,7 +113,7 @@ public sealed class FileSystemTrustedCaStore : ITrustedCaStore
 
         if (!Directory.Exists(SourcePath))
         {
-            _logger.LogWarning("VN CA trust directory '{Path}' does not exist. CA_CHAIN checks will degrade to WARNING.", SourcePath);
+            _logger.LogWarning("{Store} trust directory '{Path}' does not exist. Chain checks against this store will degrade to WARNING.", _storeName, SourcePath);
             return (roots, intermediates);
         }
 
@@ -162,8 +172,8 @@ public sealed class FileSystemTrustedCaStore : ITrustedCaStore
         }
 
         _logger.LogInformation(
-            "Loaded {RootCount} root and {IntermediateCount} intermediate VN CA certificates from '{Path}'. Intermediates: {Intermediates}.",
-            roots.Count, intermediates.Count, SourcePath,
+            "Loaded {RootCount} root and {IntermediateCount} intermediate {Store} certificates from '{Path}'. Intermediates: {Intermediates}.",
+            roots.Count, intermediates.Count, _storeName, SourcePath,
             string.Join("; ", intermediates.Select(c => c.GetNameInfo(X509NameType.SimpleName, false))));
 
         return (roots, intermediates);

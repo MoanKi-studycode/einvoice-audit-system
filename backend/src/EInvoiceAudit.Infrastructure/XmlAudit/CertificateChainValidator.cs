@@ -31,7 +31,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
     public const string RevocationCheckUnavailable = "UNAVAILABLE";
     public const string RevocationCheckDisabled = "DISABLED_BY_CONFIG";
 
-    private const X509ChainStatusFlags HardFailureFlags =
+    internal const X509ChainStatusFlags HardFailureFlags =
         X509ChainStatusFlags.NotSignatureValid |
         X509ChainStatusFlags.NotTimeValid |
         X509ChainStatusFlags.ExplicitDistrust |
@@ -42,7 +42,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
         X509ChainStatusFlags.HasExcludedNameConstraint |
         X509ChainStatusFlags.InvalidPolicyConstraints;
 
-    private const X509ChainStatusFlags RevocationUnknownFlags =
+    internal const X509ChainStatusFlags RevocationUnknownFlags =
         X509ChainStatusFlags.RevocationStatusUnknown |
         X509ChainStatusFlags.OfflineRevocation;
 

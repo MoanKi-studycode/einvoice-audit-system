@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Minio;
 
@@ -91,6 +92,13 @@ public static class DependencyInjection
         services.Configure<SignatureVerifierOptions>(options =>
         {
             options.VnCaCertsPath = configuration["VN_CA_CERTS_PATH"] ?? "/app/certs/vn-ca";
+            options.CqtCaCertsPath = configuration["CQT_CA_CERTS_PATH"] ?? "/app/certs/cqt-ca";
+            var cqtSignerNames = (configuration["CQT_SIGNER_NAMES"] ?? string.Empty)
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (cqtSignerNames.Length > 0)
+            {
+                options.CqtSignerNames = cqtSignerNames;
+            }
             var rawRevocationMode = configuration["CA_REVOCATION_MODE"];
             if (!string.IsNullOrWhiteSpace(rawRevocationMode))
             {
@@ -115,6 +123,15 @@ public static class DependencyInjection
         });
         services.AddSingleton<ITrustedCaStore, FileSystemTrustedCaStore>();
         services.AddSingleton<ICertificateChainValidator, CertificateChainValidator>();
+        services.AddSingleton<ICqtCertificateValidator>(sp =>
+        {
+            var signatureOptions = sp.GetRequiredService<IOptions<SignatureVerifierOptions>>();
+            var cqtStore = new FileSystemTrustedCaStore(
+                signatureOptions.Value.CqtCaCertsPath,
+                FileSystemTrustedCaStore.CqtCaStoreName,
+                sp.GetRequiredService<ILogger<FileSystemTrustedCaStore>>());
+            return new CqtCertificateValidator(cqtStore, signatureOptions, sp.GetRequiredService<ILogger<CqtCertificateValidator>>());
+        });
         services.AddSingleton<IXmlInvoiceParser, XmlInvoiceParser>();
         services.AddSingleton<IXmlSignatureVerifier, XmlSignatureVerifier>();
         services.AddSingleton<IMathRuleEngine, MathRuleEngine>();

@@ -4,7 +4,13 @@ namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
 public sealed class SignatureVerifierOptions
 {
+    public static readonly IReadOnlyList<string> DefaultCqtSignerNames = new[] { "Tổng cục Thuế", "Cục Thuế" };
+
     public string VnCaCertsPath { get; set; } = "/app/certs/vn-ca";
+
+    public string CqtCaCertsPath { get; set; } = "/app/certs/cqt-ca";
+
+    public IReadOnlyList<string> CqtSignerNames { get; set; } = DefaultCqtSignerNames;
 
     public X509RevocationMode RevocationMode { get; set; } = X509RevocationMode.Online;
 
