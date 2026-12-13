@@ -46,6 +46,12 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         _auditLogService = auditLogService;
     }
 
+    public async Task EnsureBatchFileCountAsync(int fileCount, CancellationToken cancellationToken = default)
+    {
+        var (companyId, userId) = RequireAuthenticatedContext();
+        await EnsureBatchFileCountAsync(_fileSecurityGuard.CreateBatchBudget(), fileCount, companyId, userId, cancellationToken);
+    }
+
     public async Task<BatchUploadResponse> UploadBatchAsync(
         IReadOnlyList<UploadFileInput> files,
         InvoiceDirection direction,
@@ -65,6 +71,9 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 
         var settings = CompanySettings.Parse(company.SettingsJson);
 
+        var batchBudget = _fileSecurityGuard.CreateBatchBudget();
+        await EnsureBatchFileCountAsync(batchBudget, files.Count, companyId, userId, cancellationToken);
+
         var candidateFiles = new List<ValidatedFile>();
         var rejected = new List<RejectedFileItemDto>();
 
@@ -76,7 +85,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                 if (validated.Kind == DetectedFileKind.Zip)
                 {
                     await using var zipStream = new MemoryStream(validated.Content, writable: false);
-                    var extracted = await _fileSecurityGuard.ExtractZipAsync(zipStream, cancellationToken);
+                    var extracted = await _fileSecurityGuard.ExtractZipAsync(zipStream, batchBudget, cancellationToken);
                     candidateFiles.AddRange(extracted.Files);
                     foreach (var rej in extracted.Rejected)
                     {
@@ -85,6 +94,8 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                 }
                 else
                 {
+                    batchBudget.ReserveFiles(1);
+                    batchBudget.ReserveBytes(validated.Content.LongLength);
                     candidateFiles.Add(validated);
                 }
             }
@@ -680,6 +691,32 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         using var ms = new MemoryStream();
         await stream.CopyToAsync(ms, cancellationToken);
         return ms.ToArray();
+    }
+
+    private async Task EnsureBatchFileCountAsync(
+        UploadBatchBudget batchBudget,
+        int fileCount,
+        Guid companyId,
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            batchBudget.EnsureFileCountWithinLimit(fileCount);
+        }
+        catch (SecurityValidationException secEx)
+        {
+            await _auditLogService.WriteAsync(
+                companyId,
+                userId,
+                "SECURITY_REJECTED",
+                "Upload",
+                "batch",
+                new { fileCount, limit = batchBudget.MaxFiles, errorCode = secEx.ErrorCode, reason = secEx.Message },
+                _currentUser.IpAddress,
+                cancellationToken);
+            throw;
+        }
     }
 
     private (Guid CompanyId, Guid UserId) RequireAuthenticatedContext()
