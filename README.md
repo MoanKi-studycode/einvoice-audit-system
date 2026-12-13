@@ -188,7 +188,14 @@ cp .env.example .env
 ```
 *(Trên Windows PowerShell: `Copy-Item .env.example .env`)*
 
-> **Lưu ý:** Khi triển khai ngoài môi trường phát triển cục bộ, hãy đổi ngay `POSTGRES_PASSWORD`, `MINIO_SECRET_KEY`, `JWT_SECRET` (tối thiểu 32 ký tự) và `SEED_ADMIN_PASSWORD` trong `.env`.
+> **Bắt buộc đổi bí mật mặc định (Issue #42):** `docker-compose.yml` chạy backend ở `ASPNETCORE_ENVIRONMENT=Production`. Ở mọi môi trường khác `Development`/`Testing`, backend **từ chối khởi động** (log `critical` nêu tên biến, không in giá trị) nếu còn giữ giá trị mặc định/placeholder của `JWT_SECRET` (phải ≥ 32 byte), `SEED_ADMIN_PASSWORD`, `POSTGRES_PASSWORD` hoặc `MINIO_SECRET_KEY`. Khi chưa có tài khoản admin, `SEED_ADMIN_PASSWORD` phải được đặt (không còn fallback `ChangeMe@123`). Sinh giá trị mạnh rồi dán vào `.env`:
+>
+> ```bash
+> openssl rand -base64 48
+> ```
+> *(PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))`)*
+>
+> Chỉ khi thử nghiệm trên máy cá nhân mới đặt `ASPNETCORE_ENVIRONMENT=Development` trong `.env` để dùng tạm giá trị mẫu (backend chỉ ghi cảnh báo).
 
 > **Cổng PostgreSQL trên máy host:** `POSTGRES_HOST_PORT` (mặc định `5432`) là cổng Docker mở ra máy host; `POSTGRES_PORT` là cổng mà backend dùng bên trong mạng Docker và luôn giữ `5432`. Nếu máy đã có PostgreSQL cài sẵn chiếm cổng `5432`, đặt `POSTGRES_HOST_PORT=5433` trong `.env` (chỉ cổng host thay đổi) và dùng `POSTGRES_PORT=5433` khi chạy Integration Tests hoặc `dotnet ef` từ máy host.
 
