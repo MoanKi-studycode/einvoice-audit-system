@@ -10,6 +10,13 @@ public interface IFileSecurityGuard
     ValidatedFile ValidateFile(string fileName, byte[] content);
 
     Task<ZipExtractionResult> ExtractZipAsync(Stream zipStream, CancellationToken cancellationToken = default);
+
+    Task<ZipExtractionResult> ExtractZipAsync(
+        Stream zipStream,
+        UploadBatchBudget? batchBudget,
+        CancellationToken cancellationToken = default);
+
+    UploadBatchBudget CreateBatchBudget();
 }
 
 public interface IXmlInvoiceParser

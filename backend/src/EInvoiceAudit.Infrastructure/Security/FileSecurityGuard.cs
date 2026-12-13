@@ -91,7 +91,16 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
         return new ValidatedFile(safeName, kind, content);
     }
 
-    public async Task<ZipExtractionResult> ExtractZipAsync(Stream zipStream, CancellationToken cancellationToken = default)
+    public UploadBatchBudget CreateBatchBudget() =>
+        new(_limits.MaxBatchFiles, _limits.MaxBatchUncompressedBytes);
+
+    public Task<ZipExtractionResult> ExtractZipAsync(Stream zipStream, CancellationToken cancellationToken = default) =>
+        ExtractZipAsync(zipStream, null, cancellationToken);
+
+    public async Task<ZipExtractionResult> ExtractZipAsync(
+        Stream zipStream,
+        UploadBatchBudget? batchBudget,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(zipStream);
 
@@ -132,6 +141,11 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
                 }
             }
 
+            if (batchBudget is not null)
+            {
+                ReserveBatchCapacity(batchBudget, entries, declaredTotal);
+            }
+
             var files = new List<ValidatedFile>();
             var rejected = new List<RejectedZipEntry>();
             long totalUncompressed = 0;
@@ -163,6 +177,11 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
                 {
                     totalUncompressed += read;
                     entryBytes += read;
+
+                    if (batchBudget is not null)
+                    {
+                        ReserveStreamedBatchBytes(batchBudget, read, normalizedName);
+                    }
 
                     if (totalUncompressed > _limits.MaxZipUncompressedBytes)
                     {
@@ -213,6 +232,43 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
             }
 
             return new ZipExtractionResult(files, rejected, totalUncompressed);
+        }
+    }
+
+    private void ReserveBatchCapacity(
+        UploadBatchBudget batchBudget,
+        IReadOnlyCollection<ZipArchiveEntry> entries,
+        long declaredTotal)
+    {
+        var fileEntryCount = entries.Count(e => !IsDirectoryOrSystemEntry(e.FullName.Replace('\\', '/'), e.Name));
+        try
+        {
+            batchBudget.ReserveFiles(fileEntryCount);
+            batchBudget.EnsureBytesAvailable(declaredTotal);
+        }
+        catch (SecurityValidationException ex)
+        {
+            _logger.LogWarning(
+                "SECURITY: upload batch limit {ErrorCode} reached before extracting a ZIP with {EntryCount} entries and {Declared} declared bytes.",
+                ex.ErrorCode,
+                fileEntryCount,
+                declaredTotal);
+            throw;
+        }
+    }
+
+    private void ReserveStreamedBatchBytes(UploadBatchBudget batchBudget, int read, string entryName)
+    {
+        try
+        {
+            batchBudget.ReserveBytes(read);
+        }
+        catch (SecurityValidationException)
+        {
+            _logger.LogWarning(
+                "SECURITY: upload batch uncompressed limit reached while streaming ZIP entry '{Entry}'.",
+                entryName);
+            throw;
         }
     }
 

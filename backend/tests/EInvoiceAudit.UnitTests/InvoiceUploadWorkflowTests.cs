@@ -464,6 +464,14 @@ public class InvoiceUploadWorkflowTests
 
         public Task<ZipExtractionResult> ExtractZipAsync(Stream zipStream, CancellationToken cancellationToken = default) =>
             throw new NotImplementedException();
+
+        public Task<ZipExtractionResult> ExtractZipAsync(
+            Stream zipStream,
+            UploadBatchBudget? batchBudget,
+            CancellationToken cancellationToken = default) =>
+            throw new NotImplementedException();
+
+        public UploadBatchBudget CreateBatchBudget() => new(500, 200L * 1024 * 1024);
     }
 
     private sealed class StubXmlAuditEngine(ParsedInvoice parsed) : IXmlAuditEngine
