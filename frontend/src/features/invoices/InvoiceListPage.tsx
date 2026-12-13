@@ -57,7 +57,7 @@ interface SoftDeleteFormValues {
 }
 
 export function InvoiceListPage() {
-  const { canWrite, isAdmin } = useAuth();
+  const { canWrite, canAccessRawFiles, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const { confirmSafe } = useConfirmDialogs();
 
@@ -455,14 +455,16 @@ export function InvoiceListPage() {
         }
         extra={
           <Space wrap>
-            <Button
-              icon={<DownloadOutlined />}
-              disabled={selectedRowKeys.length === 0}
-              loading={exportZipMutation.isPending}
-              onClick={() => exportZipMutation.mutate(selectedRowKeys.map(String))}
-            >
-              Tải ZIP đã chọn ({selectedRowKeys.length})
-            </Button>
+            {canAccessRawFiles && (
+              <Button
+                icon={<DownloadOutlined />}
+                disabled={selectedRowKeys.length === 0}
+                loading={exportZipMutation.isPending}
+                onClick={() => exportZipMutation.mutate(selectedRowKeys.map(String))}
+              >
+                Tải ZIP đã chọn ({selectedRowKeys.length})
+              </Button>
+            )}
             {canWrite && (
               <Link to="/upload">
                 <Button type="primary" icon={<CloudUploadOutlined />}>
@@ -488,13 +490,17 @@ export function InvoiceListPage() {
                 : 'Chưa có hóa đơn nào trong hệ thống.',
           }}
           scroll={{ x: 1100 }}
-          rowSelection={{
-            selectedRowKeys,
-            onChange: setSelectedRowKeys,
-            getCheckboxProps: (record) => ({
-              disabled: Boolean(record.isDeleted),
-            }),
-          }}
+          rowSelection={
+            canAccessRawFiles
+              ? {
+                  selectedRowKeys,
+                  onChange: setSelectedRowKeys,
+                  getCheckboxProps: (record) => ({
+                    disabled: Boolean(record.isDeleted),
+                  }),
+                }
+              : undefined
+          }
           pagination={{
             current: page,
             pageSize,

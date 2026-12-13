@@ -99,7 +99,7 @@ export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { canWrite } = useAuth();
+  const { canWrite, canAccessRawFiles } = useAuth();
 
   const [manualForm] = Form.useForm<ManualKeyFormValues>();
   const [deleteForm] = Form.useForm<SoftDeleteFormValues>();
@@ -413,35 +413,39 @@ export function InvoiceDetailPage() {
       width: 185,
       render: (ts: string) => formatDateTimeVn(ts),
     },
-    {
-      title: 'Thao tác',
-      key: 'download',
-      width: 220,
-      render: (_, record) => (
-        <Space size="small">
-          {record.fileType === 'PDF' && (
-            <Button
-              size="small"
-              icon={<EyeOutlined />}
-              loading={pdfPreviewLoading && pdfPreviewFile?.id === record.id}
-              onClick={() => void handleOpenPdfPreview(record)}
-            >
-              {pdfPreviewOpen && pdfPreviewFile?.id === record.id ? 'Đóng' : 'Xem trước'}
-            </Button>
-          )}
-          <Button
-            type="primary"
-            ghost
-            size="small"
-            icon={<DownloadOutlined />}
-            loading={downloadingFileId === record.id}
-            onClick={() => void handleDownloadFile(record)}
-          >
-            Tải tệp gốc
-          </Button>
-        </Space>
-      ),
-    },
+    ...(canAccessRawFiles
+      ? [
+        {
+          title: 'Thao tác',
+          key: 'download',
+          width: 220,
+          render: (_: unknown, record: InvoiceFileDto) => (
+            <Space size="small">
+              {record.fileType === 'PDF' && (
+                <Button
+                  size="small"
+                  icon={<EyeOutlined />}
+                  loading={pdfPreviewLoading && pdfPreviewFile?.id === record.id}
+                  onClick={() => void handleOpenPdfPreview(record)}
+                >
+                  {pdfPreviewOpen && pdfPreviewFile?.id === record.id ? 'Đóng' : 'Xem trước'}
+                </Button>
+              )}
+              <Button
+                type="primary"
+                ghost
+                size="small"
+                icon={<DownloadOutlined />}
+                loading={downloadingFileId === record.id}
+                onClick={() => void handleDownloadFile(record)}
+              >
+                Tải tệp gốc
+              </Button>
+            </Space>
+          ),
+        },
+        ]
+      : []),
   ];
 
   return (
@@ -461,7 +465,7 @@ export function InvoiceDetailPage() {
         </Space>
 
         <Space wrap>
-          {latestPdfFile && (
+          {canAccessRawFiles && latestPdfFile && (
             <Button
               type={pdfPreviewOpen ? 'default' : 'primary'}
               ghost={!pdfPreviewOpen}
@@ -919,6 +923,15 @@ export function InvoiceDetailPage() {
             />
           }
         />
+        {!canAccessRawFiles && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Tệp XML/PDF gốc chỉ dành cho Kế toán và Quản trị viên"
+            description="Tệp gốc chứa MST cá nhân (CCCD 12 số) và số tài khoản ngân hàng chưa được che, nên vai trò Quản lý chỉ xem được thông tin tệp, không tải hoặc xem trước nội dung tệp."
+          />
+        )}
         <Table<InvoiceFileDto>
           rowKey="id"
           columns={fileColumns}
