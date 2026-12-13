@@ -363,6 +363,11 @@ JWT_REFRESH_TOKEN_DAYS=7
 
 SEED_ADMIN_EMAIL=admin@local.test
 SEED_ADMIN_PASSWORD=ChangeMe@123
+# Issue #42: every value above marked change_me / ChangeMe / minioadmin-style is a placeholder.
+# Outside Development/Testing, ProductionSecretsStartupGuard (first hosted service, before seeding and
+# before Kestrel listens) stops the host if JWT_SECRET is missing, < 32 bytes or a placeholder, or if
+# SEED_ADMIN_PASSWORD, the effective POSTGRES_PASSWORD or MINIO_SECRET_KEY is a placeholder; DbSeeder
+# refuses to create the first ADMIN without a strong SEED_ADMIN_PASSWORD. Generate with `openssl rand -base64 48`.
 
 VIETQR_API_BASE_URL=https://api.vietqr.io/v2/business
 VIETQR_TIMEOUT_SECONDS=5

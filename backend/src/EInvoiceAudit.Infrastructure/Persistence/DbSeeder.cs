@@ -1,29 +1,57 @@
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
+using EInvoiceAudit.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace EInvoiceAudit.Infrastructure.Persistence;
 
 public sealed class DbSeeder
 {
+    public const string DevelopmentSeedAdminPassword = "ChangeMe@123";
+
     private readonly AppDbContext _dbContext;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IConfiguration _configuration;
     private readonly ILogger<DbSeeder> _logger;
+    private readonly SecretsEnforcementOptions _secretsEnforcement;
 
     public DbSeeder(
         AppDbContext dbContext,
         IPasswordHasher passwordHasher,
         IConfiguration configuration,
-        ILogger<DbSeeder> logger)
+        ILogger<DbSeeder> logger,
+        IOptions<SecretsEnforcementOptions> secretsEnforcement)
     {
+        _secretsEnforcement = secretsEnforcement.Value;
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
         _configuration = configuration;
         _logger = logger;
+    }
+
+    private string ResolveSeedAdminPassword()
+    {
+        var configured = _configuration["SEED_ADMIN_PASSWORD"];
+        if (!_secretsEnforcement.EnforceProductionSecrets)
+        {
+            return string.IsNullOrWhiteSpace(configured) ? DevelopmentSeedAdminPassword : configured;
+        }
+
+        if (ProductionSecretsGuard.IsPlaceholder(configured))
+        {
+            throw new InsecureProductionConfigurationException(
+                _secretsEnforcement.EnvironmentName,
+                new[]
+                {
+                    "SEED_ADMIN_PASSWORD must be set to a strong, non-default value before the initial ADMIN account can be created."
+                });
+        }
+
+        return configured!;
     }
 
     public async Task SeedAsync(CancellationToken cancellationToken = default)
@@ -46,13 +74,12 @@ public sealed class DbSeeder
         }
 
         var adminEmail = (_configuration["SEED_ADMIN_EMAIL"] ?? "admin@local.test").Trim().ToLowerInvariant();
-        var adminPassword = _configuration["SEED_ADMIN_PASSWORD"] ?? "ChangeMe@123";
-
         var adminExists = await _dbContext.Users
             .AnyAsync(u => u.Email.ToLower() == adminEmail, cancellationToken);
 
         if (!adminExists)
         {
+            var adminPassword = ResolveSeedAdminPassword();
             var admin = new User
             {
                 Id = Guid.NewGuid(),

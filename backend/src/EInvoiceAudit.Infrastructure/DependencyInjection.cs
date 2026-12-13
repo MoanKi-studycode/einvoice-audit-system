@@ -47,6 +47,7 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddOptions<SecretsEnforcementOptions>();
         services.AddScoped<DbSeeder>();
         services.AddScoped<DatabaseInitializer>();
         services.AddScoped<IAuditLogService, AuditLogService>();
