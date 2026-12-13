@@ -72,8 +72,7 @@ public sealed record ParsedInvoice(
     IReadOnlyList<string> ParseWarnings)
 {
     public bool IsCashRegisterInvoice =>
-        string.Equals(TemplateCode, "2", StringComparison.Ordinal) ||
-        (Mccqt?.StartsWith("M2-", StringComparison.OrdinalIgnoreCase) ?? false);
+        CashRegisterInvoiceClassifier.IsCashRegister(SerialCode, Mccqt);
 
     public InvoiceKey GetInvoiceKey() => new(Seller.TaxCode ?? string.Empty, TemplateCode, SerialCode, InvoiceNumber);
 }
