@@ -41,7 +41,12 @@ import type {
 } from '../../types';
 import { DIRECTION_OPTIONS } from '../../utils/filterOptions';
 import { formatDate, formatDateTimeVn } from '../../utils/format';
-import { MAX_UPLOAD_REQUEST_MB, formatMegabytes } from '../../utils/uploadLimits';
+import {
+  DEFAULT_UPLOAD_LIMITS,
+  MAX_UPLOAD_REQUEST_MB,
+  checkSelectedFiles,
+  formatMegabytes,
+} from '../../utils/uploadLimits';
 import { matchesOption, matchesSearch } from '../../utils/tableSearch';
 import { MatchedResultTable, MismatchResultTable, MissingInternalResultTable } from './ReconciliationResultTables';
 
@@ -104,7 +109,9 @@ export function ReconciliationPage() {
     sessionRange !== null;
 
   const selectedFileSize = fileList[0]?.size ?? fileList[0]?.originFileObj?.size ?? 0;
-  const fileTooLarge = selectedFileSize > MAX_UPLOAD_REQUEST_MB * 1024 * 1024;
+  const fileTooLarge =
+    fileList.length > 0 &&
+    checkSelectedFiles([{ name: fileList[0].name, size: selectedFileSize }], DEFAULT_UPLOAD_LIMITS).exceedsRequestLimit;
 
   const runMutation = useMutation({
     mutationFn: async () => {

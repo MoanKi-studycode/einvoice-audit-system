@@ -63,7 +63,7 @@ export function UploadDropzonePage() {
   const selectionProblems: string[] = [];
   if (selection.exceedsRequestLimit) {
     selectionProblems.push(
-      `Tổng dung lượng đã chọn (${formatMegabytes(selection.totalBytes)}) vượt quá ${limits.maxRequestMegabytes} MB cho một lần tải lên. Vui lòng bỏ bớt tệp và chia thành nhiều lần tải lên.`,
+      `Tổng dung lượng đã chọn (${formatMegabytes(selection.totalBytes)}, kể cả phần thông tin kèm theo khi gửi) vượt quá ${limits.maxRequestMegabytes} MB cho một lần tải lên. Vui lòng bỏ bớt tệp và chia thành nhiều lần tải lên.`,
     );
   }
   if (selection.exceedsBatchFileCount) {
