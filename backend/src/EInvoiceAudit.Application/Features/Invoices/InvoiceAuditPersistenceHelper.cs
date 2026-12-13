@@ -62,21 +62,60 @@ internal static class InvoiceAuditPersistenceHelper
             return false;
         }
 
+        return SerialsMatch(templateA, serialA, templateB, serialB) && TemplatesMatch(templateA, templateB);
+    }
+
+    private static bool IsLookupMatchConsistent(
+        Invoice candidate,
+        string? sellerTaxCode,
+        string? templateCode,
+        string? serialCode,
+        string? invoiceNumber)
+    {
+        var candidateSellerKnown = !string.Equals(candidate.SellerTaxCode, ManualReviewSellerPlaceholder, StringComparison.OrdinalIgnoreCase);
+        if (candidateSellerKnown && !string.IsNullOrWhiteSpace(sellerTaxCode) &&
+            !TaxCodeNormalizer.AreEquivalent(candidate.SellerTaxCode, sellerTaxCode, allowBranchMatch: false))
+        {
+            return false;
+        }
+
+        var candidateNumberKnown = !candidate.InvoiceNumber.StartsWith(ManualReviewNumberPrefix, StringComparison.OrdinalIgnoreCase);
+        if (candidateNumberKnown && !string.IsNullOrWhiteSpace(invoiceNumber) &&
+            !string.Equals(
+                NormalizeInvoiceNumberForCompare(candidate.InvoiceNumber),
+                NormalizeInvoiceNumberForCompare(invoiceNumber),
+                StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var candidateSerialKnown = !string.Equals(candidate.SerialCode, ManualReviewSerialPlaceholder, StringComparison.OrdinalIgnoreCase);
+        if (candidateSerialKnown && !string.IsNullOrWhiteSpace(serialCode) &&
+            !SerialsMatch(candidate.TemplateCode, candidate.SerialCode, templateCode, serialCode))
+        {
+            return false;
+        }
+
+        return TemplatesMatch(candidate.TemplateCode, templateCode);
+    }
+
+    private static bool SerialsMatch(string? templateA, string serialA, string? templateB, string serialB)
+    {
         var normSerialA = serialA.Trim().ToUpperInvariant();
         var normSerialB = serialB.Trim().ToUpperInvariant();
         var normTplA = (templateA ?? string.Empty).Trim().ToUpperInvariant();
         var normTplB = (templateB ?? string.Empty).Trim().ToUpperInvariant();
 
-        var serialMatches =
+        return
             string.Equals(normSerialA, normSerialB, StringComparison.Ordinal) ||
             string.Equals(normSerialA, $"{normTplB}{normSerialB}", StringComparison.Ordinal) ||
             string.Equals($"{normTplA}{normSerialA}", normSerialB, StringComparison.Ordinal);
+    }
 
-        if (!serialMatches)
-        {
-            return false;
-        }
-
+    private static bool TemplatesMatch(string? templateA, string? templateB)
+    {
+        var normTplA = (templateA ?? string.Empty).Trim().ToUpperInvariant();
+        var normTplB = (templateB ?? string.Empty).Trim().ToUpperInvariant();
         if (!string.IsNullOrEmpty(normTplA) && !string.IsNullOrEmpty(normTplB) &&
             !string.Equals(normTplA, "0", StringComparison.Ordinal) &&
             !string.Equals(normTplB, "0", StringComparison.Ordinal))
@@ -113,9 +152,11 @@ internal static class InvoiceAuditPersistenceHelper
         if (!string.IsNullOrWhiteSpace(lookupCode))
         {
             var trimmedLookup = lookupCode.Trim();
-            var byLookup = await query.FirstOrDefaultAsync(
-                i => i.LookupCode != null && i.LookupCode == trimmedLookup,
-                cancellationToken);
+            var lookupCandidates = await query
+                .Where(i => i.LookupCode != null && i.LookupCode == trimmedLookup)
+                .ToListAsync(cancellationToken);
+            var byLookup = lookupCandidates.FirstOrDefault(candidate =>
+                IsLookupMatchConsistent(candidate, sellerTaxCode, templateCode, serialCode, invoiceNumber));
             if (byLookup is not null)
             {
                 return byLookup;

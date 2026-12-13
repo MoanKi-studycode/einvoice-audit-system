@@ -243,7 +243,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         if (existing is not null && existing.Direction != direction)
         {
             var mismatchMessage =
-                $"Hóa đơn '{parsed.GetInvoiceKey()}' đã tồn tại ở chiều {existing.Direction}, không thể ghép cặp vào chiều {direction}.";
+                $"Hóa đơn '{existing.GetInvoiceKey()}' đã tồn tại ở chiều {existing.Direction}, không thể ghép cặp vào chiều {direction}.";
             if (isSingleFileUpload)
             {
                 throw new DomainException(DirectionMismatchErrorCode, mismatchMessage, 409);
@@ -257,13 +257,13 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         {
             if (isSingleFileUpload)
             {
-                throw new DuplicateInvoiceException(parsed.GetInvoiceKey());
+                throw new DuplicateInvoiceException(existing.GetInvoiceKey());
             }
 
             rejected.Add(new RejectedFileItemDto(
                 file.FileName,
                 "DUPLICATE_INVOICE",
-                $"An active invoice with key '{parsed.GetInvoiceKey()}' already has an XML file."));
+                $"An active invoice with key '{existing.GetInvoiceKey()}' already has an XML file."));
             return;
         }
 
