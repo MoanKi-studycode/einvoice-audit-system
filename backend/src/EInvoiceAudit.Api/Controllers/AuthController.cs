@@ -3,9 +3,11 @@ using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Auth;
 using EInvoiceAudit.Api.Extensions;
+using EInvoiceAudit.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace EInvoiceAudit.Api.Controllers;
 
@@ -17,11 +19,13 @@ public sealed class AuthController : ControllerBase
 
     private readonly IAuthService _authService;
     private readonly ICurrentUser _currentUser;
+    private readonly AuthCookieOptions _cookieOptions;
 
-    public AuthController(IAuthService authService, ICurrentUser currentUser)
+    public AuthController(IAuthService authService, ICurrentUser currentUser, IOptions<AuthCookieOptions> cookieOptions)
     {
         _authService = authService;
         _currentUser = currentUser;
+        _cookieOptions = cookieOptions.Value;
     }
 
     [HttpPost("login")]
@@ -90,10 +94,10 @@ public sealed class AuthController : ControllerBase
         Response.Cookies.Append(RefreshTokenCookieName, token, BuildCookieOptions(expiresAtUtc));
     }
 
-    private static CookieOptions BuildCookieOptions(DateTimeOffset expiresAtUtc) => new()
+    private CookieOptions BuildCookieOptions(DateTimeOffset expiresAtUtc) => new()
     {
         HttpOnly = true,
-        Secure = true,
+        Secure = _cookieOptions.Secure,
         SameSite = SameSiteMode.Strict,
         Path = "/api/v1/auth",
         Expires = expiresAtUtc
