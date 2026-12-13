@@ -53,7 +53,10 @@
 #### UC-04: XML Digital Signature Verification (`SignedXml`)
 * **Acceptance Criteria:**
   * Verifies `<DSCKS><NBan><Signature>` using `SignedXml.CheckSignature(cert, verifySignatureOnly: true)` with `PreserveWhitespace = true`.
-  * Verifies `<DSCKS><CQT><Signature>` if present.
+  * Verifies `<DSCKS><CQT><Signature>` if present, **and** validates the CQT signing certificate against a separate CQT trust store (`CQT_CA_CERTS_PATH`, government VGCA roots only; commercial seller CAs never vouch for it). `<MCCQT>` and the CQT signature are outside the seller-signed `<DLHDon>`, so a cryptographically valid CQT signature alone proves nothing:
+    * Self-signed CQT certificate, chain ending at a self-signed root outside the CQT store, forged/impersonated issuer, revoked certificate, or trusted certificate not issued to the tax authority (`CQT_SIGNER_NAMES`) → `SIGNATURE = FAIL`, overall `INVALID`.
+    * Valid issuing CA but no VGCA root loaded in the CQT store (or issuer not reaching one) → `SIGNATURE = WARNING` with `CQT_TRUST_ANCHOR_MISSING` and a Vietnamese explanation; NEVER `PASS`.
+    * `PASS` only when the CQT chain ends at a root in the CQT store.
   * Changing even 1 byte in `<DLHDon>` or `<SigningTime>` MUST produce `check_code = SIGNATURE`, `status = FAIL`, and overall `audit_status = INVALID`.
 * **Edge Cases:**
   * **Cash-Register E-Invoice (TT78 / QĐ1450: the 4th character of `KHHDon` is `M`, e.g. `C26MAA`, OR `MCCQT` starts with `M1-` or `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error. Applies to both VAT (`KHMSHDon = 1`, `MCCQT` `M1-…`) and sales (`KHMSHDon = 2`, `MCCQT` `M2-…`) cash-register invoices.
