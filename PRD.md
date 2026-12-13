@@ -56,7 +56,8 @@
   * Verifies `<DSCKS><CQT><Signature>` if present.
   * Changing even 1 byte in `<DLHDon>` or `<SigningTime>` MUST produce `check_code = SIGNATURE`, `status = FAIL`, and overall `audit_status = INVALID`.
 * **Edge Cases:**
-  * **Cash-Register E-Invoice (`KHMSHDon = 2` or `MCCQT` starts with `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error.
+  * **Cash-Register E-Invoice (TT78 / QĐ1450: the 4th character of `KHHDon` is `M`, e.g. `C26MAA`, OR `MCCQT` starts with `M1-` or `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error. Applies to both VAT (`KHMSHDon = 1`, `MCCQT` `M1-…`) and sales (`KHMSHDon = 2`, `MCCQT` `M2-…`) cash-register invoices.
+  * **`KHMSHDon` is NOT a cash-register marker:** it only states the invoice type (`1` = VAT invoice, `2` = sales invoice). A coded sales invoice such as `2/C26TAA` is a normal coded invoice and MUST carry a `<CQT>` signature and `<MCCQT>`; missing both is `SIGNATURE = FAIL` (`CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE`), missing one is `WARNING`.
 
 #### UC-05: Signing Time & X.509 Certificate Chain Validation
 * **Acceptance Criteria:**
