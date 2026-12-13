@@ -30,7 +30,7 @@ Trong thực tế kế toán tại doanh nghiệp nhỏ và hộ kinh doanh ở 
 - **Tải lên lẻ hoặc hàng loạt** tệp `.xml`, `.pdf` và gói nén `.zip` theo chiều **Đầu vào (`INPUT`)** hoặc **Đầu ra (`OUTPUT`)**.
 - **Lớp phòng vệ tệp đầu vào (`FileSecurityGuard`):**
   - Kiểm tra **Magic Bytes** thực tế của tệp (`%PDF-`, `PK\x03\x04`, `<?xml`/`<HDon`/`<TDiep`), từ chối tệp giả mạo phần mở rộng.
-  - Chống **Zip Slip** (chặn đường dẫn chứa `..` hoặc thoát thư mục đích) và **Zip Bomb** (giới hạn mặc định `10 MB/tệp`, `50 MB` giải nén/ZIP và tối đa `200` tệp/ZIP trong quá trình đọc stream).
+  - Chống **Zip Slip** (chặn đường dẫn chứa `..` hoặc thoát thư mục đích) và **Zip Bomb** (giới hạn mặc định `10 MB/tệp`, `50 MB` giải nén/ZIP và tối đa `200` tệp/ZIP trong quá trình đọc stream). Toàn bộ một lô tải lên còn bị giới hạn cộng dồn `UPLOAD_MAX_BATCH_FILES` (mặc định `500` tệp/entry) và `UPLOAD_MAX_BATCH_UNCOMPRESSED_MB` (mặc định `200 MB` giải nén) để nhiều ZIP nhỏ nén sâu không làm cạn RAM; vi phạm bị từ chối cả lô và ghi `SECURITY_REJECTED`.
   - Chống **XXE & XML Bomb** (`DtdProcessing.Prohibit`, `XmlResolver = null`, `MaxCharactersInDocument = 10_000_000`).
 - **Hỗ trợ đa nhà cung cấp hóa đơn Việt Nam** (MISA, VNPT, Viettel, EVN...): tự động nhận diện cả cấu trúc `<HDon>` trực tiếp, `<TDiep><DLieu><HDon>`, cũng như hóa đơn khởi tạo từ máy tính tiền theo TT78/QĐ1450 (ký tự thứ 4 của `KHHDon` là `M`, ví dụ `C26MAA`, hoặc `MCCQT` bắt đầu bằng `M1-`/`M2-`). `KHMSHDon` chỉ là loại hóa đơn (`1` GTGT, `2` bán hàng), nên hóa đơn bán hàng có mã như `2/C26TAA` vẫn bắt buộc chữ ký số CQT.
 - **Tự động ghép cặp PDF ↔ XML** theo khóa nghiệp vụ `(seller_tax_code, template_code, serial_code, invoice_number)` hoặc mã tra cứu (`DLHDon/@Id`):
