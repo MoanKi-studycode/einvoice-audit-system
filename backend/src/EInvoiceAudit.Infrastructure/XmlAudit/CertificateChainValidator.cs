@@ -23,6 +23,8 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
     public const string RevokedErrorCode = "CA_CERT_REVOKED";
     public const string RevocationUnknownErrorCode = "CA_REVOCATION_UNKNOWN";
     public const string RevocationNotCheckedErrorCode = "CA_REVOCATION_NOT_CHECKED";
+    public const string UntrustedRootErrorCode = "CA_UNTRUSTED_ROOT";
+    public const string IssuerMismatchErrorCode = "CA_ISSUER_MISMATCH";
 
     public const string RevocationCheckVerified = "VERIFIED";
     public const string RevocationCheckRevoked = "REVOKED";
@@ -167,6 +169,15 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationCheck", RevocationCheckRevoked)));
         }
 
+        if (FindCertificateNotSignedByTrustedParent(chain) is { } forgedLink)
+        {
+            _logger.LogWarning(
+                "SECURITY: Certificate '{Child}' names trusted CA '{Ca}' as issuer but its signature does not verify with that CA's key.",
+                forgedLink.Child.Subject, forgedLink.TrustedParent.Subject);
+
+            return IssuerMismatch(forgedLink.TrustedParent.SubjectName, forgedLink.TrustedParent, flags, chainPath, verificationTime, revocationMode);
+        }
+
         if ((flags & HardFailureFlags) != 0)
         {
             return AuditCheckResult.Fail(
@@ -223,6 +234,41 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationCheck", RevocationCheckUnavailable)));
         }
 
+        if (chain.ChainElements.Count > 0 && !endsAtTrustedRoot)
+        {
+            var top = chain.ChainElements[^1].Certificate;
+            var topIsSelfSigned = FileSystemTrustedCaStore.IsSelfSigned(top);
+            var claimedCaName = topIsSelfSigned ? top.SubjectName : top.IssuerName;
+            var impersonatedCa = FindTrustedCaByName(claimedCaName);
+
+            if (impersonatedCa is not null)
+            {
+                _logger.LogWarning(
+                    "SECURITY: Certificate chain claims trusted CA '{CaName}' but is not signed by it. Signer={Subject}, Top={Top}.",
+                    claimedCaName.Name, signerCertificate.Subject, top.Subject);
+
+                return IssuerMismatch(claimedCaName, impersonatedCa, flags, chainPath, verificationTime, revocationMode);
+            }
+
+            if (topIsSelfSigned)
+            {
+                _logger.LogWarning(
+                    "SECURITY: Certificate chain ends at a self-signed certificate that is not in the trusted VN CA store. Signer={Subject}, Root={Root}.",
+                    signerCertificate.Subject, top.Subject);
+
+                return AuditCheckResult.Fail(
+                    AuditCheckCode.CA_CHAIN,
+                    $"Certificate chain ends at the self-signed certificate '{top.Subject}', which is not a trusted Vietnamese Root CA.",
+                    AuditDetails.Of(
+                        ("errorCode", UntrustedRootErrorCode),
+                        ("untrustedRoot", top.Subject),
+                        ("chainStatus", flags.ToString()),
+                        ("chain", chainPath),
+                        ("verificationTimeUtc", verificationTime),
+                        ("revocationMode", revocationMode)));
+            }
+        }
+
         return AuditCheckResult.Warning(
             AuditCheckCode.CA_CHAIN,
             $"CA chain could not be fully verified (missing Root/Intermediate CA or OCSP/CRL offline): {flags}.",
@@ -232,6 +278,64 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                 ("chain", chainPath),
                 ("verificationTimeUtc", verificationTime),
                 ("revocationMode", revocationMode)));
+    }
+
+    private static AuditCheckResult IssuerMismatch(
+        X500DistinguishedName claimedIssuer,
+        X509Certificate2 trustedCa,
+        X509ChainStatusFlags flags,
+        string chainPath,
+        string verificationTime,
+        string revocationMode) =>
+        AuditCheckResult.Fail(
+            AuditCheckCode.CA_CHAIN,
+            $"Certificate chain claims to be issued by the trusted CA '{claimedIssuer.Name}', but it is not signed by that CA's key: the issuer name is forged.",
+            AuditDetails.Of(
+                ("errorCode", IssuerMismatchErrorCode),
+                ("claimedIssuer", claimedIssuer.Name),
+                ("trustedCaThumbprint", trustedCa.Thumbprint),
+                ("chainStatus", flags.ToString()),
+                ("chain", chainPath),
+                ("verificationTimeUtc", verificationTime),
+                ("revocationMode", revocationMode)));
+
+    private (X509Certificate2 Child, X509Certificate2 TrustedParent)? FindCertificateNotSignedByTrustedParent(X509Chain chain)
+    {
+        var trustedThumbprints = _trustStore.GetRoots()
+            .Concat(_trustStore.GetIntermediates())
+            .Select(c => c.Thumbprint)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < chain.ChainElements.Count - 1; i++)
+        {
+            var element = chain.ChainElements[i];
+            var parent = chain.ChainElements[i + 1].Certificate;
+            var signatureInvalid = element.ChainElementStatus.Any(s => (s.Status & X509ChainStatusFlags.NotSignatureValid) != 0);
+            if (signatureInvalid && trustedThumbprints.Contains(parent.Thumbprint))
+            {
+                return (element.Certificate, parent);
+            }
+        }
+
+        return null;
+    }
+
+    private X509Certificate2? FindTrustedCaByName(X500DistinguishedName name)
+    {
+        var normalized = NormalizeDistinguishedName(name);
+        return _trustStore.GetRoots()
+            .Concat(_trustStore.GetIntermediates())
+            .FirstOrDefault(ca => string.Equals(NormalizeDistinguishedName(ca.SubjectName), normalized, StringComparison.Ordinal));
+    }
+
+    public static string NormalizeDistinguishedName(X500DistinguishedName name)
+    {
+        var decoded = name.Decode(X500DistinguishedNameFlags.UseNewLines | X500DistinguishedNameFlags.DoNotUseQuotes);
+        var components = decoded
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(c => string.Join(' ', c.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant())
+            .Order(StringComparer.Ordinal);
+        return string.Join('\n', components);
     }
 
     private static bool EndsAtTrustedRoot(X509Chain chain, IReadOnlyList<X509Certificate2> trustedRoots)
