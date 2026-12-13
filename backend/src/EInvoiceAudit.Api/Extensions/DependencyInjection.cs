@@ -17,6 +17,18 @@ public static class DependencyInjection
 {
     private const string SessionRevokedItemKey = "auth:session-revoked";
 
+    public static IServiceCollection AddProductionSecretsGuard(this IServiceCollection services)
+    {
+        services.AddHostedService<ProductionSecretsStartupGuard>();
+        services.AddOptions<SecretsEnforcementOptions>()
+            .Configure<IHostEnvironment>((options, environment) =>
+            {
+                options.EnvironmentName = environment.EnvironmentName;
+                options.EnforceProductionSecrets = ProductionSecretsGuard.IsProductionLike(environment.EnvironmentName);
+            });
+        return services;
+    }
+
     public static IServiceCollection AddApiServices(
         this IServiceCollection services,
         IConfiguration configuration)

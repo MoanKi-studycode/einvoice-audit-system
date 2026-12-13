@@ -1,5 +1,6 @@
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Infrastructure.Persistence;
+using EInvoiceAudit.Infrastructure.Security;
 
 namespace EInvoiceAudit.Api.Services;
 
@@ -34,6 +35,11 @@ public sealed class StartupInitializationService : IHostedService
             using var scope = _scopeFactory.CreateScope();
             var initializer = scope.ServiceProvider.GetRequiredService<DatabaseInitializer>();
             await initializer.InitializeAsync(cancellationToken);
+        }
+        catch (InsecureProductionConfigurationException ex)
+        {
+            _logger.LogCritical("{Message}", ex.Message);
+            throw;
         }
         catch (Exception ex)
         {
