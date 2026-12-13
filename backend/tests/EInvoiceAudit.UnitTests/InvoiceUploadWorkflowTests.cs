@@ -140,8 +140,8 @@ public class InvoiceUploadWorkflowTests
             new FakeCurrentUser(companyId, userId),
             new StubFileSecurityGuard(),
             storage,
-            new StubXmlAuditEngine(),
-            new StubXmlInvoiceParser(),
+            new StubXmlAuditEngine(BuildParsedInvoice()),
+            new StubXmlInvoiceParser(BuildParsedInvoice()),
             pdfParser,
             crossChecker,
             new DataMaskingService(),
@@ -217,20 +217,181 @@ public class InvoiceUploadWorkflowTests
         storage.Objects.Should().ContainKey(archivedFile.ObjectKey);
     }
 
+    [Fact]
+    public async Task UploadBatchAsync_Xml_From_Another_Seller_With_Same_DlhdonId_Should_Create_New_Invoice_Not_Direction_Mismatch()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var storage = new InMemoryFileStorage();
+        var existingInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
+        AddXmlFile(db, existingInvoice, userId);
+
+        var otherSellerInvoice = BuildParsedInvoice() with
+        {
+            Seller = new ParsedParty("0109999999", "CÔNG TY NHÀ CUNG CẤP KHÁC", null, null),
+            TemplateCode = "1",
+            SerialCode = "C26TQA",
+            InvoiceNumber = "07361300"
+        };
+        var service = CreateUploadService(db, storage, companyId, userId, xmlInvoice: otherSellerInvoice);
+
+        var response = await service.UploadBatchAsync(
+            new[] { new UploadFileInput("1C26TQA_07361300.xml", SampleXmlBytes) },
+            InvoiceDirection.OUTPUT);
+
+        response.Rejected.Should().BeEmpty();
+        response.Processed.Should().ContainSingle();
+        response.Processed[0].InvoiceId.Should().NotBe(existingInvoice.Id);
+        db.InvoicesList.Should().HaveCount(2);
+        var created = db.InvoicesList.Single(i => i.Id == response.Processed[0].InvoiceId);
+        created.SellerTaxCode.Should().Be("0109999999");
+        created.LookupCode.Should().Be("LK-100");
+        created.Direction.Should().Be(InvoiceDirection.OUTPUT);
+        existingInvoice.Direction.Should().Be(InvoiceDirection.INPUT);
+    }
+
+    [Fact]
+    public async Task UploadBatchAsync_Xml_From_Same_Seller_With_Same_DlhdonId_But_Another_Number_Should_Not_Be_Duplicate()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var storage = new InMemoryFileStorage();
+        var existingInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
+        AddXmlFile(db, existingInvoice, userId);
+
+        var nextInvoice = BuildParsedInvoice() with { InvoiceNumber = "00000914" };
+        var service = CreateUploadService(db, storage, companyId, userId, xmlInvoice: nextInvoice);
+
+        var response = await service.UploadBatchAsync(
+            new[] { new UploadFileInput("2C26MYY_00000914.xml", SampleXmlBytes) },
+            InvoiceDirection.INPUT);
+
+        response.Rejected.Should().BeEmpty();
+        response.Processed.Should().ContainSingle();
+        response.Processed[0].InvoiceId.Should().NotBe(existingInvoice.Id);
+        db.InvoicesList.Select(i => i.InvoiceNumber).Should().BeEquivalentTo(new[] { "00000913", "00000914" });
+    }
+
+    [Fact]
+    public async Task UploadBatchAsync_Same_Invoice_Again_Should_Report_Duplicate_With_Existing_Key()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var storage = new InMemoryFileStorage();
+        var existingInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
+        existingInvoice.InvoiceNumber = "913";
+        AddXmlFile(db, existingInvoice, userId);
+        var service = CreateUploadService(db, storage, companyId, userId);
+
+        var act = () => service.UploadBatchAsync(
+            new[] { new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes) },
+            InvoiceDirection.INPUT);
+
+        var ex = (await act.Should().ThrowAsync<DuplicateInvoiceException>()).Which;
+        ex.InvoiceKey.Should().Be(existingInvoice.GetInvoiceKey());
+        ex.Message.Should().Contain("056169000243|2|C26MYY|913");
+        db.InvoicesList.Should().ContainSingle();
+        storage.Objects.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UploadBatchAsync_Pdf_With_Only_LookupCode_Should_Still_Pair_With_Xml_Invoice()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var storage = new InMemoryFileStorage();
+        var existingInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
+        AddXmlFile(db, existingInvoice, userId);
+        storage.SeedObject(existingInvoice.Files.Single().ObjectKey, SampleXmlBytes);
+        var lookupOnlyPdf = new FixedPdfParser(BuildPdfExtraction(sellerTaxCode: null, serialCode: null, invoiceNumber: null));
+        var service = CreateUploadService(db, storage, companyId, userId, pdfParser: lookupOnlyPdf);
+
+        var response = await service.UploadBatchAsync(
+            new[] { new UploadFileInput("lookup-only.pdf", LatestValidPdfBytes) },
+            InvoiceDirection.INPUT);
+
+        response.Rejected.Should().BeEmpty();
+        response.Processed.Should().ContainSingle();
+        response.Processed[0].InvoiceId.Should().Be(existingInvoice.Id);
+        db.InvoicesList.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task UploadBatchAsync_Pdf_From_Another_Seller_With_Same_LookupCode_Should_Not_Pair_Or_Reject()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var storage = new InMemoryFileStorage();
+        var existingInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
+        AddXmlFile(db, existingInvoice, userId);
+        var otherSellerPdf = new FixedPdfParser(BuildPdfExtraction(sellerTaxCode: "0109999999", serialCode: "C26TQA", invoiceNumber: "07361300"));
+        var service = CreateUploadService(db, storage, companyId, userId, pdfParser: otherSellerPdf);
+
+        var response = await service.UploadBatchAsync(
+            new[] { new UploadFileInput("other-seller.pdf", LatestValidPdfBytes) },
+            InvoiceDirection.OUTPUT);
+
+        response.Rejected.Should().BeEmpty();
+        response.Processed.Should().ContainSingle();
+        response.Processed[0].InvoiceId.Should().NotBe(existingInvoice.Id);
+        existingInvoice.ActiveFiles.Should().ContainSingle(f => f.FileType == InvoiceFileType.XML);
+        existingInvoice.ActiveFiles.Should().NotContain(f => f.FileType == InvoiceFileType.PDF);
+    }
+
+    private static void AddXmlFile(FakeAppDbContext db, Invoice invoice, Guid userId)
+    {
+        var xmlFile = new InvoiceFile
+        {
+            Id = Guid.NewGuid(),
+            InvoiceId = invoice.Id,
+            Invoice = invoice,
+            FileType = InvoiceFileType.XML,
+            OriginalFilename = "existing.xml",
+            ObjectKey = $"xml/{invoice.Id:N}.xml",
+            Sha256Hash = $"xml-hash-{invoice.Id:N}",
+            FileSizeBytes = 100,
+            UploadedBy = userId,
+            UploadedAt = DateTimeOffset.UtcNow.AddMinutes(-10)
+        };
+        invoice.Files.Add(xmlFile);
+        db.InvoicesList.Add(invoice);
+        db.InvoiceFilesList.Add(xmlFile);
+    }
+
+    private static PdfExtractionResult BuildPdfExtraction(string? sellerTaxCode, string? serialCode, string? invoiceNumber) => new(
+        HasExtractableText: true,
+        PageCount: 1,
+        RawText: "%PDF-1.4",
+        SellerTaxCode: sellerTaxCode,
+        TemplateCode: null,
+        SerialCode: serialCode,
+        InvoiceNumber: invoiceNumber,
+        IssueDate: new DateOnly(2026, 11, 25),
+        TotalAmount: 300000m,
+        Mccqt: null,
+        LookupCode: "LK-100",
+        Notes: Array.Empty<string>());
+
     private static InvoiceUploadService CreateUploadService(
         FakeAppDbContext db,
         InMemoryFileStorage storage,
         Guid companyId,
         Guid userId,
         IPdfParser? pdfParser = null,
-        IPdfXmlCrossChecker? crossChecker = null) =>
+        IPdfXmlCrossChecker? crossChecker = null,
+        ParsedInvoice? xmlInvoice = null) =>
         new(
             db,
             new FakeCurrentUser(companyId, userId),
             new StubFileSecurityGuard(),
             storage,
-            new StubXmlAuditEngine(),
-            new StubXmlInvoiceParser(),
+            new StubXmlAuditEngine(xmlInvoice ?? BuildParsedInvoice()),
+            new StubXmlInvoiceParser(xmlInvoice ?? BuildParsedInvoice()),
             pdfParser ?? new StubPdfParser(),
             crossChecker ?? new StubPdfXmlCrossChecker(),
             new NoOpAuditLogService());
@@ -305,11 +466,10 @@ public class InvoiceUploadWorkflowTests
             throw new NotImplementedException();
     }
 
-    private sealed class StubXmlAuditEngine : IXmlAuditEngine
+    private sealed class StubXmlAuditEngine(ParsedInvoice parsed) : IXmlAuditEngine
     {
         public Task<XmlAuditResult> AuditAsync(byte[] xmlContent, XmlAuditContext context, CancellationToken cancellationToken = default)
         {
-            var parsed = BuildParsedInvoice();
             var checks = new[]
             {
                 AuditCheckResult.Pass(AuditCheckCode.SIGNATURE, "Valid"),
@@ -329,9 +489,14 @@ public class InvoiceUploadWorkflowTests
         }
     }
 
-    private sealed class StubXmlInvoiceParser : IXmlInvoiceParser
+    private sealed class StubXmlInvoiceParser(ParsedInvoice parsed) : IXmlInvoiceParser
     {
-        public ParsedInvoice Parse(byte[] xmlContent) => BuildParsedInvoice();
+        public ParsedInvoice Parse(byte[] xmlContent) => parsed;
+    }
+
+    private sealed class FixedPdfParser(PdfExtractionResult result) : IPdfParser
+    {
+        public PdfExtractionResult Extract(byte[] pdfContent) => result;
     }
 
     private sealed class StubPdfParser : IPdfParser
