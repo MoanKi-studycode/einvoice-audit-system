@@ -56,7 +56,7 @@ Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập k�
 
 ### 3. Đối chiếu CQT cuối kỳ, Báo cáo & Xuất dữ liệu
 - **Đối chiếu cuối kỳ với Tổng cục Thuế:** Tiếp nhận cả bảng kê Excel (`.xlsx` đọc qua `ClosedXML`) và gói `.zip` chứa XML xuất từ `hoadondientu.gdt.gov.vn`, phân tách thành 3 nhóm trực quan: **Khớp hoàn toàn**, **Thiếu trong hệ thống**, **Lệch số tiền / Thiếu trên CQT** và lưu lịch sử từng phiên. Hóa đơn đã hủy hoặc bị thay thế trên CQT được so khớp theo trạng thái, không chỉ theo số tiền.
-- **Bảng dữ liệu có lọc và tìm kiếm nhanh** ở Danh sách hóa đơn, Người dùng, Nhật ký, kết quả Đối chiếu và Bất thường giá; thao tác nguy hiểm (xóa, khóa tài khoản, thu hồi phiên) luôn hỏi lại bằng hộp thoại cảnh báo đỏ.
+- **Bảng dữ liệu có lọc và tìm kiếm nhanh** ở Danh sách hóa đơn (tìm phía server không phân biệt dấu và hoa/thường, ví dụ `ngoc lan` khớp `Ngọc Lan`, `dien luc` khớp `Điện lực`), Người dùng, Nhật ký, kết quả Đối chiếu và Bất thường giá; thao tác nguy hiểm (xóa, khóa tài khoản, thu hồi phiên) luôn hỏi lại bằng hộp thoại cảnh báo đỏ.
 - **Dashboard phân tích & Cảnh báo sớm:** Biểu đồ xu hướng giá trị hóa đơn theo tháng (loại trừ hóa đơn đã xóa, bị thay thế, đã hủy), top đối tác, cảnh báo **biến động đơn giá bất thường** vượt ngưỡng cấu hình (mặc định `15%`), và cảnh báo **chứng thư số đầu ra sắp hết hạn** (`30 / 14 / 7` ngày).
 - **Xuất bảng kê & Lưu trữ:** Xuất bảng kê kế toán chuẩn Excel (`.xlsx`) có tùy chọn lọc chỉ các hóa đơn đã xác thực (`onlyVerified`), và xuất gói `.zip` hóa đơn được phân thư mục tự động theo `YYYY/MM/{SellerTaxCode}/`.
 

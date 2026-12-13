@@ -76,6 +76,7 @@ flowchart LR
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "pg_trgm";
 
 CREATE TABLE companies (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -148,6 +149,10 @@ CREATE TABLE invoices (
     deleted_reason TEXT,
     deleted_by UUID,                            -- -> users.id (application-enforced)
     deleted_at TIMESTAMPTZ,
+    search_text TEXT NOT NULL GENERATED ALWAYS AS (
+        lower(translate(normalize(seller_tax_code || ' ' || seller_name || ' ' || ... || coalesce(lookup_code, ''), NFC),
+                        '<Vietnamese accented letters + đĐ>', '<plain letters>'))
+    ) STORED,                                   -- accent/case-insensitive search key, maintained by PostgreSQL
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_user UUID,
@@ -164,6 +169,8 @@ CREATE INDEX ix_invoices_company_date_status
     WHERE deleted = FALSE;
 
 CREATE INDEX ix_invoices_deleted_by ON invoices (deleted_by);
+
+CREATE INDEX ix_invoices_search_text_trgm ON invoices USING gin (search_text gin_trgm_ops);
 
 CREATE TABLE invoice_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -384,7 +391,7 @@ FRONTEND_PROXY_IP=172.28.0.10
 | Method | Route | Request | Response | Errors |
 | :--- | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/invoices/upload` | `multipart/form-data`: `files[]` (`.xml`, `.pdf`, `.zip`), `direction` (`INPUT`/`OUTPUT`) | `200 OK` Batch result summary (see JSON sample below) | `400` Invalid Magic Bytes / Zip Slip / Size limit |
-| `GET` | `/api/v1/invoices` | Query: `direction`, `status`, `fromDate`, `toDate`, `search`, `page`, `pageSize` | `200 OK` `{ "items": [...], "totalCount": 42, "totalAmountSum": 15400000 }` | `401`, `403` |
+| `GET` | `/api/v1/invoices` | Query: `direction`, `status`, `fromDate`, `toDate`, `search` (accent- and case-insensitive substring over tax codes, partner names, invoice number, serial, MCCQT, lookup code; `đ` = `d`), `page`, `pageSize` | `200 OK` `{ "items": [...], "totalCount": 42, "totalAmountSum": 15400000 }` | `401`, `403` |
 | `GET` | `/api/v1/invoices/{id}` | Path: `id` (UUID) | `200 OK` Full invoice + `items[]` + `files[]` + `auditChecks[]` | `404` |
 | `POST` | `/api/v1/invoices/{id}/attach-xml` | `multipart/form-data`: `file` (`.xml`) | `200 OK` Updated invoice + re-run audit results | `400` Key mismatch, `404` |
 | `PATCH` | `/api/v1/invoices/{id}/manual-key` | `{ "sellerTaxCode", "templateCode", "serialCode", "invoiceNumber", "issueDate", "totalAmount" }` | `200 OK` Updates `MANUAL_REVIEW` record & attempts auto-pair | `400`, `409` Duplicate |
