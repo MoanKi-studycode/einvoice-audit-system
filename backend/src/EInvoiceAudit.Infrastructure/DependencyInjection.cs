@@ -82,10 +82,18 @@ public static class DependencyInjection
             var maxFileMb = long.TryParse(configuration["UPLOAD_MAX_FILE_MB"], out var fileMb) ? fileMb : 10L;
             var maxZipMb = long.TryParse(configuration["UPLOAD_MAX_ZIP_UNCOMPRESSED_MB"], out var zipMb) ? zipMb : 50L;
             var maxEntries = int.TryParse(configuration["UPLOAD_MAX_ZIP_ENTRIES"], out var entries) ? entries : 200;
+            var maxBatchFiles = int.TryParse(configuration["UPLOAD_MAX_BATCH_FILES"], out var batchFiles) && batchFiles > 0
+                ? batchFiles
+                : 500;
+            var maxBatchMb = long.TryParse(configuration["UPLOAD_MAX_BATCH_UNCOMPRESSED_MB"], out var batchMb) && batchMb > 0
+                ? batchMb
+                : 200L;
 
             options.MaxFileBytes = maxFileMb * 1024L * 1024L;
             options.MaxZipUncompressedBytes = maxZipMb * 1024L * 1024L;
             options.MaxZipEntries = maxEntries;
+            options.MaxBatchFiles = maxBatchFiles;
+            options.MaxBatchUncompressedBytes = maxBatchMb * 1024L * 1024L;
         });
         services.AddSingleton<IFileSecurityGuard, FileSecurityGuard>();
 
