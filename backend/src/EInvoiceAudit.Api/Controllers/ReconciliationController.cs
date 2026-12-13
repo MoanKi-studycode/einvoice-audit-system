@@ -1,3 +1,5 @@
+using EInvoiceAudit.Api.Filters;
+using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Reconciliation;
@@ -23,7 +25,9 @@ public sealed class ReconciliationController : ControllerBase
     [HttpPost("run")]
     [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(60 * 1024 * 1024)]
+    [RequestSizeLimit(UploadRequestLimits.MaxRequestBytes)]
+    [UploadRequestSizeGuard]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType(typeof(ReconciliationRunResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ReconciliationRunResponse>> Run(
