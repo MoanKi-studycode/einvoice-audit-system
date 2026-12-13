@@ -345,6 +345,95 @@ public class XmlSignatureVerifierTests
         result.Notes.Should().Contain("CQT_SIGNATURE_NOT_PRESENT");
     }
 
+    [Fact]
+    public void Verify_Coded_Sales_Invoice_Template_2_Without_Cqt_Signature_And_Mccqt_Must_Fail_Not_Be_Exempted_As_Cash_Register()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "2",
+            serialCode: "C26TAA",
+            mccqt: null,
+            includeCqtSignature: false);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        invoice.IsCashRegisterInvoice.Should().BeFalse();
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("isCashRegister").WhoseValue.Should().Be("false");
+        result.Signature.Details.Should().ContainKey("cqtSignature").WhoseValue.Should().Be("NOT_PRESENT");
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+        result.Notes.Should().NotContain("CQT_SIGNATURE_NOT_REQUIRED_CASH_REGISTER");
+        XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
+    [Fact]
+    public void Verify_Coded_Sales_Invoice_Template_2_With_Mccqt_But_Without_Cqt_Signature_Should_Warn()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "2",
+            serialCode: "C26TAA",
+            mccqt: "001234567890ABCDEF",
+            includeCqtSignature: false);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Signature.Details.Should().ContainKey("isCashRegister").WhoseValue.Should().Be("false");
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+        result.Notes.Should().Contain(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+    }
+
+    [Theory]
+    [InlineData("M1-26-76AH1-00003000992")]
+    [InlineData(null)]
+    public void Verify_Vat_Cash_Register_Invoice_Template_1_Serial_Marker_M_Without_Cqt_Signature_Should_Pass_Without_False_Warning(string? mccqt)
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "1",
+            serialCode: "C26MAA",
+            mccqt: mccqt,
+            includeCqtSignature: false);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        invoice.IsCashRegisterInvoice.Should().BeTrue();
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Signature.Details.Should().ContainKey("isCashRegister").WhoseValue.Should().Be("true");
+        result.Signature.Details.Should().ContainKey("cqtSignature").WhoseValue.Should().Be("NOT_REQUIRED_CASH_REGISTER");
+        result.Signature.Details.Should().NotContainKey("errorCode");
+        result.Notes.Should().Contain("CQT_SIGNATURE_NOT_REQUIRED_CASH_REGISTER");
+        result.Notes.Should().NotContain(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+    }
+
+    [Fact]
+    public void Verify_Vat_Invoice_With_M1_Mccqt_Without_Cqt_Signature_Should_Be_Treated_As_Cash_Register()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: "1",
+            serialCode: "C26TAA",
+            mccqt: "M1-26-76AH1-00003000992",
+            includeCqtSignature: false);
+
+        var invoice = _parser.Parse(generated.XmlBytes);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Signature.Details.Should().ContainKey("isCashRegister").WhoseValue.Should().Be("true");
+        result.Notes.Should().NotContain(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
+    }
+
     private sealed class InMemoryTrustedCaStore : ITrustedCaStore
     {
         private readonly IReadOnlyList<X509Certificate2> _roots;
