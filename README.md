@@ -39,7 +39,7 @@ Trong thực tế kế toán tại doanh nghiệp nhỏ và hộ kinh doanh ở 
 
 ### 2. Quy trình kiểm tra 5 lớp & Đối chiếu PDF ↔ XML
 Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập kèm bước đối chiếu bản hiển thị PDF:
-1. **Chữ ký số người bán (`SIGNATURE`):** Xác thực toàn vẹn toán học bằng `.NET Native Cryptography` (`SignedXml.CheckSignature` với `PreserveWhitespace = true` để bảo toàn chuẩn hóa C14N). Chữ ký bắt buộc có `<Reference>` trỏ đúng tới `<DLHDon>` (chống XML Signature Wrapping, `SIGNATURE_MISSING_INVOICE_REFERENCE`); hóa đơn có mã CQT bắt buộc có chữ ký `<CQT>` hợp lệ (`CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE`), hóa đơn máy tính tiền không bị báo lỗi giả. Hỗ trợ ánh xạ CCCD 12 số của hộ kinh doanh với MST 10 số cũ trên chứng thư số (`MST_12_TO_10_MAPPED`).
+1. **Chữ ký số người bán (`SIGNATURE`):** Xác thực toàn vẹn toán học bằng `.NET Native Cryptography` (`SignedXml.CheckSignature` với `PreserveWhitespace = true` để bảo toàn chuẩn hóa C14N). Chữ ký bắt buộc có `<Reference>` trỏ đúng tới `<DLHDon>` (chống XML Signature Wrapping, `SIGNATURE_MISSING_INVOICE_REFERENCE`); hóa đơn có mã CQT bắt buộc có chữ ký `<CQT>` hợp lệ (`CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE`), hóa đơn máy tính tiền không bị báo lỗi giả. Chứng thư của chữ ký `<CQT>` phải nối tới Root trong kho tin cậy CQT riêng `certs/cqt-ca/` và cấp cho Cơ quan Thuế: chứng thư tự ký hoặc mạo danh "Tổng cục Thuế" (`CQT_CERT_SELF_SIGNED`, `CQT_CERT_UNTRUSTED`, `CQT_ISSUER_MISMATCH`, `CQT_IDENTITY_MISMATCH`) → `FAIL`; kho CQT chưa có Root VGCA (`CQT_TRUST_ANCHOR_MISSING`) → `WARNING`, không bao giờ `PASS`. Hỗ trợ ánh xạ CCCD 12 số của hộ kinh doanh với MST 10 số cũ trên chứng thư số (`MST_12_TO_10_MAPPED`).
 2. **Thời điểm ký số (`SIGNING_TIME`):** Đọc `<SigningTime>` không phụ thuộc namespace (`LocalName == "SigningTime"` để xử lý tình huống reset `xmlns=""` trong XML nhà cung cấp Việt Nam). Chỉ tin `SigningTime` nằm trong phần tử được một `<Reference>` của `<SignedInfo>` người bán ký; giá trị không được ký (`SIGNING_TIME_NOT_SIGNED`), thiếu (`SIGNING_TIME_MISSING`) hoặc nhiều giá trị mâu thuẫn (`SIGNING_TIME_AMBIGUOUS`) bị bỏ qua, trả `WARNING` và chuỗi chứng thư được đánh giá tại thời điểm hiện tại, nên không thể lùi ngày ký để vượt kiểm tra chứng thư hết hạn/thu hồi. Đối chiếu `NotBefore ≤ SigningTime ≤ NotAfter` và tính hợp lý so với ngày lập (`NLap`).
 3. **Chuỗi chứng thư số CA Việt Nam (`CA_CHAIN`):** Kiểm tra `X509Chain` theo chế độ `X509ChainTrustMode.CustomRootTrust` với kho chứng thư công khai tại `certs/vn-ca/` tại thời điểm ký đã được xác thực (`VerificationTime = SigningTime`). Lớp này **fail-closed**: chỉ `PASS` khi chuỗi hợp lệ **và** đã kiểm tra được trạng thái thu hồi. Chứng thư bị thu hồi (`CA_CERT_REVOKED`), chuỗi sai (`CA_CHAIN_INVALID`), chuỗi kết thúc ở Root tự ký không có trong kho (`CA_UNTRUSTED_ROOT`) hoặc mạo danh tên một CA trong kho mà không được khóa của CA đó ký (`CA_ISSUER_MISMATCH`) → `FAIL`. Không xác định được trạng thái thu hồi (`CA_REVOCATION_UNKNOWN`), thiếu CA trung gian có tên không có trong kho (`CA_UNVERIFIED_OFFLINE`) hoặc tắt kiểm tra (`CA_REVOCATION_NOT_CHECKED`) → `WARNING`, không bao giờ `PASS`. Chế độ `CA_REVOCATION_MODE` mặc định `Online` (OCSP/CRL, timeout `CA_REVOCATION_TIMEOUT_SECONDS`); `Offline` dùng CRL đã lưu; `NoCheck` chỉ dùng cho môi trường phát triển.
 4. **Công thức kế toán & Thuế GTGT (`MATH`):** Sử dụng hoàn toàn kiểu `decimal` (`DECIMAL(18,2)` cho tiền tệ, `DECIMAL(18,6)` cho số lượng), kiểm tra thành tiền từng dòng, tổng chiết khấu, tổng thuế GTGT, tổng thanh toán theo sai số làm tròn cấu hình được.
@@ -99,6 +99,7 @@ flowchart LR
         PG[("PostgreSQL 16 (Partial Unique Index + JSONB)")]
         MINIO[("MinIO S3 Object Storage")]
         CA["Local VN CA Trust Store (/app/certs/vn-ca)"]
+        CQTCA["Local CQT Trust Store (/app/certs/cqt-ca)"]
     end
 
     subgraph External["External Verification"]
@@ -110,7 +111,8 @@ flowchart LR
     ING -->|"Content-Addressed SHA-256"| MINIO
     ING --> XML
     ING --> PDF
-    XML -->|"CustomRootTrust"| CA
+    XML -->|"CustomRootTrust (seller)"| CA
+    XML -->|"CustomRootTrust (CQT)"| CQTCA
     XML -->|"Tax Code Lookup + 30d Cache"| VQR
     XML --> PG
     PDF --> PG
@@ -146,7 +148,8 @@ einvoice-audit-system/
 ├── docker-compose.yml                      # Khởi chạy trọn bộ PostgreSQL, MinIO, Backend, Frontend
 ├── .env.example                            # Mẫu biến môi trường (không chứa bí mật thật)
 ├── certs/
-│   └── vn-ca/                              # Kho chứng thư công khai Root/Intermediate CA Việt Nam (.cer/.crt)
+│   ├── vn-ca/                              # Kho chứng thư công khai Root/Intermediate CA Việt Nam (.cer/.crt)
+│   └── cqt-ca/                             # Kho tin cậy RIÊNG cho chữ ký Cơ quan Thuế (Root VGCA)
 ├── backend/
 │   ├── EInvoiceAudit.sln
 │   ├── Dockerfile
@@ -192,6 +195,10 @@ cp .env.example .env
 ### Bước 2 (Tùy chọn): Nạp chứng thư số CA Việt Nam
 Đặt các tệp chứng thư công khai Root CA và Intermediate CA (`.cer` hoặc `.crt`) của NEAC / MISA-CA / VNPT-CA / Viettel-CA... vào thư mục `certs/vn-ca/`. Xem chi tiết tại [certs/vn-ca/README.md](certs/vn-ca/README.md).
 - Nếu bỏ qua bước này, hệ thống vẫn xác thực toàn vẹn chữ ký `SignedXml` bình thường và hiển thị cảnh báo mềm ở bước chuỗi chứng thư (`CA_UNVERIFIED_OFFLINE`).
+
+Chữ ký của Cơ quan Thuế (`<DSCKS><CQT>`) được xác thực bằng một kho **riêng** `certs/cqt-ca/` (biến `CQT_CA_CERTS_PATH`), chỉ chứa Root/Intermediate CA của Ban Cơ yếu Chính phủ (VGCA). Xem [certs/cqt-ca/README.md](certs/cqt-ca/README.md).
+- Khi kho này còn rỗng, mọi chữ ký CQT chỉ đạt `WARNING` (`CQT_TRUST_ANCHOR_MISSING`), không bao giờ `PASS`.
+- Chữ ký CQT tự ký hoặc mạo danh "Tổng cục Thuế" luôn bị `FAIL`.
 
 ### Bước 3: Build và khởi chạy bằng Docker Compose
 ```bash

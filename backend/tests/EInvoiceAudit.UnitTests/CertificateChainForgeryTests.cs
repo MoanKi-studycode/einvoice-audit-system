@@ -148,7 +148,7 @@ public sealed class CertificateChainForgeryTests : IDisposable
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(issuer: forgedViettel);
         var parser = new XmlInvoiceParser();
         var invoice = parser.Parse(generated.XmlBytes);
-        var verifier = new XmlSignatureVerifier(CreateValidator(), Options(), NullLogger<XmlSignatureVerifier>.Instance);
+        var verifier = new XmlSignatureVerifier(CreateValidator(), TestCqtValidator.Create(Options()), Options(), NullLogger<XmlSignatureVerifier>.Instance);
 
         var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
 

@@ -21,6 +21,7 @@ public sealed record GeneratedSignedInvoice(
 public static class SignedInvoiceXmlFactory
 {
     public const string DefaultDlhdonId = "TESTTXN12345";
+    public const string TaxAuthoritySubject = "CN=Tổng cục Thuế, O=Bộ Tài chính, C=VN";
 
     public static GeneratedSignedInvoice CreateSignedCashRegisterInvoice(
         string sellerTaxCode = "056169000243",
@@ -43,7 +44,9 @@ public static class SignedInvoiceXmlFactory
         X509Certificate2? issuer = null,
         string dlhdonId = DefaultDlhdonId,
         string buyerTaxCode = "4200433424",
-        string buyerName = "Trường Đại Học Nha Trang")
+        string buyerName = "Trường Đại Học Nha Trang",
+        X509Certificate2? cqtIssuer = null,
+        string cqtSubject = TaxAuthoritySubject)
     {
         var ownsIssuer = issuer is null;
         var rootCertWithKey = issuer ?? TestPki.CreateRoot("CN=Test VN Root CA, O=Test CA, C=VN");
@@ -137,7 +140,8 @@ public static class SignedInvoiceXmlFactory
 
             if (includeCqtSignature)
             {
-                AppendCqtSignature(doc, rootCertWithKey, dlhdonId);
+                using var cqtCertWithKey = TestPki.IssueLeaf(cqtIssuer ?? rootCertWithKey, cqtSubject, TestPki.ValidFrom, TestPki.ValidTo);
+                AppendCqtSignature(doc, cqtCertWithKey, Array.Empty<X509Certificate2>(), dlhdonId);
             }
 
             var bytes = Encoding.UTF8.GetBytes(doc.OuterXml);
@@ -185,9 +189,47 @@ public static class SignedInvoiceXmlFactory
         return Encoding.UTF8.GetBytes(doc.OuterXml);
     }
 
-    private static void AppendCqtSignature(XmlDocument doc, X509Certificate2 issuer, string dlhdonId)
+    public static byte[] AddTaxAuthoritySignature(
+        byte[] signedXmlBytes,
+        X509Certificate2 cqtSignerWithKey,
+        IReadOnlyCollection<X509Certificate2>? embeddedChain = null,
+        string? mccqt = null,
+        string dlhdonId = DefaultDlhdonId)
     {
-        using var cqtCertWithKey = TestPki.IssueLeaf(issuer, "CN=Tổng cục Thuế, O=Bộ Tài chính, C=VN", TestPki.ValidFrom, TestPki.ValidTo);
+        var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
+        doc.LoadXml(Encoding.UTF8.GetString(signedXmlBytes));
+
+        var dscks = (XmlElement)doc.GetElementsByTagName("DSCKS")[0]!;
+        if (mccqt is not null)
+        {
+            var existing = dscks.ParentNode!.SelectSingleNode("MCCQT");
+            if (existing is null)
+            {
+                var mccqtElement = doc.CreateElement("MCCQT");
+                mccqtElement.InnerText = mccqt;
+                dscks.ParentNode!.InsertBefore(mccqtElement, dscks);
+            }
+            else
+            {
+                existing.InnerText = mccqt;
+            }
+        }
+
+        if (dscks.SelectSingleNode("CQT") is null)
+        {
+            dscks.AppendChild(doc.CreateElement("CQT"));
+        }
+
+        AppendCqtSignature(doc, cqtSignerWithKey, embeddedChain ?? Array.Empty<X509Certificate2>(), dlhdonId);
+        return Encoding.UTF8.GetBytes(doc.OuterXml);
+    }
+
+    private static void AppendCqtSignature(
+        XmlDocument doc,
+        X509Certificate2 cqtCertWithKey,
+        IReadOnlyCollection<X509Certificate2> embeddedChain,
+        string dlhdonId)
+    {
         using var cqtCertPublic = TestPki.PublicOnly(cqtCertWithKey);
 
         var cqtSignedXml = new SignedXml(doc)
@@ -204,7 +246,13 @@ public static class SignedInvoiceXmlFactory
         cqtSignedXml.AddReference(cqtDataRef);
 
         var cqtKeyInfo = new KeyInfo();
-        cqtKeyInfo.AddClause(new KeyInfoX509Data(cqtCertPublic));
+        var x509Data = new KeyInfoX509Data(cqtCertPublic);
+        foreach (var certificate in embeddedChain)
+        {
+            x509Data.AddCertificate(TestPki.PublicOnly(certificate));
+        }
+
+        cqtKeyInfo.AddClause(x509Data);
         cqtSignedXml.KeyInfo = cqtKeyInfo;
 
         cqtSignedXml.ComputeSignature();

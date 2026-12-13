@@ -19,6 +19,7 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
     public const string TestClientIpHeader = "X-Test-Client-IP";
 
     private readonly string _trustedCaDirectory = Path.Combine(Path.GetTempPath(), "einvoice-it-ca-" + Guid.NewGuid().ToString("N"));
+    private readonly string _trustedCqtCaDirectory = Path.Combine(Path.GetTempPath(), "einvoice-it-cqt-ca-" + Guid.NewGuid().ToString("N"));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -26,6 +27,7 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Development");
 
         var vnCaCertsPath = PrepareTrustedCaDirectory();
+        var cqtCaCertsPath = PrepareTrustedCqtCaDirectory();
         builder.ConfigureAppConfiguration((_, configBuilder) =>
         {
             var overrides = new Dictionary<string, string?>
@@ -39,6 +41,7 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
                 overrides[key] = value;
             }
             overrides["VN_CA_CERTS_PATH"] = vnCaCertsPath;
+            overrides["CQT_CA_CERTS_PATH"] = cqtCaCertsPath;
 
             configBuilder.AddInMemoryCollection(overrides);
         });
@@ -66,6 +69,11 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
         {
             Directory.Delete(_trustedCaDirectory, recursive: true);
         }
+
+        if (disposing && Directory.Exists(_trustedCqtCaDirectory))
+        {
+            Directory.Delete(_trustedCqtCaDirectory, recursive: true);
+        }
     }
 
     private string PrepareTrustedCaDirectory()
@@ -83,6 +91,13 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
 
         File.WriteAllBytes(Path.Combine(_trustedCaDirectory, "einvoice-audit-test-root.cer"), TestPki.SharedRootCertificateBytes);
         return _trustedCaDirectory;
+    }
+
+    private string PrepareTrustedCqtCaDirectory()
+    {
+        Directory.CreateDirectory(_trustedCqtCaDirectory);
+        File.WriteAllBytes(Path.Combine(_trustedCqtCaDirectory, "einvoice-audit-test-cqt-root.cer"), TestPki.SharedCqtRootCertificateBytes);
+        return _trustedCqtCaDirectory;
     }
 
     private static string? LocateVnCaCertsDirectory()

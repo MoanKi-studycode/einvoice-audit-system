@@ -37,6 +37,22 @@ const EXTERNAL_FAILURE_LABELS: Record<string, string> = {
   INVALID_JSON: 'dữ liệu phản hồi không hợp lệ',
 };
 
+const CQT_TRUST_REASON_LABELS: Record<string, string> = {
+  NO_CQT_TRUST_ANCHORS: 'Kho tin cậy CQT (CQT_CA_CERTS_PATH) chưa có Root CA nào',
+  ISSUER_NOT_IN_CQT_STORE: 'Đơn vị cấp chứng thư CQT chưa nối tới Root CA nào trong kho tin cậy CQT',
+  CHAIN_BUILD_ERROR: 'Không dựng được chuỗi chứng thư CQT',
+};
+
+const CQT_TRUST_VALUE_LABELS: Record<string, string> = {
+  CQT_CERT_TRUSTED: 'Tin cậy (thuộc kho CQT)',
+  CQT_CERT_SELF_SIGNED: 'Chứng thư tự ký — không tin cậy',
+  CQT_CERT_UNTRUSTED: 'Không tin cậy',
+  CQT_ISSUER_MISMATCH: 'Mạo danh đơn vị cấp',
+  CQT_CERT_REVOKED: 'Đã bị thu hồi',
+  CQT_IDENTITY_MISMATCH: 'Không phải chứng thư của Cơ quan Thuế',
+  CQT_TRUST_ANCHOR_MISSING: 'Chưa xác minh được (thiếu Root CA của CQT)',
+};
+
 const DETAIL_KEY_LABELS: Record<string, string> = {
   errorCode: 'Mã kỹ thuật',
   sellerSignature: 'Chữ ký người bán',
@@ -100,6 +116,16 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   claimedIssuer: 'CA được ghi là đơn vị cấp',
   trustedCaThumbprint: 'Mã nhận dạng CA thật trong kho tin cậy',
   untrustedRoot: 'Chứng thư gốc không được tin cậy',
+  cqtCertificateTrust: 'Độ tin cậy chứng thư CQT',
+  cqtCertificateSubject: 'Chủ thể chứng thư CQT',
+  cqtCertificateIssuer: 'Đơn vị cấp chứng thư CQT',
+  cqtCertificateThumbprint: 'Mã nhận dạng chứng thư CQT',
+  cqtTrustStore: 'Kho tin cậy CQT',
+  cqtChain: 'Chuỗi chứng thư CQT',
+  cqtChainStatus: 'Trạng thái chuỗi CQT',
+  cqtVerificationTimeUtc: 'Thời điểm xác thực chuỗi CQT',
+  cqtRevocationCheck: 'Kiểm tra thu hồi chứng thư CQT',
+  expectedSignerNames: 'Tên đơn vị CQT hợp lệ',
 };
 
 const CURRENCY_DETAIL_KEYS = new Set([
@@ -118,12 +144,15 @@ const DATETIME_DETAIL_KEYS = new Set([
   'certNotBeforeUtc',
   'certNotAfterUtc',
   'verificationTimeUtc',
+  'cqtVerificationTimeUtc',
 ]);
 
 const CODE_VALUE_KEYS = new Set([
   'errorCode',
   'certThumbprint',
   'trustedCaThumbprint',
+  'cqtCertificateThumbprint',
+  'cqtCertificateTrust',
   'certSerialNumber',
   'taxCode',
   'certificateTaxCode',
@@ -305,6 +334,23 @@ function translateSignatureCheck(check: AuditCheckDto, details: AuditDetailsMap)
       return 'Cấu trúc chữ ký số trong tệp XML bị lỗi hoặc không đúng chuẩn XMLDSig.';
     case 'CQT_SIGNATURE_INVALID':
       return 'Chữ ký số của Cơ quan Thuế (CQT) KHÔNG HỢP LỆ: dữ liệu hóa đơn hoặc mã CQT có dấu hiệu bị thay đổi.';
+    case 'CQT_CERT_SELF_SIGNED':
+      return 'Chữ ký "Cơ quan Thuế" được tạo bằng chứng thư TỰ KÝ, không phải chứng thư do Tổng cục Thuế/Cục Thuế được cấp. Mã CQT và chữ ký CQT trên hóa đơn này có dấu hiệu giả mạo.';
+    case 'CQT_CERT_UNTRUSTED':
+      return details.untrustedRoot
+        ? `Chứng thư của chữ ký Cơ quan Thuế kết thúc ở chứng thư gốc "${details.untrustedRoot}" không có trong kho tin cậy CQT. Mã CQT và chữ ký CQT không được công nhận; nếu đây là Root CA chính thức của Ban Cơ yếu Chính phủ, quản trị viên cần nạp vào thư mục CQT_CA_CERTS_PATH.`
+        : 'Chuỗi chứng thư của chữ ký Cơ quan Thuế không hợp lệ. Mã CQT và chữ ký CQT không được công nhận.';
+    case 'CQT_ISSUER_MISMATCH':
+      return `Chứng thư của chữ ký Cơ quan Thuế ghi đơn vị cấp là "${details.claimedIssuer ?? 'CA trong kho tin cậy CQT'}" nhưng KHÔNG được khóa của đơn vị đó ký: tên đơn vị cấp bị mạo danh.`;
+    case 'CQT_CERT_REVOKED':
+      return 'Chứng thư của chữ ký Cơ quan Thuế (hoặc CA cấp chứng thư) đã bị THU HỒI.';
+    case 'CQT_IDENTITY_MISMATCH':
+      return `Chữ ký CQT dùng chứng thư hợp lệ nhưng không cấp cho Cơ quan Thuế (chủ thể: ${details.cqtCertificateSubject ?? 'không rõ'}). Mã CQT và chữ ký CQT không được công nhận.`;
+    case 'CQT_TRUST_ANCHOR_MISSING':
+      if (details.reason === 'NO_CQT_TRUST_ANCHORS') {
+        return 'Chữ ký Cơ quan Thuế toàn vẹn về mặt mật mã nhưng CHƯA xác minh được nguồn gốc: kho tin cậy CQT (CQT_CA_CERTS_PATH) chưa có Root CA của Ban Cơ yếu Chính phủ. Quản trị viên cần nạp Root CA này; trong lúc chờ, cần tra cứu hóa đơn trên Cổng hóa đơn điện tử để đối chiếu mã CQT.';
+      }
+      return `Chữ ký Cơ quan Thuế toàn vẹn về mặt mật mã nhưng CHƯA xác minh được nguồn gốc: đơn vị cấp "${details.cqtCertificateIssuer ?? 'không rõ'}" chưa nối tới Root CA nào trong kho tin cậy CQT. Cần tra cứu hóa đơn trên Cổng hóa đơn điện tử để đối chiếu mã CQT.`;
     case 'CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE':
       if (details.cqtSignature === 'NOT_PRESENT' && details.mccqtPresent === 'false') {
         return "Hóa đơn có mã (ký hiệu bắt đầu bằng 'C') bị thiếu cả chữ ký số CQT và Mã của Cơ quan Thuế (MCCQT).";
@@ -345,7 +391,7 @@ function translateSignatureCheck(check: AuditCheckDto, details: AuditDetailsMap)
       return 'Chữ ký số hợp lệ (chứng thư số không ghi MST nhưng tên chủ thể khớp với tên người bán).';
     }
     if (details.cqtSignature === 'VALID') {
-      return 'Chữ ký số người bán và chữ ký số Cơ quan Thuế (CQT) đều hợp lệ, dữ liệu hóa đơn toàn vẹn.';
+      return 'Chữ ký số người bán và chữ ký số Cơ quan Thuế (CQT) đều hợp lệ; chứng thư CQT thuộc kho tin cậy CQT, dữ liệu hóa đơn toàn vẹn.';
     }
     if (details.cqtSignature === 'NOT_REQUIRED_CASH_REGISTER') {
       return 'Chữ ký số người bán hợp lệ (hóa đơn khởi tạo từ máy tính tiền không bắt buộc chữ ký số CQT).';
@@ -695,8 +741,14 @@ function formatDetailValue(key: string, value: string, currencyCode: string): st
       .filter(Boolean)
       .join(' ');
   }
+  if (key === 'cqtCertificateTrust') {
+    return CQT_TRUST_VALUE_LABELS[value] ?? value;
+  }
+  if (key === 'cqtRevocationCheck') {
+    return formatDetailValue('revocationCheck', value, currencyCode);
+  }
   if (key === 'reason') {
-    return translateExternalReason(value);
+    return CQT_TRUST_REASON_LABELS[value] ?? translateExternalReason(value);
   }
   return value;
 }
@@ -749,6 +801,12 @@ export function translateUploadWarning(warning: string): string {
   }
   if (trimmed === 'CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE') {
     return 'Hóa đơn có mã bị thiếu chữ ký số hoặc Mã của Cơ quan Thuế (MCCQT).';
+  }
+  if (trimmed === 'CQT_TRUST_ANCHOR_MISSING') {
+    return 'Chưa xác minh được chứng thư của chữ ký Cơ quan Thuế (kho tin cậy CQT thiếu Root CA).';
+  }
+  if (CQT_TRUST_VALUE_LABELS[trimmed] && trimmed !== 'CQT_CERT_TRUSTED') {
+    return `Chữ ký Cơ quan Thuế không được công nhận: ${CQT_TRUST_VALUE_LABELS[trimmed].toLowerCase()}.`;
   }
   if (trimmed === 'CERT_TAX_CODE_ABSENT_CN_MATCHED') {
     return 'Chứng thư số không chứa MST; đã khớp tên chủ thể (CN) với tên người bán.';

@@ -21,6 +21,7 @@ flowchart LR
         PG[(PostgreSQL 16)]
         MINIO[(MinIO Object Storage)]
         CA[Local /app/certs/vn-ca]
+        CQTCA[Local /app/certs/cqt-ca]
     end
 
     subgraph External["External Services"]
@@ -33,7 +34,8 @@ flowchart LR
     ING -->|SHA-256 + Raw XML/PDF| MINIO
     ING --> XML
     ING --> PDF
-    XML -->|CustomTrustStore| CA
+    XML -->|CustomTrustStore: seller signature| CA
+    XML -->|CustomTrustStore: CQT signature| CQTCA
     XML -->|Revocation Check| OCSP
     XML -->|Tax Code Only| VQR
     XML --> PG
@@ -42,6 +44,27 @@ flowchart LR
     RPT --> PG
     RPT -->|XLSX Stream| UI
 ```
+
+### 1.1 Signature Trust Stores (Issue #38)
+
+`<MCCQT>` and `<DSCKS><CQT><Signature>` sit outside `<DLHDon>`, so the seller signature does not protect them. A CQT signature is therefore only as trustworthy as its certificate, and it is verified against a **separate** trust store:
+
+| Store | Path (`env`) | Contents | Used for |
+| :--- | :--- | :--- | :--- |
+| VN CA | `/app/certs/vn-ca` (`VN_CA_CERTS_PATH`) | Commercial Root/Intermediate CAs (NEAC, MISA-CA, VNPT-CA, Viettel-CA...) | Seller signature `CA_CHAIN` |
+| CQT CA | `/app/certs/cqt-ca` (`CQT_CA_CERTS_PATH`) | Government Root/Intermediate CA (Ban Cơ yếu Chính phủ / VGCA) only | `<DSCKS><CQT>` certificate chain inside the `SIGNATURE` check |
+
+`CqtCertificateValidator` runs on every cryptographically valid CQT signature, using the same `X509Chain` analysis as `CA_CHAIN` (`CertificateChainAnalyzer`):
+* `FAIL` (overall `INVALID`):
+  * `CQT_CERT_SELF_SIGNED`: the CQT certificate itself is self-signed.
+  * `CQT_CERT_UNTRUSTED`: the chain ends at a self-signed root that is not in the CQT store (also when the store is empty), or the chain is invalid.
+  * `CQT_ISSUER_MISMATCH`: a forged issuer impersonates a CA that is in the CQT store.
+  * `CQT_CERT_REVOKED`: the certificate has been revoked.
+  * `CQT_IDENTITY_MISMATCH`: the chain is trusted but the certificate CN/O does not contain a name from `CQT_SIGNER_NAMES` (default `Tổng cục Thuế;Cục Thuế`, accent-insensitive).
+* `WARNING` `CQT_TRUST_ANCHOR_MISSING` (`reason` = `NO_CQT_TRUST_ANCHORS` or `ISSUER_NOT_IN_CQT_STORE`): the chain stops before a root because the CQT store has no root, or the issuer does not reach one.
+* `PASS` `CQT_CERT_TRUSTED`: only a chain that ends at a root in the CQT store and passes the identity check.
+
+Revocation follows `CA_REVOCATION_MODE` and is reported in `cqtRevocationCheck`. Commercial CAs from `certs/vn-ca` can never vouch for a CQT signature.
 
 ## 2. Database Schema (PostgreSQL 16 DDL)
 
@@ -345,6 +368,8 @@ VIETQR_API_BASE_URL=https://api.vietqr.io/v2/business
 VIETQR_TIMEOUT_SECONDS=5
 
 VN_CA_CERTS_PATH=/app/certs/vn-ca
+CQT_CA_CERTS_PATH=/app/certs/cqt-ca
+CQT_SIGNER_NAMES=Tổng cục Thuế;Cục Thuế
 CA_REVOCATION_MODE=Online
 CA_REVOCATION_TIMEOUT_SECONDS=5
 UPLOAD_MAX_FILE_MB=10

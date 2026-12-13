@@ -31,7 +31,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
     public const string RevocationCheckUnavailable = "UNAVAILABLE";
     public const string RevocationCheckDisabled = "DISABLED_BY_CONFIG";
 
-    private const X509ChainStatusFlags HardFailureFlags =
+    internal const X509ChainStatusFlags HardFailureFlags =
         X509ChainStatusFlags.NotSignatureValid |
         X509ChainStatusFlags.NotTimeValid |
         X509ChainStatusFlags.ExplicitDistrust |
@@ -42,7 +42,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
         X509ChainStatusFlags.HasExcludedNameConstraint |
         X509ChainStatusFlags.InvalidPolicyConstraints;
 
-    private const X509ChainStatusFlags RevocationUnknownFlags =
+    internal const X509ChainStatusFlags RevocationUnknownFlags =
         X509ChainStatusFlags.RevocationStatusUnknown |
         X509ChainStatusFlags.OfflineRevocation;
 
@@ -94,33 +94,10 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("issuer", signerCertificate.Issuer)));
         }
 
-        using var chain = new X509Chain();
-        var policy = chain.ChainPolicy;
-        policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-        policy.CustomTrustStore.AddRange(roots.ToArray());
-        policy.ExtraStore.AddRange(_trustStore.GetIntermediates().ToArray());
-        foreach (var embedded in embeddedCertificates)
-        {
-            if (!string.Equals(embedded.Thumbprint, signerCertificate.Thumbprint, StringComparison.OrdinalIgnoreCase))
-            {
-                policy.ExtraStore.Add(embedded);
-            }
-        }
-
-        policy.RevocationMode = _options.RevocationMode;
-        policy.RevocationFlag = X509RevocationFlag.ExcludeRoot;
-        policy.UrlRetrievalTimeout = TimeSpan.FromSeconds(Math.Max(1, _options.RevocationTimeoutSeconds));
-        policy.DisableCertificateDownloads = _options.DisableCertificateDownloads;
-        if (signingTimeUtc is { } signingTime)
-        {
-            policy.VerificationTime = signingTime.UtcDateTime;
-            policy.VerificationTimeIgnored = false;
-        }
-
-        bool built;
+        CertificateChainAnalysis analysis;
         try
         {
-            built = chain.Build(signerCertificate);
+            analysis = CertificateChainAnalyzer.Analyze(signerCertificate, embeddedCertificates, _trustStore, _options, signingTimeUtc);
         }
         catch (CryptographicException ex)
         {
@@ -131,22 +108,11 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                 AuditDetails.Of(("errorCode", OfflineErrorCode), ("reason", "CHAIN_BUILD_ERROR"), ("error", ex.Message)));
         }
 
-        var flags = X509ChainStatusFlags.NoError;
-        foreach (var status in chain.ChainStatus)
-        {
-            flags |= status.Status;
-        }
-
-        foreach (var element in chain.ChainElements)
-        {
-            foreach (var status in element.ChainElementStatus)
-            {
-                flags |= status.Status;
-            }
-        }
-
-        var chainPath = string.Join(" -> ", chain.ChainElements.Select(e => e.Certificate.GetNameInfo(X509NameType.SimpleName, false)));
-        var verificationTime = (signingTimeUtc ?? DateTimeOffset.UtcNow).ToString("O", CultureInfo.InvariantCulture);
+        using var _ = analysis;
+        var built = analysis.Built;
+        var flags = analysis.Flags;
+        var chainPath = analysis.ChainPath;
+        var verificationTime = analysis.VerificationTimeUtc;
 
         var revocationMode = _options.RevocationMode.ToString();
 
@@ -169,7 +135,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationCheck", RevocationCheckRevoked)));
         }
 
-        if (FindCertificateNotSignedByTrustedParent(chain) is { } forgedLink)
+        if (analysis.ForgedLink is { } forgedLink)
         {
             _logger.LogWarning(
                 "SECURITY: Certificate '{Child}' names trusted CA '{Ca}' as issuer but its signature does not verify with that CA's key.",
@@ -191,7 +157,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationMode", revocationMode)));
         }
 
-        var endsAtTrustedRoot = EndsAtTrustedRoot(chain, roots);
+        var endsAtTrustedRoot = analysis.EndsAtTrustedRoot;
 
         if (built && flags == X509ChainStatusFlags.NoError && endsAtTrustedRoot)
         {
@@ -234,14 +200,10 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationCheck", RevocationCheckUnavailable)));
         }
 
-        if (chain.ChainElements.Count > 0 && !endsAtTrustedRoot)
+        if (analysis.Top is { } top && !endsAtTrustedRoot)
         {
-            var top = chain.ChainElements[^1].Certificate;
-            var topIsSelfSigned = FileSystemTrustedCaStore.IsSelfSigned(top);
-            var claimedCaName = topIsSelfSigned ? top.SubjectName : top.IssuerName;
-            var impersonatedCa = FindTrustedCaByName(claimedCaName);
-
-            if (impersonatedCa is not null)
+            var topIsSelfSigned = analysis.TopIsSelfSigned;
+            if (analysis.ImpersonatedCa is { } impersonatedCa && analysis.ClaimedCaName is { } claimedCaName)
             {
                 _logger.LogWarning(
                     "SECURITY: Certificate chain claims trusted CA '{CaName}' but is not signed by it. Signer={Subject}, Top={Top}.",
@@ -299,53 +261,6 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                 ("verificationTimeUtc", verificationTime),
                 ("revocationMode", revocationMode)));
 
-    private (X509Certificate2 Child, X509Certificate2 TrustedParent)? FindCertificateNotSignedByTrustedParent(X509Chain chain)
-    {
-        var trustedThumbprints = _trustStore.GetRoots()
-            .Concat(_trustStore.GetIntermediates())
-            .Select(c => c.Thumbprint)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        for (var i = 0; i < chain.ChainElements.Count - 1; i++)
-        {
-            var element = chain.ChainElements[i];
-            var parent = chain.ChainElements[i + 1].Certificate;
-            var signatureInvalid = element.ChainElementStatus.Any(s => (s.Status & X509ChainStatusFlags.NotSignatureValid) != 0);
-            if (signatureInvalid && trustedThumbprints.Contains(parent.Thumbprint))
-            {
-                return (element.Certificate, parent);
-            }
-        }
-
-        return null;
-    }
-
-    private X509Certificate2? FindTrustedCaByName(X500DistinguishedName name)
-    {
-        var normalized = NormalizeDistinguishedName(name);
-        return _trustStore.GetRoots()
-            .Concat(_trustStore.GetIntermediates())
-            .FirstOrDefault(ca => string.Equals(NormalizeDistinguishedName(ca.SubjectName), normalized, StringComparison.Ordinal));
-    }
-
-    public static string NormalizeDistinguishedName(X500DistinguishedName name)
-    {
-        var decoded = name.Decode(X500DistinguishedNameFlags.UseNewLines | X500DistinguishedNameFlags.DoNotUseQuotes);
-        var components = decoded
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(c => string.Join(' ', c.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant())
-            .Order(StringComparer.Ordinal);
-        return string.Join('\n', components);
-    }
-
-    private static bool EndsAtTrustedRoot(X509Chain chain, IReadOnlyList<X509Certificate2> trustedRoots)
-    {
-        if (chain.ChainElements.Count == 0 || trustedRoots.Count == 0)
-        {
-            return false;
-        }
-
-        var topThumbprint = chain.ChainElements[^1].Certificate.Thumbprint;
-        return trustedRoots.Any(r => string.Equals(r.Thumbprint, topThumbprint, StringComparison.OrdinalIgnoreCase));
-    }
+    public static string NormalizeDistinguishedName(X500DistinguishedName name) =>
+        CertificateChainAnalyzer.NormalizeDistinguishedName(name);
 }
