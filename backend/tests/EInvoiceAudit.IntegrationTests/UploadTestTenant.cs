@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using EInvoiceAudit.Application.Common.Interfaces;
+using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
@@ -84,9 +85,57 @@ internal sealed class UploadTestTenant : IAsyncDisposable
         return tenant;
     }
 
-    public async Task<string> LoginAsync(HttpClient client)
+    public async Task<(Guid Id, string Email)> AddUserAsync(UserRole role)
     {
-        var resp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(Email, Password));
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            CompanyId = CompanyId,
+            Email = $"{role.ToString().ToLowerInvariant()}-{Guid.NewGuid():N}@local.test",
+            PasswordHash = hasher.Hash(Password),
+            FullName = $"Test {role}",
+            Role = role,
+            IsActive = true
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        return (user.Id, user.Email);
+    }
+
+    public async Task SetMaskSensitiveFieldsForOwnerAsync(bool enabled)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var company = await db.Companies.SingleAsync(c => c.Id == CompanyId);
+        company.SettingsJson = (CompanySettings.Parse(company.SettingsJson) with { MaskSensitiveFieldsForOwner = enabled }).ToJson();
+        await db.SaveChangesAsync();
+    }
+
+    public async Task<int> CountAuditLogsAsync(Guid userId, string action)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.AuditLogs.AsNoTracking()
+            .CountAsync(a => a.CompanyId == CompanyId && a.UserId == userId && a.Action == action);
+    }
+
+    public async Task<List<InvoiceFile>> LoadFilesAsync(Guid invoiceId)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.InvoiceFiles.AsNoTracking()
+            .Where(f => f.InvoiceId == invoiceId)
+            .ToListAsync();
+    }
+
+    public Task<string> LoginAsync(HttpClient client) => LoginAsync(client, Email);
+
+    public static async Task<string> LoginAsync(HttpClient client, string email)
+    {
+        var resp = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, Password));
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         var dto = await resp.Content.ReadFromJsonAsync<LoginResponse>();
         return dto!.AccessToken;
@@ -160,9 +209,13 @@ internal sealed class UploadTestTenant : IAsyncDisposable
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM invoice_items WHERE invoice_id = ANY({invoiceIds.ToArray()})");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM invoice_files WHERE invoice_id = ANY({invoiceIds.ToArray()})");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM invoices WHERE company_id = {CompanyId}");
-        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM audit_logs WHERE company_id = {CompanyId} OR user_id = {UserId}");
-        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM revoked_refresh_tokens WHERE user_id = {UserId}");
-        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM users WHERE id = {UserId}");
+        var userIds = await db.Users.IgnoreQueryFilters()
+            .Where(u => u.CompanyId == CompanyId)
+            .Select(u => u.Id)
+            .ToArrayAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM audit_logs WHERE company_id = {CompanyId} OR user_id = ANY({userIds})");
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM revoked_refresh_tokens WHERE user_id = ANY({userIds})");
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM users WHERE company_id = {CompanyId}");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM partner_tax_cache WHERE tax_code = ANY({cacheTaxCodes})");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM companies WHERE id = {CompanyId}");
     }

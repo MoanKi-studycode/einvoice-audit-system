@@ -788,7 +788,7 @@ public sealed class InvoiceService : IInvoiceService
         Guid fileId,
         CancellationToken cancellationToken = default)
     {
-        var (companyId, userId) = RequireAuthenticatedContext();
+        var (companyId, userId) = RequireRawFileAccess();
 
         var file = await _dbContext.InvoiceFiles
             .AsNoTracking()
@@ -819,9 +819,9 @@ public sealed class InvoiceService : IInvoiceService
         ExportZipRequest request,
         CancellationToken cancellationToken = default)
     {
+        var (companyId, userId) = RequireRawFileAccess();
         await ValidationHelper.ValidateAndThrowDomainAsync(_exportZipValidator, request, cancellationToken);
 
-        var (companyId, userId) = RequireAuthenticatedContext();
         var distinctIds = request.InvoiceIds.Distinct().ToList();
 
         var invoices = await _dbContext.Invoices
@@ -894,6 +894,21 @@ public sealed class InvoiceService : IInvoiceService
             ?? throw new NotFoundException("Company profile was not found.", "COMPANY_NOT_FOUND");
 
         return (company, CompanySettings.Parse(company.SettingsJson));
+    }
+
+    public static bool CanAccessRawFiles(UserRole? role) =>
+        role is UserRole.ADMIN or UserRole.ACCOUNTANT;
+
+    private (Guid CompanyId, Guid UserId) RequireRawFileAccess()
+    {
+        var context = RequireAuthenticatedContext();
+        if (!CanAccessRawFiles(_currentUser.Role))
+        {
+            throw new ForbiddenDomainException(
+                "Only administrators and accountants can download original invoice files or export them as ZIP; original XML/PDF files contain unmasked personal tax codes and bank accounts.");
+        }
+
+        return context;
     }
 
     private (Guid CompanyId, Guid UserId) RequireAuthenticatedContext()

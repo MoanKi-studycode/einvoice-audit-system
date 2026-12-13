@@ -177,7 +177,9 @@ public sealed class InvoicesController : ControllerBase
     }
 
     [HttpGet("{id:guid}/files/{fileId:guid}/download")]
+    [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DownloadFile(Guid id, Guid fileId, CancellationToken cancellationToken)
     {
@@ -186,7 +188,9 @@ public sealed class InvoicesController : ControllerBase
     }
 
     [HttpPost("export-zip")]
+    [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> ExportZip(
         [FromBody] ExportZipRequest request,

@@ -18,6 +18,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isInitializing: boolean;
   canWrite: boolean;
+  canAccessRawFiles: boolean;
   isAdmin: boolean;
   hasRole: (...roles: UserRole[]) => boolean;
   login: (credentials: LoginRequest) => Promise<void>;
@@ -140,6 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAuthenticated: user !== null,
       isInitializing,
       canWrite: user?.role === 'ADMIN' || user?.role === 'ACCOUNTANT',
+      canAccessRawFiles: user?.role === 'ADMIN' || user?.role === 'ACCOUNTANT',
       isAdmin: user?.role === 'ADMIN',
       hasRole,
       login,
