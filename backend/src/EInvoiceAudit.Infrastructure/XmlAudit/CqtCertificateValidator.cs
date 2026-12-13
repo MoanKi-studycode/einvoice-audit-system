@@ -162,20 +162,20 @@ public sealed class CqtCertificateValidator : ICqtCertificateValidator
                 details);
         }
 
-        if (_trustStore.GetRoots().Count == 0)
-        {
-            details["reason"] = NoTrustAnchorsReason;
-            return Warning(TrustAnchorMissingErrorCode,
-                $"No tax authority (CQT) Root CA is configured in '{_trustStore.SourcePath}' (CQT_CA_CERTS_PATH); the CQT signature is cryptographically intact but its certificate chain is not trusted.",
-                details);
-        }
-
         if (analysis.TopIsSelfSigned && analysis.Top is { } untrustedRoot)
         {
             details["untrustedRoot"] = untrustedRoot.Subject;
             LogRejected(cqtCertificate, UntrustedErrorCode);
             return Fail(UntrustedErrorCode,
-                $"Tax authority (CQT) certificate chain ends at the self-signed certificate '{untrustedRoot.Subject}', which is not in the CQT trust store.",
+                $"Tax authority (CQT) certificate chain ends at the self-signed certificate '{untrustedRoot.Subject}', which is not in the CQT trust store '{_trustStore.SourcePath}' (CQT_CA_CERTS_PATH).",
+                details);
+        }
+
+        if (_trustStore.GetRoots().Count == 0)
+        {
+            details["reason"] = NoTrustAnchorsReason;
+            return Warning(TrustAnchorMissingErrorCode,
+                $"No tax authority (CQT) Root CA is configured in '{_trustStore.SourcePath}' (CQT_CA_CERTS_PATH); the CQT signature is cryptographically intact but its certificate chain is not trusted.",
                 details);
         }
 
