@@ -253,7 +253,8 @@ public class AuthAndRbacIntegrationTests : IClassFixture<ApiWebApplicationFactor
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
-                var company = await db.Companies.FirstAsync();
+                var seededAdmin = await db.Users.FirstAsync(u => u.Email == "admin@local.test");
+                var company = await db.Companies.FirstAsync(c => c.Id == seededAdmin.CompanyId);
 
                 var accountant = new User
                 {

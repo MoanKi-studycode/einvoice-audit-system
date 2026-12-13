@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircleOutlined,
   CloudUploadOutlined,
@@ -27,6 +27,12 @@ import type {
   BatchUploadResponse,
   InvoiceDirection,
 } from '../../types';
+import {
+  DEFAULT_UPLOAD_LIMITS,
+  checkSelectedFiles,
+  describeUploadLimits,
+  formatMegabytes,
+} from '../../utils/uploadLimits';
 import { DuplicateFilesTable, ProcessedFilesTable, RejectedFilesTable } from './UploadResultTables';
 
 const { Dragger } = Upload;
@@ -37,6 +43,41 @@ export function UploadDropzonePage() {
   const [fileList, setFileList] = useState<UploadFile[]>([]);
   const [result, setResult] = useState<BatchUploadResponse | null>(null);
 
+  const limitsQuery = useQuery({
+    queryKey: ['upload-limits'],
+    queryFn: () => invoicesApi.uploadLimits(),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const limits = limitsQuery.data ?? DEFAULT_UPLOAD_LIMITS;
+
+  const selection = useMemo(
+    () =>
+      checkSelectedFiles(
+        fileList.map((file) => ({ name: file.name, size: file.size ?? file.originFileObj?.size ?? 0 })),
+        limits,
+      ),
+    [fileList, limits],
+  );
+
+  const selectionProblems: string[] = [];
+  if (selection.exceedsRequestLimit) {
+    selectionProblems.push(
+      `Tổng dung lượng đã chọn (${formatMegabytes(selection.totalBytes)}, kể cả phần thông tin kèm theo khi gửi) vượt quá ${limits.maxRequestMegabytes} MB cho một lần tải lên. Vui lòng bỏ bớt tệp và chia thành nhiều lần tải lên.`,
+    );
+  }
+  if (selection.exceedsBatchFileCount) {
+    selectionProblems.push(
+      `Đã chọn ${fileList.length} tệp, vượt quá ${limits.maxBatchFiles} tệp cho một lần tải lên. Vui lòng chia thành nhiều lần tải lên.`,
+    );
+  }
+  if (selection.oversizedFiles.length > 0) {
+    selectionProblems.push(
+      `Các tệp vượt quá ${limits.maxFileMegabytes} MB/tệp: ${selection.oversizedFiles.join(', ')}. Vui lòng bỏ các tệp này khỏi danh sách.`,
+    );
+  }
+  const selectionBlocked = selectionProblems.length > 0;
+
   const uploadMutation = useMutation({
     mutationFn: async () => {
       const rawFiles = fileList
@@ -44,6 +85,9 @@ export function UploadDropzonePage() {
         .filter((f): f is NonNullable<UploadFile['originFileObj']> => Boolean(f));
       if (rawFiles.length === 0) {
         throw new Error('Vui lòng chọn ít nhất một tệp (.xml, .pdf hoặc .zip).');
+      }
+      if (selectionBlocked) {
+        throw new Error(selectionProblems.join(' '));
       }
       return invoicesApi.uploadBatch(rawFiles, direction);
     },
@@ -93,17 +137,32 @@ export function UploadDropzonePage() {
               <InboxOutlined />
             </p>
             <p className="ant-upload-text">Kéo thả tệp .xml, .pdf, .zip vào đây hoặc nhấn để chọn tệp</p>
-            <p className="ant-upload-hint">
-              Giới hạn tối đa 10 MB/tệp, 50 MB giải nén/ZIP và tối đa 200 tệp trong mỗi gói ZIP.
-            </p>
+            <p className="ant-upload-hint">{describeUploadLimits(limits)}</p>
           </Dragger>
+
+          {fileList.length > 0 && (
+            <Alert
+              type={selectionBlocked ? 'error' : 'success'}
+              showIcon
+              message={`Đã chọn ${fileList.length}/${limits.maxBatchFiles} tệp, tổng ${formatMegabytes(selection.totalBytes)}/${limits.maxRequestMegabytes} MB.`}
+              description={
+                selectionBlocked ? (
+                  <ul style={{ margin: 0, paddingLeft: 18 }}>
+                    {selectionProblems.map((problem) => (
+                      <li key={problem}>{problem}</li>
+                    ))}
+                  </ul>
+                ) : undefined
+              }
+            />
+          )}
 
           <Space>
             <Button
               type="primary"
               icon={<CloudUploadOutlined />}
               size="large"
-              disabled={fileList.length === 0}
+              disabled={fileList.length === 0 || selectionBlocked}
               loading={uploadMutation.isPending}
               onClick={() => uploadMutation.mutate()}
             >

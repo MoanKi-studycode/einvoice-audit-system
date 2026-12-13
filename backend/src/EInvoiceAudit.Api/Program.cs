@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using EInvoiceAudit.Api.Extensions;
+using EInvoiceAudit.Api.Filters;
 using EInvoiceAudit.Api.Middlewares;
 using EInvoiceAudit.Application;
 using EInvoiceAudit.Infrastructure;
@@ -10,6 +11,10 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = InvalidModelStateProblemFactory.Create;
     });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddProductionSecretsGuard();

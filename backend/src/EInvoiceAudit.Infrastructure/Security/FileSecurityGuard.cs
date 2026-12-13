@@ -94,6 +94,13 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
     public UploadBatchBudget CreateBatchBudget() =>
         new(_limits.MaxBatchFiles, _limits.MaxBatchUncompressedBytes);
 
+    public UploadLimitsSnapshot DescribeLimits() => new(
+        _limits.MaxFileBytes,
+        _limits.MaxZipUncompressedBytes,
+        _limits.MaxZipEntries,
+        _limits.MaxBatchFiles,
+        _limits.MaxBatchUncompressedBytes);
+
     public Task<ZipExtractionResult> ExtractZipAsync(Stream zipStream, CancellationToken cancellationToken = default) =>
         ExtractZipAsync(zipStream, null, cancellationToken);
 

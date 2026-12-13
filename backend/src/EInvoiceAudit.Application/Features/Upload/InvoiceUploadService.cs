@@ -46,6 +46,20 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         _auditLogService = auditLogService;
     }
 
+    public UploadLimitsDto GetUploadLimits()
+    {
+        var limits = _fileSecurityGuard.DescribeLimits();
+        return new UploadLimitsDto(
+            MaxFileMegabytes: ToMegabytes(limits.MaxFileBytes),
+            MaxZipUncompressedMegabytes: ToMegabytes(limits.MaxZipUncompressedBytes),
+            MaxZipEntries: limits.MaxZipEntries,
+            MaxBatchFiles: limits.MaxBatchFiles,
+            MaxBatchUncompressedMegabytes: ToMegabytes(limits.MaxBatchUncompressedBytes),
+            MaxRequestMegabytes: UploadRequestLimits.MaxRequestMegabytes);
+    }
+
+    private static long ToMegabytes(long bytes) => bytes / (1024L * 1024L);
+
     public async Task EnsureBatchFileCountAsync(int fileCount, CancellationToken cancellationToken = default)
     {
         var (companyId, userId) = RequireAuthenticatedContext();

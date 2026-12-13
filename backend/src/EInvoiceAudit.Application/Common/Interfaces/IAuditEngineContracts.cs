@@ -17,6 +17,8 @@ public interface IFileSecurityGuard
         CancellationToken cancellationToken = default);
 
     UploadBatchBudget CreateBatchBudget();
+
+    UploadLimitsSnapshot DescribeLimits();
 }
 
 public interface IXmlInvoiceParser

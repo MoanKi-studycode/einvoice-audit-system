@@ -129,8 +129,9 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
             using (var scope = _factory.Services.CreateScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                companyId = (await db.Companies.FirstAsync()).Id;
-                adminId = (await db.Users.FirstAsync(u => u.Email == "admin@local.test")).Id;
+                var seededAdmin = await db.Users.FirstAsync(u => u.Email == "admin@local.test");
+                companyId = seededAdmin.CompanyId;
+                adminId = seededAdmin.Id;
 
                 var first = CreateInvoice(companyId, invoiceNumber);
                 db.Invoices.Add(first);

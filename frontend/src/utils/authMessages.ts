@@ -63,6 +63,10 @@ export function describeLoginFailure(error: unknown): LoginFailure {
     return { message: `${base}${when}`, retryAt };
   }
 
+  if (response.status === 400) {
+    return { message: 'Vui lòng nhập email đúng định dạng và mật khẩu.', retryAt: null };
+  }
+
   if (response.status === 401) {
     return { message: 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.', retryAt: null };
   }

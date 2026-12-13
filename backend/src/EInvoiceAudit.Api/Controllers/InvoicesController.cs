@@ -1,3 +1,5 @@
+using EInvoiceAudit.Api.Filters;
+using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Invoices;
@@ -23,12 +25,19 @@ public sealed class InvoicesController : ControllerBase
         _invoiceService = invoiceService;
     }
 
+    [HttpGet("upload-limits")]
+    [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
+    [ProducesResponseType(typeof(UploadLimitsDto), StatusCodes.Status200OK)]
+    public ActionResult<UploadLimitsDto> UploadLimits() => Ok(_uploadService.GetUploadLimits());
+
     [HttpPost("upload")]
     [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
     [Consumes("multipart/form-data")]
-    [RequestSizeLimit(100 * 1024 * 1024)]
+    [RequestSizeLimit(UploadRequestLimits.MaxRequestBytes)]
+    [UploadRequestSizeGuard]
     [ProducesResponseType(typeof(BatchUploadResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     public async Task<ActionResult<BatchUploadResponse>> Upload(
         [FromForm] string? direction,
         CancellationToken cancellationToken)
@@ -98,6 +107,9 @@ public sealed class InvoicesController : ControllerBase
     [HttpPost("{id:guid}/attach-xml")]
     [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(UploadRequestLimits.MaxRequestBytes)]
+    [UploadRequestSizeGuard]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType(typeof(InvoiceDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

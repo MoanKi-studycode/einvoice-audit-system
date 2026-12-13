@@ -1,4 +1,5 @@
 using System.Text.Json;
+using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Exceptions;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -102,6 +103,13 @@ public sealed class GlobalExceptionMiddleware
                                         pgEx.SqlState == PostgresErrorCodes.UniqueViolation =>
                 MapUniqueViolation(pgEx),
 
+            BadHttpRequestException badRequest when badRequest.StatusCode == StatusCodes.Status413PayloadTooLarge => (
+                StatusCodes.Status413PayloadTooLarge,
+                "Payload Too Large",
+                $"The request exceeds the maximum upload size of {UploadRequestLimits.MaxRequestMegabytes} MB per request.",
+                UploadRequestLimits.PayloadTooLargeErrorCode,
+                null),
+
             UnauthorizedAccessException => (
                 StatusCodes.Status401Unauthorized,
                 "Unauthorized",
@@ -168,6 +176,7 @@ public sealed class GlobalExceptionMiddleware
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        413 => "Payload Too Large",
         422 => "Unprocessable Entity",
         429 => "Too Many Requests",
         _ => "Error"

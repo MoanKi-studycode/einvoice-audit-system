@@ -22,6 +22,15 @@ export type ReconciliationSourceFormat = 'GDT_EXCEL' | 'GDT_ZIP_XML';
 
 export type CertExpirySeverity = 'EXPIRED' | 'CRITICAL' | 'HIGH' | 'MEDIUM';
 
+export interface UploadLimitsDto {
+  maxFileMegabytes: number;
+  maxZipUncompressedMegabytes: number;
+  maxZipEntries: number;
+  maxBatchFiles: number;
+  maxBatchUncompressedMegabytes: number;
+  maxRequestMegabytes: number;
+}
+
 export interface ProblemDetails {
   type: string;
   title: string;

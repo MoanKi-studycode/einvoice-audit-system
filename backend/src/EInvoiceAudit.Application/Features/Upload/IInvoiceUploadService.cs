@@ -5,6 +5,8 @@ namespace EInvoiceAudit.Application.Features.Upload;
 
 public interface IInvoiceUploadService
 {
+    UploadLimitsDto GetUploadLimits();
+
     Task EnsureBatchFileCountAsync(int fileCount, CancellationToken cancellationToken = default);
 
     Task<BatchUploadResponse> UploadBatchAsync(

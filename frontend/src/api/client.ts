@@ -1,7 +1,8 @@
 import axios, { AxiosError, AxiosHeaders, InternalAxiosRequestConfig } from 'axios';
 import { notification } from 'antd';
-import type { ProblemDetails, RefreshResponse } from '../types';
-import { translateProblemDetail } from '../utils/apiErrorTranslator';
+import { createElement, type ReactNode } from 'react';
+import type { RefreshResponse } from '../types';
+import { describeApiError, type ApiErrorMessage } from '../utils/apiErrorTranslator';
 
 declare module 'axios' {
   interface AxiosRequestConfig {
@@ -87,59 +88,31 @@ function readErrorCode(error: unknown): string | null {
   return null;
 }
 
-async function parseProblemDetails(error: AxiosError): Promise<ProblemDetails | null> {
-  const data = error.response?.data;
-  if (!data) {
-    return null;
+function showApiErrorNotification(failure: ApiErrorMessage): void {
+  const children: ReactNode[] = [createElement('div', { key: 'detail' }, failure.description)];
+  if (failure.fieldErrors.length > 0) {
+    children.push(
+      createElement(
+        'ul',
+        { key: 'fields', style: { margin: '6px 0 0', paddingLeft: 18 } },
+        failure.fieldErrors.map((line) => createElement('li', { key: line }, line)),
+      ),
+    );
   }
-
-  if (data instanceof Blob) {
-    try {
-      const text = await data.text();
-      const parsed = JSON.parse(text) as Partial<ProblemDetails>;
-      if (parsed && typeof parsed.detail === 'string') {
-        return {
-          type: parsed.type ?? '',
-          title: parsed.title ?? 'Lỗi hệ thống',
-          status: parsed.status ?? error.response?.status ?? 500,
-          detail: parsed.detail,
-          errorCode: parsed.errorCode ?? 'UNKNOWN_ERROR',
-          errors: parsed.errors,
-        };
-      }
-    } catch {
-      return null;
-    }
-  }
-
-  if (typeof data === 'object' && 'detail' in data) {
-    return data as ProblemDetails;
-  }
-
-  return null;
-}
-
-function showProblemNotification(problem: ProblemDetails | null, fallbackMessage: string): void {
-  if (problem) {
-    const validationSummary = problem.errors
-      ? Object.entries(problem.errors)
-          .map(([field, messages]) => `${field}: ${messages.join(', ')}`)
-          .join(' | ')
-      : '';
-
-    const detail = translateProblemDetail(problem.errorCode, problem.detail);
-    notification.error({
-      message: `${problem.title} (${problem.errorCode})`,
-      description: validationSummary ? `${detail} — ${validationSummary}` : detail,
-      duration: 6,
-    });
-    return;
+  if (failure.errorCode) {
+    children.push(
+      createElement(
+        'div',
+        { key: 'code', style: { marginTop: 6, fontSize: 12, color: 'rgba(0, 0, 0, 0.45)' } },
+        `Mã lỗi: ${failure.errorCode}`,
+      ),
+    );
   }
 
   notification.error({
-    message: 'Lỗi kết nối hoặc xử lý yêu cầu',
-    description: fallbackMessage,
-    duration: 5,
+    message: failure.title,
+    description: createElement('div', null, children),
+    duration: 6,
   });
 }
 
@@ -171,8 +144,7 @@ apiClient.interceptors.response.use(
     }
 
     if (!originalRequest?._skipErrorNotification) {
-      const problem = await parseProblemDetails(error);
-      showProblemNotification(problem, error.message || 'Không thể hoàn tất yêu cầu.');
+      showApiErrorNotification(await describeApiError(error));
     }
 
     return Promise.reject(error);
