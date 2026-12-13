@@ -51,8 +51,10 @@ flowchart LR
 
 | Store | Path (`env`) | Contents | Used for |
 | :--- | :--- | :--- | :--- |
-| VN CA | `/app/certs/vn-ca` (`VN_CA_CERTS_PATH`) | Commercial Root/Intermediate CAs (NEAC, MISA-CA, VNPT-CA, Viettel-CA...) | Seller signature `CA_CHAIN` |
-| CQT CA | `/app/certs/cqt-ca` (`CQT_CA_CERTS_PATH`) | Government Root/Intermediate CA (Ban Cơ yếu Chính phủ / VGCA) only | `<DSCKS><CQT>` certificate chain inside the `SIGNATURE` check |
+| VN CA | `/app/certs/vn-ca` (`VN_CA_CERTS_PATH`) | Commercial Root/Intermediate CAs: 2 NEAC roots + 13 intermediates (BKAV, FPT, MISA, VNPT, Viettel) | Seller signature `CA_CHAIN` |
+| CQT CA | `/app/certs/cqt-ca` (`CQT_CA_CERTS_PATH`) | Government Root/Intermediate CA only: 2 VGCA roots + 6 VGCA intermediates | `<DSCKS><CQT>` certificate chain inside the `SIGNATURE` check |
+
+Both committed stores are flat: one PEM `.cer` per CA certificate, lowercase kebab-case names, no vendor `.p7b` bundles and no subdirectories. Each store's README lists every file with its SHA-256 prefix. `RepositoryTrustStoreTests` pins the exact thumbprints and the root/intermediate split, checks that every intermediate chains to a root of its own store, and checks that the two stores share no certificate. The loader itself still accepts `.crt`, `.der`, `.p7b`, `.p7c` and subdirectories for operator-mounted stores. VGCA intermediates also serve other government bodies, so a chain to a VGCA root is never enough on its own: the signer must also match `CQT_SIGNER_NAMES`.
 
 `CqtCertificateValidator` runs on every cryptographically valid CQT signature, using the same `X509Chain` analysis as `CA_CHAIN` (`CertificateChainAnalyzer`):
 * `FAIL` (overall `INVALID`):

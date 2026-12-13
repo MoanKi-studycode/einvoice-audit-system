@@ -199,12 +199,17 @@ cp .env.example .env
 
 > **Cổng PostgreSQL trên máy host:** `POSTGRES_HOST_PORT` (mặc định `5432`) là cổng Docker mở ra máy host; `POSTGRES_PORT` là cổng mà backend dùng bên trong mạng Docker và luôn giữ `5432`. Nếu máy đã có PostgreSQL cài sẵn chiếm cổng `5432`, đặt `POSTGRES_HOST_PORT=5433` trong `.env` (chỉ cổng host thay đổi) và dùng `POSTGRES_PORT=5433` khi chạy Integration Tests hoặc `dotnet ef` từ máy host.
 
-### Bước 2 (Tùy chọn): Nạp chứng thư số CA Việt Nam
-Đặt các tệp chứng thư công khai Root CA và Intermediate CA (`.cer` hoặc `.crt`) của NEAC / MISA-CA / VNPT-CA / Viettel-CA... vào thư mục `certs/vn-ca/`. Xem chi tiết tại [certs/vn-ca/README.md](certs/vn-ca/README.md).
-- Nếu bỏ qua bước này, hệ thống vẫn xác thực toàn vẹn chữ ký `SignedXml` bình thường và hiển thị cảnh báo mềm ở bước chuỗi chứng thư (`CA_UNVERIFIED_OFFLINE`).
+### Bước 2 (Tùy chọn): Bổ sung chứng thư số CA Việt Nam
+Repo đã có sẵn hai kho chứng thư dạng phẳng: mỗi tệp `.cer` chứa một chứng thư CA, tên viết kebab-case không dấu.
+- `certs/vn-ca/` gồm 2 Root quốc gia và 13 CA trung gian của BKAV, FPT, MISA, VNPT, Viettel.
+- `certs/cqt-ca/` gồm 2 Root và 6 CA trung gian VGCA.
+
+Khi cần bổ sung CA mới, xem hướng dẫn trong [certs/vn-ca/README.md](certs/vn-ca/README.md).
+- Nếu chữ ký của người bán thuộc một CA chưa có trong kho, hệ thống vẫn xác thực toàn vẹn chữ ký `SignedXml` bình thường và hiển thị cảnh báo mềm ở bước chuỗi chứng thư (`CA_UNVERIFIED_OFFLINE`).
 
 Chữ ký của Cơ quan Thuế (`<DSCKS><CQT>`) được xác thực bằng một kho **riêng** `certs/cqt-ca/` (biến `CQT_CA_CERTS_PATH`), chỉ chứa Root/Intermediate CA của Ban Cơ yếu Chính phủ (VGCA). Xem [certs/cqt-ca/README.md](certs/cqt-ca/README.md).
-- Khi kho này còn rỗng, mọi chữ ký CQT chỉ đạt `WARNING` (`CQT_TRUST_ANCHOR_MISSING`), không bao giờ `PASS`.
+- Nếu kho bị trống (ví dụ quên mount thư mục), mọi chữ ký CQT chỉ đạt `WARNING` (`CQT_TRUST_ANCHOR_MISSING`), không bao giờ `PASS`.
+- Chuỗi tới Root VGCA chưa đủ để đạt `PASS`: chứng thư ký còn phải mang tên Cơ quan Thuế theo `CQT_SIGNER_NAMES`.
 - Chữ ký CQT tự ký hoặc mạo danh "Tổng cục Thuế" luôn bị `FAIL`.
 
 ### Bước 3: Build và khởi chạy bằng Docker Compose
