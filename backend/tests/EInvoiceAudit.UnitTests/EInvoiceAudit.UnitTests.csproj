@@ -12,6 +12,7 @@
     <ProjectReference Include="..\..\src\EInvoiceAudit.Domain\EInvoiceAudit.Domain.csproj" />
     <ProjectReference Include="..\..\src\EInvoiceAudit.Application\EInvoiceAudit.Application.csproj" />
     <ProjectReference Include="..\..\src\EInvoiceAudit.Infrastructure\EInvoiceAudit.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\EInvoiceAudit.Api\EInvoiceAudit.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>
