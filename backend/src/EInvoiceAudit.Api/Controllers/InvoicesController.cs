@@ -44,6 +44,8 @@ public sealed class InvoicesController : ControllerBase
             throw new DomainException("NO_FILES_PROVIDED", "At least one file (.xml, .pdf, or .zip) must be uploaded.", 400);
         }
 
+        await _uploadService.EnsureBatchFileCountAsync(formFiles.Count, cancellationToken);
+
         var inputs = new List<UploadFileInput>(formFiles.Count);
         foreach (var formFile in formFiles)
         {
