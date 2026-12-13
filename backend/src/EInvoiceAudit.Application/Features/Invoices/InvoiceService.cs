@@ -104,19 +104,7 @@ public sealed class InvoiceService : IInvoiceService
             baseQuery = baseQuery.Where(i => i.IssueDate <= query.ToDate.Value);
         }
 
-        if (!string.IsNullOrWhiteSpace(query.Search))
-        {
-            var term = query.Search.Trim().ToLowerInvariant();
-            baseQuery = baseQuery.Where(i =>
-                i.SellerTaxCode.ToLower().Contains(term) ||
-                i.SellerName.ToLower().Contains(term) ||
-                (i.BuyerTaxCode != null && i.BuyerTaxCode.ToLower().Contains(term)) ||
-                (i.BuyerName != null && i.BuyerName.ToLower().Contains(term)) ||
-                i.InvoiceNumber.ToLower().Contains(term) ||
-                i.SerialCode.ToLower().Contains(term) ||
-                (i.Mccqt != null && i.Mccqt.ToLower().Contains(term)) ||
-                (i.LookupCode != null && i.LookupCode.ToLower().Contains(term)));
-        }
+        baseQuery = baseQuery.WhereMatchesSearch(query.Search);
 
         var totalCount = await baseQuery.CountAsync(cancellationToken);
         var summableQuery = baseQuery
