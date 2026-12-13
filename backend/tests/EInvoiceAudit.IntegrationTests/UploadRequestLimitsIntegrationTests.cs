@@ -15,7 +15,7 @@ namespace EInvoiceAudit.IntegrationTests;
 
 public class UploadRequestLimitsIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 {
-    private const string SellerTaxCode = "0105555555";
+    private const string SellerTaxCode = "0106060606";
     private const string SellerName = "CÔNG TY TNHH GIỚI HẠN YÊU CẦU";
 
     private readonly ApiWebApplicationFactory _factory;
