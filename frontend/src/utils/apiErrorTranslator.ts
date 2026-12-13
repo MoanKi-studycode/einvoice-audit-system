@@ -1,20 +1,284 @@
-const problemDetailTranslations: Readonly<Record<string, string>> = {
+import axios from 'axios';
+import type { ProblemDetails } from '../types';
+import { MAX_UPLOAD_REQUEST_MB } from './uploadLimits';
+
+type ProblemTranslation = string | ((problem: ProblemDetails) => string);
+
+export interface ApiErrorMessage {
+  title: string;
+  description: string;
+  errorCode: string | null;
+  fieldErrors: string[];
+}
+
+const keepServerDetail = (problem: ProblemDetails): string => problem.detail;
+
+export const payloadTooLargeDetail = `Tổng dung lượng các tệp trong một lần gửi vượt quá ${MAX_UPLOAD_REQUEST_MB} MB. Vui lòng chia nhỏ lô tải lên thành nhiều lần, mỗi lần không quá ${MAX_UPLOAD_REQUEST_MB} MB.`;
+
+export const problemDetailTranslations: Readonly<Record<string, ProblemTranslation>> = {
   AUDIT_RUN_CONFLICT:
     'Một lượt kiểm tra khác của hóa đơn này vừa được lưu cùng lúc. Vui lòng tải lại hóa đơn và thử lại nếu cần.',
-  SESSION_REVOKED:
-    'Phiên đăng nhập đã bị thu hồi do tài khoản bị khóa, bị xóa hoặc thay đổi quyền. Vui lòng đăng nhập lại.',
-  REFRESH_TOKEN_REUSED:
-    'Phiên đăng nhập bị sử dụng ở nơi khác nên đã bị thu hồi toàn bộ. Vui lòng đăng nhập lại.',
-  CANNOT_DELETE_SELF: 'Bạn không thể tự xóa tài khoản quản trị của chính mình.',
+  BUCKET_NOT_FOUND:
+    'Kho lưu trữ tệp chưa sẵn sàng nên không thể lưu hoặc đọc tệp. Vui lòng liên hệ quản trị viên hệ thống.',
   CANNOT_DEACTIVATE_SELF: 'Bạn không thể tự khóa tài khoản quản trị của chính mình.',
+  CANNOT_DELETE_SELF: 'Bạn không thể tự xóa tài khoản quản trị của chính mình.',
+  CANNOT_DEMOTE_SELF: 'Bạn không thể tự gỡ quyền Quản trị viên khỏi tài khoản của chính mình.',
+  COMPANY_NOT_FOUND: 'Không tìm thấy hồ sơ công ty. Vui lòng liên hệ quản trị viên.',
+  DIRECTION_MISMATCH: keepServerDetail,
+  DUPLICATE_EMAIL: 'Email này đã được dùng cho một tài khoản khác.',
+  DUPLICATE_INVOICE:
+    'Hóa đơn có cùng MST người bán, ký hiệu mẫu số, ký hiệu và số hóa đơn đã tồn tại trong hệ thống.',
+  DUPLICATE_INVOICE_FILE: 'Tệp này đã được đính kèm vào hóa đơn.',
+  EMPTY_FILE: 'Tệp tải lên rỗng (0 byte). Vui lòng kiểm tra lại tệp.',
+  EMPTY_GDT_ZIP: 'Gói ZIP tải từ cổng Thuế không chứa tệp XML hóa đơn hợp lệ nào.',
+  FILE_NOT_FOUND: 'Không tìm thấy tệp gốc của hóa đơn trong kho lưu trữ.',
+  FILE_TOO_LARGE: 'Tệp vượt quá dung lượng tối đa cho phép của một tệp. Vui lòng kiểm tra lại tệp.',
+  FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này. Vui lòng liên hệ quản trị viên nếu cần cấp quyền.',
+  INTERNAL_SERVER_ERROR:
+    'Máy chủ gặp lỗi không mong muốn khi xử lý yêu cầu. Vui lòng thử lại sau hoặc liên hệ quản trị viên.',
+  INVALID_CREDENTIALS: 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+  INVALID_DATE_RANGE: 'Khoảng thời gian không hợp lệ: ngày bắt đầu phải trước hoặc trùng ngày kết thúc.',
+  INVALID_DIRECTION: 'Chiều hóa đơn không hợp lệ. Vui lòng chọn Hóa đơn Đầu vào hoặc Hóa đơn Đầu ra.',
+  INVALID_GDT_EXCEL:
+    'Không đọc được tệp Excel tải từ cổng Thuế. Vui lòng kiểm tra tệp có đúng định dạng .xlsx và không bị hỏng.',
+  INVALID_GDT_EXCEL_HEADERS:
+    'Tệp Excel thiếu các cột bắt buộc của cổng Thuế (MST người bán, Ký hiệu hóa đơn, Số hóa đơn). Vui lòng dùng đúng tệp xuất từ cổng Thuế.',
+  INVALID_INVOICE_XML: 'Tệp XML không đúng cấu trúc hóa đơn điện tử theo quy định (thiếu thẻ bắt buộc).',
+  INVALID_MAGIC_BYTES:
+    'Nội dung tệp không khớp với định dạng cho phép (.xml, .pdf, .zip, .xlsx). Tệp có thể đã bị đổi đuôi hoặc bị hỏng.',
+  INVALID_PERIOD: 'Kỳ đối chiếu không hợp lệ: vui lòng chọn đủ từ ngày và đến ngày, từ ngày không được sau đến ngày.',
+  INVALID_REFRESH_TOKEN: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.',
+  INVALID_REQUEST_FORMAT: 'Dữ liệu gửi lên sai định dạng. Vui lòng kiểm tra lại các trường đã nhập.',
+  INVALID_XML_FORMAT: 'Tệp XML bị lỗi cú pháp hoặc rỗng nên không thể đọc được.',
+  INVALID_ZIP_ARCHIVE: 'Gói ZIP bị hỏng hoặc không đọc được.',
+  INVOICES_NOT_FOUND: 'Không tìm thấy hóa đơn nào còn hiệu lực trong danh sách đã chọn.',
+  INVOICE_KEY_MISMATCH:
+    'Tệp XML đính kèm thuộc về một hóa đơn khác (MST, ký hiệu hoặc số hóa đơn không khớp với hóa đơn đang chọn).',
+  INVOICE_NOT_DELETED: 'Hóa đơn đang ở trạng thái hoạt động, không cần khôi phục.',
+  INVOICE_NOT_FOUND: 'Không tìm thấy hóa đơn hoặc hóa đơn đã bị xóa.',
+  LOGIN_TEMPORARILY_LOCKED: keepServerDetail,
+  MISSING_DELETE_REASON: 'Vui lòng nhập lý do xóa.',
+  NOT_FOUND: 'Không tìm thấy dữ liệu yêu cầu hoặc dữ liệu đã bị xóa.',
+  NO_FILES_PROVIDED: 'Chưa có tệp nào được chọn để tải lên.',
+  PAYLOAD_TOO_LARGE: payloadTooLargeDetail,
+  RATE_LIMITED: keepServerDetail,
   REFERENCED_RECORD_NOT_FOUND:
     'Không thể lưu vì bản ghi liên quan (hóa đơn, công ty hoặc người dùng) không tồn tại hoặc đã bị xóa. Vui lòng tải lại trang và kiểm tra lại.',
+  REFRESH_TOKEN_MISSING: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+  REFRESH_TOKEN_REUSED:
+    'Phiên đăng nhập bị sử dụng ở nơi khác nên đã bị thu hồi toàn bộ. Vui lòng đăng nhập lại.',
+  SESSION_NOT_FOUND: 'Không tìm thấy phiên đối chiếu hoặc phiên đã bị xóa.',
+  SESSION_REVOKED:
+    'Phiên đăng nhập đã bị thu hồi do tài khoản bị khóa, bị xóa hoặc thay đổi quyền. Vui lòng đăng nhập lại.',
+  UNAUTHORIZED: 'Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+  UNIQUE_CONSTRAINT_VIOLATION: 'Dữ liệu bị trùng với một bản ghi đã có trong hệ thống.',
+  UNSUPPORTED_RECONCILIATION_FORMAT: 'Chỉ hỗ trợ tệp Excel (.xlsx) hoặc gói ZIP XML tải từ cổng Thuế.',
   UPLOAD_BATCH_TOO_LARGE:
     'Tổng dung lượng sau giải nén của tất cả tệp và gói ZIP trong lần tải lên vượt giới hạn an toàn. Toàn bộ lô đã bị từ chối, hãy chia nhỏ thành nhiều lần tải lên.',
   UPLOAD_BATCH_TOO_MANY_FILES:
     'Tổng số tệp (kể cả các tệp bên trong gói ZIP) của lần tải lên vượt giới hạn cho phép. Toàn bộ lô đã bị từ chối, hãy chia nhỏ thành nhiều lần tải lên.',
+  USER_INACTIVE: 'Tài khoản đã bị khóa hoặc không còn tồn tại. Vui lòng liên hệ quản trị viên.',
+  USER_NOT_FOUND: 'Không tìm thấy người dùng hoặc người dùng đã bị xóa.',
+  VALIDATION_ERROR: 'Dữ liệu nhập chưa hợp lệ. Vui lòng kiểm tra lại các trường bên dưới.',
+  XML_ALREADY_ATTACHED: 'Hóa đơn này đã có tệp XML gốc đính kèm.',
+  XML_DTD_PROHIBITED:
+    'Tệp XML chứa khai báo DOCTYPE/ENTITY bị cấm vì lý do an toàn (chống tấn công XXE và XML bomb).',
+  XML_FILE_REQUIRED: 'Chỉ được đính kèm tệp XML hóa đơn điện tử hợp lệ.',
+  XML_REQUIRED_FOR_RETRY: 'Hóa đơn chưa có tệp XML gốc nên không thể chạy lại kiểm tra.',
+  ZIP_BOMB_DETECTED:
+    'Gói ZIP có dung lượng sau giải nén vượt giới hạn an toàn (nghi ngờ ZIP bomb) nên đã bị từ chối.',
+  ZIP_SLIP_DETECTED:
+    'Gói ZIP chứa đường dẫn tệp không an toàn (nghi ngờ tấn công Zip Slip) nên đã bị từ chối.',
+  ZIP_TOO_MANY_ENTRIES: 'Gói ZIP chứa quá nhiều tệp bên trong. Vui lòng chia nhỏ gói ZIP.',
 };
 
-export function translateProblemDetail(errorCode: string, detail: string): string {
-  return problemDetailTranslations[errorCode] ?? detail;
+const statusTitles: Readonly<Record<number, string>> = {
+  400: 'Yêu cầu không hợp lệ',
+  401: 'Phiên đăng nhập không hợp lệ',
+  403: 'Không có quyền truy cập',
+  404: 'Không tìm thấy dữ liệu',
+  409: 'Dữ liệu bị trùng hoặc xung đột',
+  413: 'Dung lượng tải lên quá lớn',
+  415: 'Định dạng tệp không được hỗ trợ',
+  422: 'Dữ liệu không thể xử lý',
+  429: 'Thao tác quá nhanh',
+  500: 'Lỗi máy chủ',
+  502: 'Máy chủ tạm thời không phản hồi',
+  503: 'Hệ thống đang bảo trì hoặc quá tải',
+  504: 'Máy chủ phản hồi quá hạn',
+};
+
+const statusDetails: Readonly<Record<number, string>> = {
+  400: 'Yêu cầu chưa hợp lệ. Vui lòng kiểm tra lại dữ liệu đã nhập.',
+  401: 'Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+  403: 'Bạn không có quyền thực hiện thao tác này.',
+  404: 'Không tìm thấy dữ liệu yêu cầu hoặc dữ liệu đã bị xóa.',
+  409: 'Dữ liệu bị trùng hoặc vừa được người khác thay đổi. Vui lòng tải lại trang và thử lại.',
+  413: payloadTooLargeDetail,
+  415: 'Định dạng dữ liệu gửi lên không được hỗ trợ.',
+  422: 'Máy chủ không thể xử lý dữ liệu đã gửi. Vui lòng kiểm tra lại.',
+  429: 'Bạn thao tác quá nhanh. Vui lòng chờ một lát rồi thử lại.',
+  500: 'Máy chủ gặp lỗi không mong muốn. Vui lòng thử lại sau hoặc liên hệ quản trị viên.',
+  502: 'Không kết nối được tới máy chủ xử lý. Vui lòng thử lại sau ít phút.',
+  503: 'Hệ thống tạm thời không phục vụ được. Vui lòng thử lại sau ít phút.',
+  504: 'Máy chủ xử lý quá lâu nên yêu cầu bị ngắt. Nếu đang tải lên lô lớn, hãy chia nhỏ lô và thử lại.',
+};
+
+const fieldLabels: Readonly<Record<string, string>> = {
+  email: 'Email',
+  password: 'Mật khẩu',
+  fullname: 'Họ tên',
+  role: 'Vai trò',
+  reason: 'Lý do',
+  invoiceids: 'Danh sách hóa đơn',
+  name: 'Tên công ty',
+  taxcode: 'MST công ty',
+  legacytaxcode: 'MST cũ',
+  settings: 'Cấu hình công ty',
+  'settings.roundingtolerance': 'Sai số làm tròn',
+  'settings.pricespikethresholdpct': 'Ngưỡng biến động giá',
+  'settings.certexpiryalertdays': 'Mốc cảnh báo hết hạn chứng thư số',
+  sellertaxcode: 'MST người bán',
+  sellername: 'Tên người bán',
+  templatecode: 'Ký hiệu mẫu số',
+  serialcode: 'Ký hiệu hóa đơn',
+  invoicenumber: 'Số hóa đơn',
+  totalamount: 'Tổng tiền thanh toán',
+  lookupcode: 'Mã tra cứu',
+  direction: 'Chiều hóa đơn',
+  periodfrom: 'Từ ngày',
+  periodto: 'Đến ngày',
+  fromdate: 'Từ ngày',
+  todate: 'Đến ngày',
+  request: 'Dữ liệu gửi lên',
+};
+
+export function problemTitle(status: number): string {
+  if (statusTitles[status]) {
+    return statusTitles[status];
+  }
+  return status >= 500 ? 'Lỗi máy chủ' : 'Không thể hoàn tất yêu cầu';
+}
+
+function statusDetail(status: number): string {
+  if (statusDetails[status]) {
+    return statusDetails[status];
+  }
+  return status >= 500 ? statusDetails[500] : 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.';
+}
+
+export function translateFieldName(field: string): string {
+  const normalized = field.replace(/^\$\.?/, '').toLowerCase();
+  return fieldLabels[normalized] ?? fieldLabels[normalized.replace(/\[\d+\]$/, '')] ?? field;
+}
+
+export function hasProblemTranslation(errorCode: string): boolean {
+  return Object.prototype.hasOwnProperty.call(problemDetailTranslations, errorCode);
+}
+
+export function translateProblemDetail(problem: ProblemDetails): string {
+  const translation = problemDetailTranslations[problem.errorCode];
+  if (translation === undefined) {
+    return statusDetail(problem.status);
+  }
+  return typeof translation === 'string' ? translation : translation(problem);
+}
+
+export function describeProblem(problem: ProblemDetails): ApiErrorMessage {
+  const fieldErrors = problem.errors
+    ? Object.entries(problem.errors).map(
+        ([field, messages]) => `${translateFieldName(field)}: ${messages.join('; ')}`,
+      )
+    : [];
+
+  return {
+    title: problemTitle(problem.status),
+    description: translateProblemDetail(problem),
+    errorCode: problem.errorCode || null,
+    fieldErrors,
+  };
+}
+
+export function describeHttpFailure(status: number | undefined, isTimeout: boolean): ApiErrorMessage {
+  if (status !== undefined) {
+    return {
+      title: problemTitle(status),
+      description: statusDetail(status),
+      errorCode: status === 413 ? 'PAYLOAD_TOO_LARGE' : `HTTP_${status}`,
+      fieldErrors: [],
+    };
+  }
+
+  if (isTimeout) {
+    return {
+      title: 'Hết thời gian chờ phản hồi',
+      description:
+        'Máy chủ chưa phản hồi trong thời gian cho phép. Nếu đang tải lên lô lớn, hãy chia nhỏ lô và thử lại.',
+      errorCode: 'TIMEOUT',
+      fieldErrors: [],
+    };
+  }
+
+  return {
+    title: 'Không kết nối được tới máy chủ',
+    description:
+      'Không nhận được phản hồi từ máy chủ. Vui lòng kiểm tra kết nối mạng; nếu đang tải lên lô lớn, kết nối có thể đã bị ngắt do vượt giới hạn dung lượng.',
+    errorCode: 'NETWORK_ERROR',
+    fieldErrors: [],
+  };
+}
+
+function toProblemDetails(value: unknown, fallbackStatus: number): ProblemDetails | null {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+  const candidate = value as Partial<ProblemDetails>;
+  if (typeof candidate.errorCode !== 'string' && typeof candidate.detail !== 'string') {
+    return null;
+  }
+  return {
+    type: typeof candidate.type === 'string' ? candidate.type : '',
+    title: typeof candidate.title === 'string' ? candidate.title : '',
+    status: typeof candidate.status === 'number' ? candidate.status : fallbackStatus,
+    detail: typeof candidate.detail === 'string' ? candidate.detail : '',
+    errorCode: typeof candidate.errorCode === 'string' ? candidate.errorCode : '',
+    errors: candidate.errors,
+  };
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+export async function readProblemDetails(data: unknown, fallbackStatus: number): Promise<ProblemDetails | null> {
+  if (data instanceof Blob) {
+    return toProblemDetails(parseJson(await data.text()), fallbackStatus);
+  }
+  if (typeof data === 'string') {
+    return toProblemDetails(parseJson(data), fallbackStatus);
+  }
+  return toProblemDetails(data, fallbackStatus);
+}
+
+export async function describeApiError(error: unknown): Promise<ApiErrorMessage> {
+  if (!axios.isAxiosError(error)) {
+    return {
+      title: 'Không thể hoàn tất yêu cầu',
+      description: error instanceof Error && error.message ? error.message : 'Đã xảy ra lỗi không xác định.',
+      errorCode: null,
+      fieldErrors: [],
+    };
+  }
+
+  const status = error.response?.status;
+  if (status === undefined) {
+    return describeHttpFailure(undefined, error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT');
+  }
+
+  const problem = await readProblemDetails(error.response?.data, status);
+  return problem ? describeProblem(problem) : describeHttpFailure(status, false);
 }
