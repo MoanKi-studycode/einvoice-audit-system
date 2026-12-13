@@ -97,6 +97,9 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   certSerialNumber: 'Số sê-ri chứng thư',
   certSubject: 'Chủ thể chứng thư',
   certCommonName: 'Tên chứng thư (CN)',
+  claimedIssuer: 'CA được ghi là đơn vị cấp',
+  trustedCaThumbprint: 'Mã nhận dạng CA thật trong kho tin cậy',
+  untrustedRoot: 'Chứng thư gốc không được tin cậy',
 };
 
 const CURRENCY_DETAIL_KEYS = new Set([
@@ -120,6 +123,7 @@ const DATETIME_DETAIL_KEYS = new Set([
 const CODE_VALUE_KEYS = new Set([
   'errorCode',
   'certThumbprint',
+  'trustedCaThumbprint',
   'certSerialNumber',
   'taxCode',
   'certificateTaxCode',
@@ -409,6 +413,16 @@ function translateCaChainCheck(check: AuditCheckDto, details: AuditDetailsMap): 
 
   if (errorCode === 'CA_REVOCATION_NOT_CHECKED') {
     return 'Chuỗi chứng thư số được tin cậy, nhưng hệ thống đang được cấu hình TẮT kiểm tra thu hồi chứng thư (OCSP/CRL). Chưa thể khẳng định chứng thư còn hiệu lực — vui lòng liên hệ quản trị viên hệ thống.';
+  }
+
+  if (errorCode === 'CA_ISSUER_MISMATCH') {
+    const issuerText = details.claimedIssuer ? ` "${details.claimedIssuer}"` : '';
+    return `CẢNH BÁO GIẢ MẠO: Chứng thư số ghi đơn vị cấp là CA${issuerText} nhưng KHÔNG được ký bởi khóa của CA thật có trong kho tin cậy Việt Nam. Đây là dấu hiệu chứng thư giả mạo tên tổ chức cung cấp chữ ký số — hóa đơn không hợp lệ, không sử dụng để kê khai.`;
+  }
+
+  if (errorCode === 'CA_UNTRUSTED_ROOT') {
+    const rootText = details.untrustedRoot ? ` "${details.untrustedRoot}"` : '';
+    return `Chuỗi chứng thư số kết thúc tại chứng thư tự ký${rootText} KHÔNG thuộc danh sách CA gốc được tin cậy của Việt Nam (chứng thư tự cấp hoặc CA không được cấp phép). Hóa đơn không hợp lệ — đề nghị người bán ký lại bằng chứng thư số do tổ chức được cấp phép phát hành.`;
   }
 
   if (errorCode === 'CA_CHAIN_INVALID') {
