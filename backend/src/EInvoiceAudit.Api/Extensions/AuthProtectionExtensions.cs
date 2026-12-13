@@ -35,6 +35,26 @@ public static class AuthProtectionExtensions
         return services;
     }
 
+    public static WebApplication UseTrustedForwardedHeaders(this WebApplication app)
+    {
+        var options = app.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+        if (options.ForwardedHeaders == ForwardedHeaders.None)
+        {
+            app.Logger.LogWarning(
+                "TRUSTED_PROXIES and TRUSTED_PROXY_NETWORKS are empty: X-Forwarded-For is ignored and rate limits use the connection IP. Set TRUSTED_PROXIES=127.0.0.1 to trust a reverse proxy on the same host.");
+        }
+        else
+        {
+            app.Logger.LogInformation(
+                "X-Forwarded-For is accepted only from trusted proxies {TrustedProxies} and networks {TrustedNetworks}.",
+                string.Join(", ", options.KnownProxies),
+                string.Join(", ", options.KnownNetworks.Select(n => $"{n.Prefix}/{n.PrefixLength}")));
+        }
+
+        app.UseForwardedHeaders();
+        return app;
+    }
+
     private static RateLimitPartition<string> CreateIpPartition(
         HttpContext context,
         string policyName,
@@ -79,6 +99,8 @@ public static class AuthProtectionExtensions
     {
         options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
         options.ForwardLimit = 1;
+        options.KnownProxies.Clear();
+        options.KnownNetworks.Clear();
 
         foreach (var raw in SplitList(configuration["TRUSTED_PROXIES"]))
         {
@@ -103,6 +125,11 @@ public static class AuthProtectionExtensions
             }
 
             options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(prefix, prefixLength));
+        }
+
+        if (options.KnownProxies.Count == 0 && options.KnownNetworks.Count == 0)
+        {
+            options.ForwardedHeaders = ForwardedHeaders.None;
         }
     }
 
