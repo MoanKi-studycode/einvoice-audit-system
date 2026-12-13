@@ -32,15 +32,18 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
     };
 
     private readonly ICertificateChainValidator _chainValidator;
+    private readonly ICqtCertificateValidator _cqtValidator;
     private readonly SignatureVerifierOptions _options;
     private readonly ILogger<XmlSignatureVerifier> _logger;
 
     public XmlSignatureVerifier(
         ICertificateChainValidator chainValidator,
+        ICqtCertificateValidator cqtValidator,
         IOptions<SignatureVerifierOptions> options,
         ILogger<XmlSignatureVerifier> logger)
     {
         _chainValidator = chainValidator;
+        _cqtValidator = cqtValidator;
         _options = options.Value;
         _logger = logger;
     }
@@ -106,7 +109,15 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             notes.Add(MissingCqtSignatureErrorCode);
         }
 
-        var signatureCheck = BuildSignatureCheck(invoice, context, seller, cqt, notes);
+        var cqtTrust = cqt is { IsValid: true, Certificate: { } cqtCertificate }
+            ? _cqtValidator.Validate(cqtCertificate, cqt.EmbeddedCertificates, trustedSigningTimeUtc)
+            : null;
+        if (cqtTrust is { Status: not AuditCheckStatus.PASS })
+        {
+            notes.Add(cqtTrust.Code);
+        }
+
+        var signatureCheck = BuildSignatureCheck(invoice, context, seller, cqt, cqtTrust, notes);
         var signingTimeCheck = BuildSigningTimeCheck(invoice, signingTimeLocation, trustedSigningTimeUtc, seller.Certificate);
         var caChainCheck = _chainValidator.Validate(seller.Certificate, seller.EmbeddedCertificates, trustedSigningTimeUtc);
         var certificateInfo = seller.Certificate is null ? null : BuildCertificateInfo(seller.Certificate);
@@ -276,6 +287,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         SignatureVerificationContext context,
         SignatureElementResult seller,
         SignatureElementResult? cqt,
+        CqtCertificateTrustResult? cqtTrust,
         List<string> notes)
     {
         var details = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -311,6 +323,21 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 ? "Tax authority (CQT) XML digital signature is INVALID: <SignedInfo> does not reference <DLHDon>."
                 : "Tax authority (CQT) XML digital signature is INVALID.";
             return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, message, details);
+        }
+
+        if (cqtTrust is not null)
+        {
+            foreach (var (key, value) in cqtTrust.Details)
+            {
+                details[key] = value;
+            }
+
+            details["cqtCertificateTrust"] = cqtTrust.Code;
+        }
+
+        if (cqtTrust is { Status: AuditCheckStatus.FAIL })
+        {
+            return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, cqtTrust.Message, WithErrorCode(details, cqtTrust.Code));
         }
 
         var identity = SellerIdentityMatcher.Match(invoice.Seller.TaxCode, invoice.Seller.Name, seller.Certificate!, context);
@@ -353,6 +380,11 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             }
         }
 
+        if (cqtTrust is { Status: AuditCheckStatus.WARNING })
+        {
+            return AuditCheckResult.Warning(AuditCheckCode.SIGNATURE, cqtTrust.Message, WithErrorCode(details, cqtTrust.Code));
+        }
+
         return identity.Status switch
         {
             AuditCheckStatus.WARNING => AuditCheckResult.Warning(AuditCheckCode.SIGNATURE, identity.Message,
@@ -360,7 +392,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             _ => AuditCheckResult.Pass(AuditCheckCode.SIGNATURE,
                 cqt is null
                     ? "Seller XML digital signature is valid."
-                    : "Seller and tax authority (CQT) XML digital signatures are valid.",
+                    : "Seller and tax authority (CQT) XML digital signatures are valid and the CQT certificate chains to a trusted CQT root.",
                 details)
         };
     }

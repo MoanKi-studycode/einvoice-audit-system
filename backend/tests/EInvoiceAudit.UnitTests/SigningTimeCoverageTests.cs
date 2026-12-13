@@ -164,7 +164,7 @@ public sealed class SigningTimeCoverageTests
             new SingleRootTrustStore(generated.RootCa),
             options,
             NullLogger<CertificateChainValidator>.Instance);
-        var verifier = new XmlSignatureVerifier(chainValidator, options, NullLogger<XmlSignatureVerifier>.Instance);
+        var verifier = new XmlSignatureVerifier(chainValidator, TestCqtValidator.Create(options), options, NullLogger<XmlSignatureVerifier>.Instance);
         return verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
     }
 

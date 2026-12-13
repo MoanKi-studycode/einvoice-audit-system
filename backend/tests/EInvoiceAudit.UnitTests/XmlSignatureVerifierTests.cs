@@ -16,7 +16,8 @@ public class XmlSignatureVerifierTests
 
     private static XmlSignatureVerifier CreateVerifier(
         IReadOnlyList<X509Certificate2>? trustedRoots = null,
-        X509RevocationMode revocationMode = X509RevocationMode.NoCheck)
+        X509RevocationMode revocationMode = X509RevocationMode.NoCheck,
+        IReadOnlyList<X509Certificate2>? cqtRoots = null)
     {
         var options = Options.Create(new SignatureVerifierOptions
         {
@@ -26,7 +27,7 @@ public class XmlSignatureVerifierTests
         });
         var store = new InMemoryTrustedCaStore(trustedRoots ?? Array.Empty<X509Certificate2>());
         var chainValidator = new CertificateChainValidator(store, options, NullLogger<CertificateChainValidator>.Instance);
-        return new XmlSignatureVerifier(chainValidator, options, NullLogger<XmlSignatureVerifier>.Instance);
+        return new XmlSignatureVerifier(chainValidator, TestCqtValidator.Create(options, cqtRoots), options, NullLogger<XmlSignatureVerifier>.Instance);
     }
 
     [Fact]
@@ -312,19 +313,22 @@ public class XmlSignatureVerifierTests
     [Fact]
     public void Verify_Coded_NonCashRegister_Invoice_With_Valid_CqtSignature_And_Mccqt_Should_Pass()
     {
+        using var cqtRoot = TestPki.CreateRoot("CN=Test CQT Root CA, O=Test CQT, C=VN");
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
             templateCode: "1",
             serialCode: "C26TAA",
             mccqt: "001234567890ABCDEF",
-            includeCqtSignature: true);
+            includeCqtSignature: true,
+            cqtIssuer: cqtRoot);
 
         var invoice = _parser.Parse(generated.XmlBytes);
-        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa }, cqtRoots: new[] { TestPki.PublicOnly(cqtRoot) });
 
         var result = verifier.Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
 
         result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
         result.Signature.Details.Should().ContainKey("cqtSignature").WhoseValue.Should().Be("VALID");
+        result.Signature.Details.Should().ContainKey("cqtCertificateTrust").WhoseValue.Should().Be(CqtCertificateValidator.TrustedCode);
     }
 
     [Fact]
