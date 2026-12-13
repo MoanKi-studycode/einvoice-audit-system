@@ -1,15 +1,54 @@
 # Vietnamese Root & Intermediate CA Trust Store (`certs/vn-ca`)
 
-Thư mục này chứa các chứng thư số Root CA và Intermediate CA công khai (`.cer` hoặc `.crt`) của Việt Nam để hệ thống xác thực chuỗi chứng thư (`X509Chain` với `X509ChainTrustMode.CustomRootTrust`) khi kiểm tra chữ ký số XMLDSig trên hóa đơn điện tử.
+Thư mục này chứa các chứng thư số Root CA và Intermediate CA công khai của Việt Nam để hệ thống xác thực chuỗi chứng thư (`X509Chain` với `X509ChainTrustMode.CustomRootTrust`) khi kiểm tra chữ ký số XMLDSig trên hóa đơn điện tử.
 
-## Cách cài đặt chứng thư CA
+## Định dạng được hỗ trợ
 
-1. Tải các chứng thư số công khai (`.cer` / `.crt`, định dạng DER hoặc PEM) từ:
-   - **NEAC (National Root CA Việt Nam):** Trung tâm Chứng thực điện tử Quốc gia (`rootca.gov.vn`)
-   - **Các nhà cung cấp CA phổ biến tại Việt Nam:** MISA-CA, VNPT-CA, Viettel-CA, BKAV-CA, FPT-CA, NewTel-CA, FastCA, Safe-CA, EasyCA, v.v.
-2. Đặt trực tiếp các tệp `.cer` hoặc `.crt` vào thư mục này (`certs/vn-ca/`).
-   - **Lưu ý bảo mật:** Chỉ đặt chứng thư công khai (`.cer` / `.crt`). **Không bao giờ** đặt khóa bí mật (`.key`, `.pfx`, `.p12`) vào đây.
-3. Khi chạy qua Docker Compose, thư mục này được mount ở chế độ chỉ đọc (`ro`) vào `/app/certs/vn-ca` theo biến môi trường `VN_CA_CERTS_PATH`.
+`FileSystemTrustedCaStore` đọc **đệ quy mọi thư mục con** và nhận các tệp:
+
+| Đuôi tệp | Nội dung |
+| --- | --- |
+| `.cer`, `.crt`, `.der` | Một chứng thư DER, hoặc một/nhiều khối PEM `-----BEGIN CERTIFICATE-----` |
+| `.p7b`, `.p7c` | Bundle PKCS#7 dạng DER hoặc PEM `-----BEGIN PKCS7-----` (thường gồm CA trung gian + Root) |
+| `.pem` | Như `.cer`; lưu ý `certs/**/*.pem` bị `.gitignore` nên không dùng cho tệp cần commit |
+
+Quy tắc khi nạp:
+- Khử trùng lặp theo SHA-256 thumbprint (Root quốc gia lặp lại trong hầu hết bundle).
+- Root = tự ký **và** có BasicConstraints `CA=true`; Intermediate = không tự ký và có `CA=true`.
+- Chứng thư không phải CA (ví dụ chứng thư Timestamping trong bundle của nhà cung cấp) bị bỏ qua; tệp không đọc được bị bỏ qua kèm cảnh báo.
+- Log khởi động ghi số Root/Intermediate/trùng lặp/bỏ qua theo từng tệp và danh sách Intermediate đã nạp.
+
+## Nội dung kho hiện tại
+
+Bundle gốc của nhà cung cấp nằm trong `certificate-ca/` (giữ nguyên tệp phát hành để đối chiếu); các tệp `.cer` ở thư mục gốc là bản PEM trước đây và trùng với chứng thư trong bundle.
+
+| Loại | Chứng thư | Cấp bởi | Hết hạn |
+| --- | --- | --- | --- |
+| Root | Vietnam National Root CA | Tự ký | 2039-04-15 |
+| Root | VIETNAM NATIONAL ROOT CA - RS | Tự ký | 2050-11-19 |
+| Intermediate | BkavCA RS | Vietnam National Root CA | 2027-07-07 |
+| Intermediate | BkavCA SHA256 | Vietnam National Root CA | 2029-05-09 |
+| Intermediate | FPT Certification Authority RS | Vietnam National Root CA | 2027-01-25 |
+| Intermediate | FPT Certification Authority SHA256 | Vietnam National Root CA | 2030-01-07 |
+| Intermediate | MISA-CA RS (cũ) | Vietnam National Root CA | 2026-12-03 |
+| Intermediate | MISA-CA RS | VIETNAM NATIONAL ROOT CA - RS | 2031-05-28 |
+| Intermediate | MISA-CA SHA256 | Vietnam National Root CA | 2029-05-14 |
+| Intermediate | VNPT-CA SHA2 | Vietnam National Root CA | 2029-08-30 |
+| Intermediate | VNPT SmartCA RS | Vietnam National Root CA | 2026-11-18 |
+| Intermediate | VNPT SmartCA RS 2026 | VIETNAM NATIONAL ROOT CA - RS | 2031-04-28 |
+| Intermediate | Viettel-CA RS | Vietnam National Root CA | 2027-09-26 |
+| Intermediate | Viettel-CA RS 2026 | VIETNAM NATIONAL ROOT CA - RS | 2031-03-29 |
+| Intermediate | Viettel-CA SHA2 | Vietnam National Root CA | 2029-04-17 |
+
+Các CA trung gian đã hết hạn vẫn được giữ vì chuỗi được kiểm tra tại thời điểm ký của hóa đơn cũ. Ba bundle `*Timestamping*` chứa chứng thư Timestamping (không phải CA) nên chỉ đóng góp Root trùng lặp.
+
+## Cách thêm chứng thư CA
+
+1. Tải chứng thư công khai từ **NEAC** (`rootca.gov.vn`) hoặc trang của nhà cung cấp CA (MISA-CA, VNPT-CA, Viettel-CA, BKAV-CA, FPT-CA, NewTel-CA, FastCA, Safe-CA, EasyCA, ...).
+2. Đặt tệp `.cer` / `.crt` / `.p7b` vào thư mục này hoặc một thư mục con (ví dụ `certificate-ca/`).
+   - **Lưu ý bảo mật:** chỉ đặt chứng thư công khai. **Không bao giờ** đặt khóa bí mật (`.key`, `.pfx`, `.p12`) vào đây.
+3. Khởi động lại backend và kiểm tra log `Loaded N root and M intermediate VN CA certificates`.
+4. Khi chạy qua Docker Compose, thư mục này được mount chỉ đọc (`ro`) vào `/app/certs/vn-ca` theo biến môi trường `VN_CA_CERTS_PATH`.
 
 ## Cơ chế dự phòng (Offline / Thiếu chứng thư CA)
 

@@ -15,10 +15,14 @@ public interface ITrustedCaStore
 
 public sealed class FileSystemTrustedCaStore : ITrustedCaStore
 {
-    private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    public static readonly IReadOnlySet<string> SupportedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        ".cer", ".crt", ".pem", ".der"
+        ".cer", ".crt", ".pem", ".der", ".p7b", ".p7c"
     };
+
+    private const string PemCertificateHeader = "-----BEGIN CERTIFICATE-----";
+    private const string PemPkcs7Header = "-----BEGIN PKCS7-----";
+    private const string PemPkcs7Footer = "-----END PKCS7-----";
 
     private readonly ILogger<FileSystemTrustedCaStore> _logger;
     private readonly Lazy<(List<X509Certificate2> Roots, List<X509Certificate2> Intermediates)> _certificates;
@@ -36,6 +40,62 @@ public sealed class FileSystemTrustedCaStore : ITrustedCaStore
 
     public IReadOnlyList<X509Certificate2> GetIntermediates() => _certificates.Value.Intermediates;
 
+    public static X509Certificate2Collection ReadCertificates(byte[] bytes)
+    {
+        var collection = new X509Certificate2Collection();
+        var text = Encoding.ASCII.GetString(bytes);
+
+        if (text.Contains(PemPkcs7Header, StringComparison.Ordinal))
+        {
+            foreach (var der in ExtractPemPkcs7Blocks(text))
+            {
+                collection.Import(der);
+            }
+        }
+
+        if (text.Contains(PemCertificateHeader, StringComparison.Ordinal))
+        {
+            collection.ImportFromPem(text);
+        }
+
+        if (collection.Count == 0)
+        {
+            collection.Import(bytes);
+        }
+
+        return collection;
+    }
+
+    public static bool IsSelfSigned(X509Certificate2 certificate) =>
+        certificate.SubjectName.RawData.AsSpan().SequenceEqual(certificate.IssuerName.RawData);
+
+    public static bool IsCertificateAuthority(X509Certificate2 certificate) =>
+        certificate.Extensions.OfType<X509BasicConstraintsExtension>().Any(bc => bc.CertificateAuthority);
+
+    private static IEnumerable<byte[]> ExtractPemPkcs7Blocks(string text)
+    {
+        var searchFrom = 0;
+        while (true)
+        {
+            var start = text.IndexOf(PemPkcs7Header, searchFrom, StringComparison.Ordinal);
+            if (start < 0)
+            {
+                yield break;
+            }
+
+            var bodyStart = start + PemPkcs7Header.Length;
+            var end = text.IndexOf(PemPkcs7Footer, bodyStart, StringComparison.Ordinal);
+            if (end < 0)
+            {
+                throw new CryptographicException("PEM PKCS7 block has no END marker.");
+            }
+
+            var base64 = string.Concat(text[bodyStart..end].Where(c => !char.IsWhiteSpace(c)));
+            yield return Convert.FromBase64String(base64);
+            searchFrom = end + PemPkcs7Footer.Length;
+        }
+    }
+
     private (List<X509Certificate2> Roots, List<X509Certificate2> Intermediates) Load()
     {
         var roots = new List<X509Certificate2>();
@@ -47,52 +107,65 @@ public sealed class FileSystemTrustedCaStore : ITrustedCaStore
             return (roots, intermediates);
         }
 
-        foreach (var file in Directory.EnumerateFiles(SourcePath))
+        var seenThumbprints = new HashSet<string>(StringComparer.Ordinal);
+        var files = Directory.EnumerateFiles(SourcePath, "*", SearchOption.AllDirectories)
+            .Where(f => SupportedExtensions.Contains(Path.GetExtension(f)))
+            .OrderBy(f => f, StringComparer.Ordinal);
+
+        foreach (var file in files)
         {
-            if (!SupportedExtensions.Contains(Path.GetExtension(file)))
+            var relativePath = Path.GetRelativePath(SourcePath, file);
+            X509Certificate2Collection collection;
+            try
             {
+                collection = ReadCertificates(File.ReadAllBytes(file));
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            {
+                _logger.LogWarning(ex, "Skipping unreadable CA certificate file '{File}'.", relativePath);
                 continue;
             }
 
-            try
+            int fileRoots = 0, fileIntermediates = 0, fileDuplicates = 0, fileSkipped = 0;
+            foreach (var certificate in collection)
             {
-                var bytes = File.ReadAllBytes(file);
-                var collection = new X509Certificate2Collection();
-                var text = Encoding.ASCII.GetString(bytes);
-                if (text.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
+                if (!seenThumbprints.Add(certificate.GetCertHashString(HashAlgorithmName.SHA256)))
                 {
-                    collection.ImportFromPem(text);
+                    fileDuplicates++;
+                    continue;
+                }
+
+                if (!IsCertificateAuthority(certificate))
+                {
+                    fileSkipped++;
+                    _logger.LogInformation(
+                        "Ignoring non-CA certificate '{Subject}' in '{File}': BasicConstraints CA is not set.",
+                        certificate.Subject, relativePath);
+                    continue;
+                }
+
+                if (IsSelfSigned(certificate))
+                {
+                    roots.Add(certificate);
+                    fileRoots++;
                 }
                 else
                 {
-                    collection.Add(new X509Certificate2(bytes));
+                    intermediates.Add(certificate);
+                    fileIntermediates++;
                 }
+            }
 
-                foreach (var certificate in collection)
-                {
-                    if (IsSelfSigned(certificate))
-                    {
-                        roots.Add(certificate);
-                    }
-                    else
-                    {
-                        intermediates.Add(certificate);
-                    }
-                }
-            }
-            catch (CryptographicException ex)
-            {
-                _logger.LogWarning(ex, "Skipping unreadable CA certificate file '{File}'.", file);
-            }
+            _logger.LogInformation(
+                "CA file '{File}': {RootCount} root, {IntermediateCount} intermediate, {DuplicateCount} duplicate, {SkippedCount} ignored.",
+                relativePath, fileRoots, fileIntermediates, fileDuplicates, fileSkipped);
         }
 
         _logger.LogInformation(
-            "Loaded {RootCount} root and {IntermediateCount} intermediate VN CA certificates from '{Path}'.",
-            roots.Count, intermediates.Count, SourcePath);
+            "Loaded {RootCount} root and {IntermediateCount} intermediate VN CA certificates from '{Path}'. Intermediates: {Intermediates}.",
+            roots.Count, intermediates.Count, SourcePath,
+            string.Join("; ", intermediates.Select(c => c.GetNameInfo(X509NameType.SimpleName, false))));
 
         return (roots, intermediates);
     }
-
-    public static bool IsSelfSigned(X509Certificate2 certificate) =>
-        certificate.SubjectName.RawData.AsSpan().SequenceEqual(certificate.IssuerName.RawData);
 }
