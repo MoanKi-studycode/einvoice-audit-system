@@ -12,6 +12,8 @@ namespace EInvoiceAudit.UnitTests;
 
 public class XmlSignatureVerifierTests
 {
+    private const string MisaDigitLeadingId = "50FAHMWJ031M";
+
     private readonly XmlInvoiceParser _parser = new();
 
     private static XmlSignatureVerifier CreateVerifier(
@@ -40,6 +42,19 @@ public class XmlSignatureVerifierTests
     public void Verify_Real_Misa_CashRegister_Xml_Should_Pass_Signature_Map_12_To_10_And_Warn_Offline_Ca()
     {
         AssertMisaCashRegisterSignature(SampleData.Read("2C26MYY_00000913.xml"));
+    }
+
+    [SampleDataFact("2C26MYY_00000914.xml")]
+    public void Verify_Real_Misa_Xml_With_Digit_Leading_DLHDon_Id_Should_Pass_Signature()
+    {
+        var xmlBytes = SampleData.Read("2C26MYY_00000914.xml");
+        var invoice = _parser.Parse(xmlBytes);
+
+        var result = CreateVerifier().Verify(xmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS, result.Signature.Message);
+        result.SigningTime.Status.Should().Be(AuditCheckStatus.PASS);
+        result.SigningTimeUtc.Should().Be(new DateTimeOffset(2026, 11, 25, 8, 32, 31, TimeSpan.Zero));
     }
 
     private void AssertMisaCashRegisterSignature(byte[] xmlBytes)
@@ -168,10 +183,12 @@ public class XmlSignatureVerifierTests
         XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
     }
 
-    [Fact]
-    public void Verify_Xsw_Duplicate_DLHDon_Id_Wrapping_Attack_Must_Fail()
+    [Theory]
+    [InlineData(SignedInvoiceXmlFactory.DefaultDlhdonId)]
+    [InlineData(MisaDigitLeadingId)]
+    public void Verify_Xsw_Duplicate_DLHDon_Id_Wrapping_Attack_Must_Fail(string dlhdonId)
     {
-        var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
+        var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: dlhdonId);
         var originalXml = Encoding.UTF8.GetString(original.XmlBytes);
 
         var dlhdonStart = originalXml.IndexOf("<DLHDon ", StringComparison.Ordinal);
@@ -202,17 +219,19 @@ public class XmlSignatureVerifierTests
         XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
     }
 
-    [Fact]
-    public void Verify_Xsw_Signature_Pointing_To_Decoy_Element_Instead_Of_DLHDon_Must_Fail()
+    [Theory]
+    [InlineData(SignedInvoiceXmlFactory.DefaultDlhdonId)]
+    [InlineData(MisaDigitLeadingId)]
+    public void Verify_Xsw_Signature_Pointing_To_Decoy_Element_Instead_Of_DLHDon_Must_Fail(string dlhdonId)
     {
-        var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
+        var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: dlhdonId);
         var originalXml = Encoding.UTF8.GetString(original.XmlBytes);
 
         var dlhdonStart = originalXml.IndexOf("<DLHDon ", StringComparison.Ordinal);
         var dlhdonEnd = originalXml.IndexOf("</DLHDon>", StringComparison.Ordinal) + "</DLHDon>".Length;
         var signedDecoyDlhdon = originalXml[dlhdonStart..dlhdonEnd];
         var tamperedRealDlhdon = signedDecoyDlhdon
-            .Replace("Id=\"TESTTXN12345\"", "Id=\"REAL_TAMPERED_ID\"")
+            .Replace($"Id=\"{dlhdonId}\"", "Id=\"REAL_TAMPERED_ID\"")
             .Replace("<TgTTTBSo>300000.000000</TgTTTBSo>", "<TgTTTBSo>999000.000000</TgTTTBSo>");
 
         var dscksStart = originalXml.IndexOf("<DSCKS>", StringComparison.Ordinal);
@@ -236,6 +255,173 @@ public class XmlSignatureVerifierTests
         result.Signature.Details.Should().ContainKey("errorCode")
             .WhoseValue.Should().Be(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode);
         XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
+    [Fact]
+    public void Stock_SignedXml_Cannot_Resolve_Digit_Leading_Id_Which_Is_Why_The_Verifier_Overrides_GetIdElement()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: MisaDigitLeadingId);
+        var document = SecureXmlLoader.Load(generated.XmlBytes);
+
+        new System.Security.Cryptography.Xml.SignedXml(document).GetIdElement(document, MisaDigitLeadingId)
+            .Should().BeNull("'50FAHMWJ031M' is not an XML NCName, so the platform lookup refuses it");
+        new InvoiceSignedXml(document).GetIdElement(document, MisaDigitLeadingId)
+            .Should().NotBeNull().And.Subject.As<System.Xml.XmlElement>().LocalName.Should().Be("DLHDon");
+    }
+
+    [Fact]
+    public void Verify_Digit_Leading_DLHDon_Id_Reference_Should_Pass()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: MisaDigitLeadingId);
+        var invoice = _parser.Parse(generated.XmlBytes);
+
+        var result = CreateVerifier(trustedRoots: new[] { generated.RootCa })
+            .Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS, result.Signature.Message);
+        result.SigningTime.Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void Verify_Digit_Leading_DLHDon_Id_With_Tampered_Amount_Must_Fail()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: MisaDigitLeadingId);
+        var tamperedBytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(generated.XmlBytes)
+            .Replace("<TgTTTBSo>300000.000000</TgTTTBSo>", "<TgTTTBSo>300001.000000</TgTTTBSo>"));
+        var invoice = _parser.Parse(tamperedBytes);
+
+        var result = CreateVerifier(trustedRoots: new[] { generated.RootCa })
+            .Verify(tamperedBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be("SIGNATURE_INVALID");
+    }
+
+    [Theory]
+    [InlineData("HDON01")]
+    [InlineData("9HDON01")]
+    public void Verify_Reference_To_Ancestor_HDon_Enclosing_DLHDon_Should_Pass(string hdonId)
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            dlhdonId: MisaDigitLeadingId,
+            hdonId: hdonId,
+            referenceHdonInsteadOfDlhdon: true);
+        Encoding.UTF8.GetString(generated.XmlBytes).Should().Contain($"<Reference URI=\"#{hdonId}\">");
+        var invoice = _parser.Parse(generated.XmlBytes);
+
+        var result = CreateVerifier(trustedRoots: new[] { generated.RootCa })
+            .Verify(generated.XmlBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS, result.Signature.Message);
+    }
+
+    [Fact]
+    public void Verify_Xsw_Ancestor_Reference_To_Moved_Signed_HDon_Must_Fail()
+    {
+        var original = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            dlhdonId: MisaDigitLeadingId,
+            hdonId: "HDON01",
+            referenceHdonInsteadOfDlhdon: true);
+        var originalXml = Encoding.UTF8.GetString(original.XmlBytes);
+
+        var hdonStart = originalXml.IndexOf("<HDon ", StringComparison.Ordinal);
+        var hdonEnd = originalXml.IndexOf("</HDon>", StringComparison.Ordinal) + "</HDon>".Length;
+        var signedHdon = originalXml[hdonStart..hdonEnd];
+
+        var tamperedHdon = signedHdon
+            .Replace("<HDon Id=\"HDON01\">", "<HDon>")
+            .Replace($"<DLHDon Id=\"{MisaDigitLeadingId}\">", "<DLHDon Id=\"REAL_TAMPERED_ID\">")
+            .Replace("<TgTTTBSo>300000.000000</TgTTTBSo>", "<TgTTTBSo>999000.000000</TgTTTBSo>");
+        var wrappedXml =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+            "<TDiep>" +
+            $"<TTChung><PBan>2.1.0</PBan><Decoy>{signedHdon}</Decoy></TTChung>" +
+            $"<DLieu>{tamperedHdon}</DLieu>" +
+            "</TDiep>";
+
+        var wrappedBytes = Encoding.UTF8.GetBytes(wrappedXml);
+        var invoice = _parser.Parse(wrappedBytes);
+        invoice.Totals.TotalAmount.Should().Be(999000m);
+
+        var result = CreateVerifier(trustedRoots: new[] { original.RootCa })
+            .Verify(wrappedBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode);
+        XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
+    [Fact]
+    public void Verify_Xsw_DLHDon_Reference_With_XPath_Filter_Excluding_Amounts_Must_Fail()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            dlhdonId: MisaDigitLeadingId,
+            xpathFilterTransform: "not(ancestor-or-self::TgTTTBSo)");
+        var tamperedBytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(generated.XmlBytes)
+            .Replace("<TgTTTBSo>300000.000000</TgTTTBSo>", "<TgTTTBSo>999000.000000</TgTTTBSo>"));
+        var invoice = _parser.Parse(tamperedBytes);
+
+        var result = CreateVerifier(trustedRoots: new[] { generated.RootCa })
+            .Verify(tamperedBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode);
+    }
+
+    [Fact]
+    public void Verify_Digit_Leading_DLHDon_Id_Duplicated_Elsewhere_Must_Fail()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: MisaDigitLeadingId);
+        var duplicatedBytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(generated.XmlBytes)
+            .Replace("<MCCQT>", $"<TTKhac id=\"{MisaDigitLeadingId}\"></TTKhac><MCCQT>"));
+        var invoice = _parser.Parse(duplicatedBytes);
+
+        var result = CreateVerifier(trustedRoots: new[] { generated.RootCa })
+            .Verify(duplicatedBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode);
+    }
+
+    [Theory]
+    [InlineData("50FAHMWJ031M' or '1'='1")]
+    [InlineData("50FAHMWJ031M\"] | //*[@Id=\"50FAHMWJ031M")]
+    [InlineData("50FAHMWJ031M ")]
+    [InlineData("xpointer(id('50FAHMWJ031M'))")]
+    [InlineData("50FAHMWJ031M/../DLHDon")]
+    public void Verify_Reference_Uri_With_Injection_Or_Unsafe_Characters_Must_Fail(string forgedId)
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: MisaDigitLeadingId);
+        var forgedUri = System.Security.SecurityElement.Escape("#" + forgedId);
+        var forgedBytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(generated.XmlBytes)
+            .Replace($"<Reference URI=\"#{MisaDigitLeadingId}\">", $"<Reference URI=\"{forgedUri}\">"));
+        forgedBytes.Should().NotEqual(generated.XmlBytes);
+        var invoice = _parser.Parse(forgedBytes);
+
+        var result = CreateVerifier(trustedRoots: new[] { generated.RootCa })
+            .Verify(forgedBytes, invoice, SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingInvoiceReferenceErrorCode);
+    }
+
+    [Theory]
+    [InlineData("50FAHMWJ031M", true)]
+    [InlineData("GJF_HMVR8M43", true)]
+    [InlineData("8b441d01-d0b9-404b-99ad-e309d5a4338b", true)]
+    [InlineData("a.b", true)]
+    [InlineData("", false)]
+    [InlineData("50FAHMWJ031M' or '1'='1", false)]
+    [InlineData("id with space", false)]
+    [InlineData("50FA\"]", false)]
+    [InlineData("Đ50FA", false)]
+    public void IsSafeId_Should_Only_Accept_Ascii_Letters_Digits_Dot_Underscore_Hyphen(string id, bool expected)
+    {
+        XmlSignatureReferences.IsSafeId(id).Should().Be(expected);
     }
 
     [Fact]

@@ -46,7 +46,10 @@ public static class SignedInvoiceXmlFactory
         string buyerTaxCode = "4200433424",
         string buyerName = "Trường Đại Học Nha Trang",
         X509Certificate2? cqtIssuer = null,
-        string cqtSubject = TaxAuthoritySubject)
+        string cqtSubject = TaxAuthoritySubject,
+        string? hdonId = null,
+        bool referenceHdonInsteadOfDlhdon = false,
+        string? xpathFilterTransform = null)
     {
         var ownsIssuer = issuer is null;
         var rootCertWithKey = issuer ?? TestPki.CreateRoot("CN=Test VN Root CA, O=Test CA, C=VN");
@@ -60,7 +63,7 @@ public static class SignedInvoiceXmlFactory
             var mccqtXml = mccqt is null ? string.Empty : $"<MCCQT>{mccqt}</MCCQT>";
             var cqtContainerXml = includeCqtSignature ? "<CQT></CQT>" : string.Empty;
             var hdonXml =
-                $"<HDon>" +
+                (hdonId is null ? "<HDon>" : $"<HDon Id=\"{hdonId}\">") +
                 $"<DLHDon Id=\"{dlhdonId}\">" +
                 $"<TTChung>" +
                 $"<PBan>2.1.0</PBan>" +
@@ -90,7 +93,7 @@ public static class SignedInvoiceXmlFactory
             var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
             doc.LoadXml(fullXml);
 
-            var signedXml = new SignedXml(doc)
+            var signedXml = new VendorSignedXml(doc)
             {
                 SigningKey = leafCertWithKey.GetRSAPrivateKey()
             };
@@ -107,7 +110,15 @@ public static class SignedInvoiceXmlFactory
             }
             else if (includeDlhdonReference)
             {
-                var dataRef = new Reference($"#{dlhdonId}") { DigestMethod = SignedXml.XmlDsigSHA256Url };
+                var targetId = referenceHdonInsteadOfDlhdon
+                    ? hdonId ?? throw new ArgumentException("hdonId is required to reference <HDon>.", nameof(hdonId))
+                    : dlhdonId;
+                var dataRef = new Reference($"#{targetId}") { DigestMethod = SignedXml.XmlDsigSHA256Url };
+                if (xpathFilterTransform is not null)
+                {
+                    dataRef.AddTransform(CreateXPathTransform(xpathFilterTransform));
+                }
+
                 dataRef.AddTransform(new XmlDsigExcC14NTransform());
                 dataRef.AddTransform(new XmlDsigEnvelopedSignatureTransform());
                 signedXml.AddReference(dataRef);
@@ -232,7 +243,7 @@ public static class SignedInvoiceXmlFactory
     {
         using var cqtCertPublic = TestPki.PublicOnly(cqtCertWithKey);
 
-        var cqtSignedXml = new SignedXml(doc)
+        var cqtSignedXml = new VendorSignedXml(doc)
         {
             SigningKey = cqtCertWithKey.GetRSAPrivateKey()
         };
@@ -269,5 +280,33 @@ public static class SignedInvoiceXmlFactory
             Id = objectId,
             Data = propsDoc.ChildNodes
         };
+    }
+    private static XmlDsigXPathTransform CreateXPathTransform(string expression)
+    {
+        var holder = new XmlDocument { XmlResolver = null };
+        var xpath = holder.CreateElement("XPath", SignedXml.XmlDsigNamespaceUrl);
+        xpath.InnerText = expression;
+        holder.AppendChild(xpath);
+
+        var transform = new XmlDsigXPathTransform();
+        transform.LoadInnerXml(holder.ChildNodes);
+        return transform;
+    }
+
+    private sealed class VendorSignedXml : SignedXml
+    {
+        public VendorSignedXml(XmlDocument document)
+            : base(document)
+        {
+        }
+
+        public override XmlElement? GetIdElement(XmlDocument? document, string idValue)
+        {
+            var matches = document?.SelectNodes("//*[@Id or @ID or @id]")?
+                .OfType<XmlElement>()
+                .Where(e => e.GetAttribute("Id") == idValue || e.GetAttribute("ID") == idValue || e.GetAttribute("id") == idValue)
+                .ToList();
+            return matches is { Count: 1 } ? matches[0] : null;
+        }
     }
 }

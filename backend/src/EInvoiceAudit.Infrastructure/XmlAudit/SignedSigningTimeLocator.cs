@@ -24,19 +24,6 @@ public sealed record SigningTimeLocation(
 public static class SignedSigningTimeLocator
 {
     private const string SigningTimeLocalName = "SigningTime";
-    private const string SameDocumentReferencePrefix = "#";
-    private const string XPointerReferencePrefix = "#xpointer(";
-
-    private static readonly string[] IdAttributeNames = { "Id", "ID", "id" };
-
-    private static readonly HashSet<string> DigestPreservingTransforms = new(StringComparer.Ordinal)
-    {
-        SignedXml.XmlDsigC14NTransformUrl,
-        SignedXml.XmlDsigC14NWithCommentsTransformUrl,
-        SignedXml.XmlDsigExcC14NTransformUrl,
-        SignedXml.XmlDsigExcC14NWithCommentsTransformUrl,
-        SignedXml.XmlDsigEnvelopedSignatureTransformUrl
-    };
 
     public static SigningTimeLocation Locate(XmlDocument document, XmlElement signatureElement)
     {
@@ -51,7 +38,7 @@ public static class SignedSigningTimeLocator
 
         var signedTargets = ResolveSignedTargets(document, signatureElement);
         var signed = signingTimeElements
-            .Where(element => signedTargets.Any(target => IsSelfOrDescendantOf(element, target)))
+            .Where(element => signedTargets.Any(target => XmlSignatureReferences.IsSelfOrDescendantOf(element, target)))
             .ToList();
         var unsigned = signingTimeElements.Except(signed).ToList();
         var firstUnsignedValue = unsigned.Count > 0 ? TextOf(unsigned[0]) : null;
@@ -72,7 +59,7 @@ public static class SignedSigningTimeLocator
 
     private static List<XmlElement> ResolveSignedTargets(XmlDocument document, XmlElement signatureElement)
     {
-        var signedXml = new SignedXml(document);
+        var signedXml = new InvoiceSignedXml(document);
         try
         {
             signedXml.LoadXml(signatureElement);
@@ -86,84 +73,20 @@ public static class SignedSigningTimeLocator
         foreach (var item in signedXml.SignedInfo?.References ?? new System.Collections.ArrayList())
         {
             if (item is not Reference reference ||
-                !TryGetSameDocumentId(reference.Uri, out var id) ||
-                !UsesOnlyDigestPreservingTransforms(reference))
+                !XmlSignatureReferences.TryGetSameDocumentId(reference.Uri, out var id) ||
+                !XmlSignatureReferences.UsesOnlyDigestPreservingTransforms(reference))
             {
                 continue;
             }
 
-            var target = FindUniqueElementById(document, id);
-            if (target is not null && !IsSelfOrDescendantOf(signatureElement, target))
+            var target = XmlSignatureReferences.FindUniqueElementById(document, id);
+            if (target is not null && !XmlSignatureReferences.IsSelfOrDescendantOf(signatureElement, target))
             {
                 targets.Add(target);
             }
         }
 
         return targets;
-    }
-
-    private static bool TryGetSameDocumentId(string? uri, out string id)
-    {
-        id = string.Empty;
-        if (string.IsNullOrEmpty(uri) ||
-            uri.Length <= SameDocumentReferencePrefix.Length ||
-            !uri.StartsWith(SameDocumentReferencePrefix, StringComparison.Ordinal) ||
-            uri.StartsWith(XPointerReferencePrefix, StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        id = uri[SameDocumentReferencePrefix.Length..];
-        return true;
-    }
-
-    private static bool UsesOnlyDigestPreservingTransforms(Reference reference)
-    {
-        var transforms = reference.TransformChain;
-        for (var index = 0; index < transforms.Count; index++)
-        {
-            var algorithm = transforms[index].Algorithm;
-            if (algorithm is null || !DigestPreservingTransforms.Contains(algorithm))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static XmlElement? FindUniqueElementById(XmlDocument document, string id)
-    {
-        XmlElement? match = null;
-        foreach (var element in DescendantsByPredicate(document, _ => true))
-        {
-            if (!IdAttributeNames.Any(name => string.Equals(element.GetAttribute(name), id, StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            if (match is not null)
-            {
-                return null;
-            }
-
-            match = element;
-        }
-
-        return match;
-    }
-
-    private static bool IsSelfOrDescendantOf(XmlNode node, XmlNode ancestor)
-    {
-        for (XmlNode? current = node; current is not null; current = current.ParentNode)
-        {
-            if (ReferenceEquals(current, ancestor))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static string TextOf(XmlElement element) => element.InnerText.Trim();
