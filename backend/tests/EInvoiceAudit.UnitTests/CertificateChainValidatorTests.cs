@@ -1,9 +1,6 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Infrastructure.XmlAudit;
 using FluentAssertions;
@@ -48,6 +45,27 @@ public sealed class CertificateChainValidatorTests
         result.Details.Should().ContainKey("revocationCheck")
             .WhoseValue.Should().Be(CertificateChainValidator.RevocationCheckRevoked);
         result.Details.Should().ContainKey("chainStatus").WhoseValue.Should().Contain("Revoked");
+        result.Details.Should().ContainKey("revocationSource").WhoseValue.Should().Be(RevocationSources.Crl);
+        result.Details.Should().ContainKey("revocationReason").WhoseValue.Should().Be(nameof(X509RevocationReason.KeyCompromise));
+    }
+
+    [Fact]
+    public async Task Online_Mode_With_Certificate_Revoked_After_Signing_Should_Warn_Not_Fail()
+    {
+        await using var crlServer = LocalCrlServer.Start();
+        using var pki = TestPki.Create(crlServer.CrlUrl);
+        crlServer.CrlBytes = pki.BuildCrl(revokedSerial: pki.LeafSerial);
+
+        var result = CreateValidator(pki.Root, X509RevocationMode.Online)
+            .Validate(pki.Leaf, Array.Empty<X509Certificate2>(), DateTimeOffset.UtcNow.AddHours(-3));
+
+        result.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(CertificateChainValidator.RevokedAfterSigningErrorCode);
+        result.Details.Should().ContainKey("revocationCheck")
+            .WhoseValue.Should().Be(CertificateChainValidator.RevocationCheckRevokedAfterSigning);
+        result.Details.Should().ContainKey("revocationSource").WhoseValue.Should().Be(RevocationSources.Crl);
+        result.Details.Should().ContainKey("revocationDateUtc");
     }
 
     [Fact]
@@ -215,119 +233,6 @@ public sealed class CertificateChainValidatorTests
             RootWithKey.Dispose();
             Root.Dispose();
             Leaf.Dispose();
-        }
-    }
-
-    private sealed class LocalCrlServer : IAsyncDisposable
-    {
-        private readonly TcpListener _listener;
-        private readonly CancellationTokenSource _cts = new();
-        private readonly Task _acceptLoop;
-        private int _requestCount;
-
-        private LocalCrlServer(TcpListener listener)
-        {
-            _listener = listener;
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            CrlUrl = $"http://127.0.0.1:{port}/{Guid.NewGuid():N}/root.crl";
-            _acceptLoop = Task.Run(AcceptLoopAsync);
-        }
-
-        public string CrlUrl { get; }
-        public byte[] CrlBytes { get; set; } = Array.Empty<byte>();
-        public int RequestCount => Volatile.Read(ref _requestCount);
-
-        public static LocalCrlServer Start()
-        {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            return new LocalCrlServer(listener);
-        }
-
-        public static int GetFreePort()
-        {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            return port;
-        }
-
-        private async Task AcceptLoopAsync()
-        {
-            while (!_cts.IsCancellationRequested)
-            {
-                TcpClient client;
-                try
-                {
-                    client = await _listener.AcceptTcpClientAsync(_cts.Token);
-                }
-                catch (Exception) when (_cts.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (SocketException)
-                {
-                    return;
-                }
-
-                _ = Task.Run(() => HandleAsync(client));
-            }
-        }
-
-        private async Task HandleAsync(TcpClient client)
-        {
-            using (client)
-            {
-                try
-                {
-                    var stream = client.GetStream();
-                    var buffer = new byte[4096];
-                    var request = new StringBuilder();
-                    while (!request.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
-                    {
-                        var read = await stream.ReadAsync(buffer, _cts.Token);
-                        if (read == 0)
-                        {
-                            return;
-                        }
-
-                        request.Append(Encoding.ASCII.GetString(buffer, 0, read));
-                    }
-
-                    Interlocked.Increment(ref _requestCount);
-                    var body = CrlBytes;
-                    var header = Encoding.ASCII.GetBytes(
-                        "HTTP/1.1 200 OK\r\n" +
-                        "Content-Type: application/pkix-crl\r\n" +
-                        $"Content-Length: {body.Length}\r\n" +
-                        "Connection: close\r\n\r\n");
-                    await stream.WriteAsync(header, _cts.Token);
-                    await stream.WriteAsync(body, _cts.Token);
-                    await stream.FlushAsync(_cts.Token);
-                }
-                catch (Exception) when (_cts.IsCancellationRequested)
-                {
-                }
-                catch (IOException)
-                {
-                }
-            }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            _cts.Cancel();
-            _listener.Stop();
-            try
-            {
-                await _acceptLoop;
-            }
-            catch (OperationCanceledException)
-            {
-            }
-
-            _cts.Dispose();
         }
     }
 }

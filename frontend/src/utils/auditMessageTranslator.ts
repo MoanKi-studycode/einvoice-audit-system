@@ -78,6 +78,10 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   verificationTimeUtc: 'Thời điểm xác thực',
   revocationMode: 'Chế độ kiểm tra thu hồi',
   revocationCheck: 'Kiểm tra thu hồi OCSP/CRL',
+  revocationSource: 'Nguồn xác minh thu hồi',
+  revocationDateUtc: 'Thời điểm thu hồi chứng thư',
+  revocationReason: 'Lý do thu hồi',
+  revocationEvidence: 'Kết quả tra cứu thu hồi theo từng chứng thư',
   chainStatus: 'Trạng thái chuỗi CA',
   reason: 'Nguyên nhân',
   issuer: 'Đơn vị cấp chứng thư',
@@ -145,6 +149,7 @@ const DATETIME_DETAIL_KEYS = new Set([
   'certNotAfterUtc',
   'verificationTimeUtc',
   'cqtVerificationTimeUtc',
+  'revocationDateUtc',
 ]);
 
 const CODE_VALUE_KEYS = new Set([
@@ -453,6 +458,11 @@ function translateCaChainCheck(check: AuditCheckDto, details: AuditDetailsMap): 
     return 'Chứng thư số của người bán (hoặc của CA trung gian) ĐÃ BỊ THU HỒI bởi tổ chức cung cấp chữ ký số. Hóa đơn không đủ điều kiện hợp lệ — đề nghị liên hệ người bán để được lập lại hóa đơn bằng chứng thư số còn hiệu lực.';
   }
 
+  if (errorCode === 'CA_CERT_REVOKED_AFTER_SIGNING') {
+    const revokedAtText = details.revocationDateUtc ? ` vào ${formatDateTimeVn(details.revocationDateUtc)}` : '';
+    return `Chứng thư số hợp lệ và chưa bị thu hồi tại thời điểm ký, nhưng tổ chức cung cấp chữ ký số đã THU HỒI chứng thư${revokedAtText} (sau thời điểm ký). Vì thời điểm ký do người ký tự khai báo, cần kiểm tra thủ công với người bán trước khi kê khai.`;
+  }
+
   if (errorCode === 'CA_REVOCATION_UNKNOWN') {
     return 'Chuỗi chứng thư số được tin cậy, nhưng hệ thống chưa xác minh được chứng thư có bị thu hồi hay không do không kết nối được máy chủ tra cứu thu hồi (OCSP/CRL) của nhà cung cấp chữ ký số. Vui lòng bấm "Chạy lại hậu kiểm" sau ít phút hoặc tra cứu thủ công trước khi kê khai.';
   }
@@ -697,6 +707,8 @@ function formatDetailValue(key: string, value: string, currencyCode: string): st
         return 'Đã kiểm tra — chưa bị thu hồi';
       case 'REVOKED':
         return 'Đã bị thu hồi';
+      case 'REVOKED_AFTER_SIGNING':
+        return 'Bị thu hồi sau thời điểm ký';
       case 'UNAVAILABLE':
         return 'Chưa xác minh được (không kết nối được OCSP/CRL)';
       case 'DISABLED_BY_CONFIG':

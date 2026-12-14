@@ -131,6 +131,8 @@ public static class DependencyInjection
             }
         });
         services.AddSingleton<ITrustedCaStore, FileSystemTrustedCaStore>();
+        services.AddSingleton<IRevocationDataSource, HttpRevocationDataSource>();
+        services.AddSingleton<IHistoricalRevocationChecker, HistoricalRevocationChecker>();
         services.AddSingleton<ICertificateChainValidator, CertificateChainValidator>();
         services.AddSingleton<ICqtCertificateValidator>(sp =>
         {

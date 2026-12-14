@@ -39,6 +39,11 @@ public sealed class CertificateChainAnalysis : IDisposable
 
     public bool TopIsSelfSigned => Top is { } top && FileSystemTrustedCaStore.IsSelfSigned(top);
 
+    public IReadOnlyList<(X509Certificate2 Certificate, X509ChainStatusFlags Flags)> Elements =>
+        _chain.ChainElements
+            .Select(e => (e.Certificate, e.ChainElementStatus.Aggregate(X509ChainStatusFlags.NoError, (acc, s) => acc | s.Status)))
+            .ToList();
+
     public string ChainPath => string.Join(
         " -> ",
         _chain.ChainElements.Select(e => e.Certificate.GetNameInfo(X509NameType.SimpleName, false)));

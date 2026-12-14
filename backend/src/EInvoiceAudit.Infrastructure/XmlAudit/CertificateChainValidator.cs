@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Enums;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
@@ -21,6 +22,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
     public const string OfflineErrorCode = "CA_UNVERIFIED_OFFLINE";
     public const string InvalidErrorCode = "CA_CHAIN_INVALID";
     public const string RevokedErrorCode = "CA_CERT_REVOKED";
+    public const string RevokedAfterSigningErrorCode = "CA_CERT_REVOKED_AFTER_SIGNING";
     public const string RevocationUnknownErrorCode = "CA_REVOCATION_UNKNOWN";
     public const string RevocationNotCheckedErrorCode = "CA_REVOCATION_NOT_CHECKED";
     public const string UntrustedRootErrorCode = "CA_UNTRUSTED_ROOT";
@@ -28,6 +30,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
     public const string RevocationCheckVerified = "VERIFIED";
     public const string RevocationCheckRevoked = "REVOKED";
+    public const string RevocationCheckRevokedAfterSigning = "REVOKED_AFTER_SIGNING";
     public const string RevocationCheckUnavailable = "UNAVAILABLE";
     public const string RevocationCheckDisabled = "DISABLED_BY_CONFIG";
 
@@ -46,17 +49,30 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
         X509ChainStatusFlags.RevocationStatusUnknown |
         X509ChainStatusFlags.OfflineRevocation;
 
+    private const X509ChainStatusFlags RevocationFlags = X509ChainStatusFlags.Revoked | RevocationUnknownFlags;
+
     private readonly ITrustedCaStore _trustStore;
     private readonly SignatureVerifierOptions _options;
+    private readonly IHistoricalRevocationChecker _historicalRevocationChecker;
     private readonly ILogger<CertificateChainValidator> _logger;
 
     public CertificateChainValidator(
         ITrustedCaStore trustStore,
         IOptions<SignatureVerifierOptions> options,
         ILogger<CertificateChainValidator> logger)
+        : this(trustStore, options, CreateDefaultHistoricalRevocationChecker(options), logger)
+    {
+    }
+
+    public CertificateChainValidator(
+        ITrustedCaStore trustStore,
+        IOptions<SignatureVerifierOptions> options,
+        IHistoricalRevocationChecker historicalRevocationChecker,
+        ILogger<CertificateChainValidator> logger)
     {
         _trustStore = trustStore;
         _options = options.Value;
+        _historicalRevocationChecker = historicalRevocationChecker;
         _logger = logger;
 
         if (_options.RevocationMode == X509RevocationMode.NoCheck)
@@ -110,9 +126,10 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
         using var _ = analysis;
         var built = analysis.Built;
-        var flags = analysis.Flags;
         var chainPath = analysis.ChainPath;
         var verificationTime = analysis.VerificationTimeUtc;
+        var historical = ResolveHistoricalRevocation(analysis, signingTimeUtc);
+        var flags = historical?.EffectiveFlags ?? analysis.Flags;
 
         var revocationMode = _options.RevocationMode.ToString();
 
@@ -125,14 +142,18 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
             return AuditCheckResult.Fail(
                 AuditCheckCode.CA_CHAIN,
-                "Certificate chain is invalid: the signer (or an intermediate CA) certificate has been REVOKED by the issuing CA.",
-                AuditDetails.Of(
+                "Certificate chain is invalid: the signer (or an intermediate CA) certificate has been REVOKED by the issuing CA at or before the signing time.",
+                Compact(AuditDetails.Of(
                     ("errorCode", RevokedErrorCode),
                     ("chainStatus", flags.ToString()),
                     ("chain", chainPath),
                     ("verificationTimeUtc", verificationTime),
                     ("revocationMode", revocationMode),
-                    ("revocationCheck", RevocationCheckRevoked)));
+                    ("revocationCheck", RevocationCheckRevoked),
+                    ("revocationSource", historical?.RevokedEvidence?.Source),
+                    ("revocationDateUtc", FormatTime(historical?.RevokedEvidence?.RevocationTimeUtc)),
+                    ("revocationReason", historical?.RevokedEvidence?.RevocationReason?.ToString()),
+                    ("revocationEvidence", historical?.Summary))));
         }
 
         if (analysis.ForgedLink is { } forgedLink)
@@ -159,7 +180,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
         var endsAtTrustedRoot = analysis.EndsAtTrustedRoot;
 
-        if (built && flags == X509ChainStatusFlags.NoError && endsAtTrustedRoot)
+        if ((built || historical is not null) && flags == X509ChainStatusFlags.NoError && endsAtTrustedRoot)
         {
             if (_options.RevocationMode == X509RevocationMode.NoCheck)
             {
@@ -174,14 +195,32 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                         ("revocationCheck", RevocationCheckDisabled)));
             }
 
+            if (historical?.RevokedAfterSigning is { } revokedAfterSigning)
+            {
+                return AuditCheckResult.Warning(
+                    AuditCheckCode.CA_CHAIN,
+                    "Certificate chain was trusted at signing time, but the issuing CA has since REVOKED a certificate in the chain (revocation date is after the signing time). The signing time is asserted by the signer, so the invoice needs manual review.",
+                    Compact(AuditDetails.Of(
+                        ("errorCode", RevokedAfterSigningErrorCode),
+                        ("chain", chainPath),
+                        ("verificationTimeUtc", verificationTime),
+                        ("revocationMode", revocationMode),
+                        ("revocationCheck", RevocationCheckRevokedAfterSigning),
+                        ("revocationSource", revokedAfterSigning.Source),
+                        ("revocationDateUtc", FormatTime(revokedAfterSigning.RevocationTimeUtc)),
+                        ("revocationReason", revokedAfterSigning.RevocationReason?.ToString()),
+                        ("revocationEvidence", historical.Summary))));
+            }
+
             return AuditCheckResult.Pass(
                 AuditCheckCode.CA_CHAIN,
                 "Certificate chain is trusted by the Vietnamese CA trust store at signing time and the certificate is not revoked (OCSP/CRL verified).",
-                AuditDetails.Of(
+                Compact(AuditDetails.Of(
                     ("chain", chainPath),
                     ("verificationTimeUtc", verificationTime),
                     ("revocationMode", revocationMode),
-                    ("revocationCheck", RevocationCheckVerified)));
+                    ("revocationCheck", RevocationCheckVerified),
+                    ("revocationEvidence", historical?.Summary))));
         }
 
         if (flags != X509ChainStatusFlags.NoError &&
@@ -191,13 +230,14 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
             return AuditCheckResult.Warning(
                 AuditCheckCode.CA_CHAIN,
                 "Certificate chain is trusted by the Vietnamese CA trust store at signing time, but the certificate revocation status could not be verified (OCSP/CRL server unreachable).",
-                AuditDetails.Of(
+                Compact(AuditDetails.Of(
                     ("errorCode", RevocationUnknownErrorCode),
                     ("chainStatus", flags.ToString()),
                     ("chain", chainPath),
                     ("verificationTimeUtc", verificationTime),
                     ("revocationMode", revocationMode),
-                    ("revocationCheck", RevocationCheckUnavailable)));
+                    ("revocationCheck", RevocationCheckUnavailable),
+                    ("revocationEvidence", historical?.Summary))));
         }
 
         if (analysis.Top is { } top && !endsAtTrustedRoot)
@@ -263,4 +303,123 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
     public static string NormalizeDistinguishedName(X500DistinguishedName name) =>
         CertificateChainAnalyzer.NormalizeDistinguishedName(name);
+
+    private HistoricalRevocationOutcome? ResolveHistoricalRevocation(
+        CertificateChainAnalysis analysis,
+        DateTimeOffset? signingTimeUtc)
+    {
+        if (_options.RevocationMode != X509RevocationMode.Online ||
+            signingTimeUtc is not { } signingTime ||
+            !analysis.EndsAtTrustedRoot ||
+            analysis.ForgedLink is not null ||
+            (analysis.Flags & HardFailureFlags) != X509ChainStatusFlags.NoError ||
+            (analysis.Flags & RevocationFlags) == X509ChainStatusFlags.NoError)
+        {
+            return null;
+        }
+
+        var elements = analysis.Elements;
+        if (!elements.Any(e => (e.Flags & RevocationFlags) != X509ChainStatusFlags.NoError))
+        {
+            return null;
+        }
+
+        var effective = analysis.Flags & ~RevocationFlags;
+        RevocationEvidence? revokedEvidence = null;
+        RevocationEvidence? revokedAfterSigning = null;
+        var summary = new List<string>();
+
+        for (var i = 0; i < elements.Count; i++)
+        {
+            var (certificate, elementFlags) = elements[i];
+            var elementRevocation = elementFlags & RevocationFlags;
+            if (elementRevocation == X509ChainStatusFlags.NoError)
+            {
+                continue;
+            }
+
+            if (i == elements.Count - 1)
+            {
+                effective |= elementRevocation;
+                continue;
+            }
+
+            var evidence = _historicalRevocationChecker.Check(certificate, elements[i + 1].Certificate, signingTime);
+            summary.Add(Describe(certificate, evidence));
+            var revokedAfter = evidence is { Status: RevocationStatus.Revoked, RevocationTimeUtc: { } revokedAt } && revokedAt > signingTime;
+
+            if ((elementFlags & X509ChainStatusFlags.Revoked) != 0)
+            {
+                if (revokedAfter)
+                {
+                    revokedAfterSigning ??= evidence;
+                }
+                else
+                {
+                    effective |= X509ChainStatusFlags.Revoked;
+                    revokedEvidence ??= evidence.Status == RevocationStatus.Revoked ? evidence : null;
+                }
+
+                continue;
+            }
+
+            switch (evidence.Status)
+            {
+                case RevocationStatus.Good:
+                    break;
+                case RevocationStatus.Revoked when revokedAfter:
+                    revokedAfterSigning ??= evidence;
+                    break;
+                case RevocationStatus.Revoked:
+                    effective |= X509ChainStatusFlags.Revoked;
+                    revokedEvidence ??= evidence;
+                    break;
+                default:
+                    effective |= elementRevocation & RevocationUnknownFlags;
+                    break;
+            }
+        }
+
+        _logger.LogInformation(
+            "Historical revocation check at signing time {SigningTime:O}: {Summary}",
+            signingTime,
+            string.Join(" | ", summary));
+
+        return new HistoricalRevocationOutcome(
+            effective,
+            revokedEvidence,
+            revokedAfterSigning,
+            summary.Count == 0 ? null : string.Join(" | ", summary));
+    }
+
+    private static string Describe(X509Certificate2 certificate, RevocationEvidence evidence)
+    {
+        var name = certificate.GetNameInfo(X509NameType.SimpleName, false);
+        var source = evidence.Source is null ? string.Empty : $" via {evidence.Source}";
+        return evidence.Status switch
+        {
+            RevocationStatus.Good => $"{name}: GOOD{source} (evidence {FormatTime(evidence.EvidenceTimeUtc)})",
+            RevocationStatus.Revoked => $"{name}: REVOKED{source} at {FormatTime(evidence.RevocationTimeUtc)}",
+            _ => $"{name}: UNKNOWN ({evidence.Reason})"
+        };
+    }
+
+    private static string? FormatTime(DateTimeOffset? value) =>
+        value?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+
+    private static IHistoricalRevocationChecker CreateDefaultHistoricalRevocationChecker(IOptions<SignatureVerifierOptions> options) =>
+        new HistoricalRevocationChecker(
+            new HttpRevocationDataSource(NullLogger<HttpRevocationDataSource>.Instance),
+            options,
+            TimeProvider.System,
+            NullLogger<HistoricalRevocationChecker>.Instance);
+
+    private static IReadOnlyDictionary<string, string?> Compact(IReadOnlyDictionary<string, string?> details) =>
+        details.Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+
+    private sealed record HistoricalRevocationOutcome(
+        X509ChainStatusFlags EffectiveFlags,
+        RevocationEvidence? RevokedEvidence,
+        RevocationEvidence? RevokedAfterSigning,
+        string? Summary);
 }
