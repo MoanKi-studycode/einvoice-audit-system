@@ -158,7 +158,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         var certificates = new List<X509Certificate2>();
         try
         {
-            var signedXml = new SignedXml(document);
+            var signedXml = new InvoiceSignedXml(document);
             signedXml.LoadXml(signatureElement);
             certificates.AddRange(ExtractCertificates(signedXml.KeyInfo));
 
@@ -171,7 +171,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                     signer,
                     certificates,
                     MissingInvoiceReferenceErrorCode,
-                    "XML signature <SignedInfo> does not contain a <Reference> pointing to <DLHDon> or enveloped document root.");
+                    "XML signature <SignedInfo> does not contain a <Reference> covering <DLHDon> (directly, via an ancestor such as <HDon>, or as the enveloped document root).");
             }
 
             if (signer is null)
@@ -198,17 +198,16 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
     private static bool HasInvoiceDataReference(SignedXml signedXml, XmlDocument document, XmlElement? dlhdon)
     {
         var references = signedXml.SignedInfo?.References;
-        if (references is null || references.Count == 0)
+        if (dlhdon is null || references is null || references.Count == 0)
         {
             return false;
         }
 
-        var dlhdonId = GetElementId(dlhdon);
-        var expectedUri = string.IsNullOrWhiteSpace(dlhdonId) ? null : $"#{dlhdonId}";
-
         foreach (var item in references)
         {
-            if (item is not Reference reference || reference.Uri is null)
+            if (item is not Reference reference ||
+                reference.Uri is null ||
+                !XmlSignatureReferences.UsesOnlyDigestPreservingTransforms(reference))
             {
                 continue;
             }
@@ -218,34 +217,15 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 return true;
             }
 
-            if (expectedUri is not null &&
-                string.Equals(reference.Uri, expectedUri, StringComparison.Ordinal) &&
-                ReferenceEquals(signedXml.GetIdElement(document, dlhdonId!), dlhdon))
+            if (XmlSignatureReferences.TryGetSameDocumentId(reference.Uri, out var id) &&
+                XmlSignatureReferences.FindUniqueElementById(document, id) is { } target &&
+                XmlSignatureReferences.IsSelfOrDescendantOf(dlhdon, target))
             {
                 return true;
             }
         }
 
         return false;
-    }
-
-    private static string? GetElementId(XmlElement? element)
-    {
-        if (element is null)
-        {
-            return null;
-        }
-
-        foreach (var attrName in new[] { "Id", "ID", "id" })
-        {
-            var value = element.GetAttribute(attrName);
-            if (!string.IsNullOrWhiteSpace(value))
-            {
-                return value;
-            }
-        }
-
-        return null;
     }
 
     private static IEnumerable<X509Certificate2> ExtractCertificates(KeyInfo? keyInfo)
