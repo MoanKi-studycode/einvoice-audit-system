@@ -62,6 +62,7 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   INVOICE_NOT_DELETED: 'Hóa đơn đang ở trạng thái hoạt động, không cần khôi phục.',
   INVOICE_NOT_FOUND: 'Không tìm thấy hóa đơn hoặc hóa đơn đã bị xóa.',
   LOGIN_TEMPORARILY_LOCKED: keepServerDetail,
+  METHOD_NOT_ALLOWED: 'Máy chủ không hỗ trợ thao tác này. Vui lòng tải lại trang và thử lại.',
   MISSING_DELETE_REASON: 'Vui lòng nhập lý do xóa.',
   NOT_FOUND: 'Không tìm thấy dữ liệu yêu cầu hoặc dữ liệu đã bị xóa.',
   NO_FILES_PROVIDED: 'Chưa có tệp nào được chọn để tải lên.',
@@ -74,11 +75,13 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   REFRESH_TOKEN_MISSING: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   REFRESH_TOKEN_REUSED:
     'Phiên đăng nhập bị sử dụng ở nơi khác nên đã bị thu hồi toàn bộ. Vui lòng đăng nhập lại.',
+  REQUEST_REJECTED: 'Máy chủ từ chối yêu cầu. Vui lòng tải lại trang và thử lại.',
   SESSION_NOT_FOUND: 'Không tìm thấy phiên đối chiếu hoặc phiên đã bị xóa.',
   SESSION_REVOKED:
     'Phiên đăng nhập đã bị thu hồi do tài khoản bị khóa, bị xóa hoặc thay đổi quyền. Vui lòng đăng nhập lại.',
   UNAUTHORIZED: 'Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   UNIQUE_CONSTRAINT_VIOLATION: 'Dữ liệu bị trùng với một bản ghi đã có trong hệ thống.',
+  UNSUPPORTED_MEDIA_TYPE: 'Dữ liệu gửi lên không đúng định dạng máy chủ hỗ trợ. Vui lòng tải lại trang và thử lại.',
   UNSUPPORTED_RECONCILIATION_FORMAT: 'Chỉ hỗ trợ tệp Excel (.xlsx) hoặc gói ZIP XML tải từ cổng Thuế.',
   UPLOAD_BATCH_TOO_LARGE:
     'Tổng dung lượng sau giải nén của tất cả tệp và gói ZIP trong lần tải lên vượt giới hạn an toàn. Toàn bộ lô đã bị từ chối, hãy chia nhỏ thành nhiều lần tải lên.',
