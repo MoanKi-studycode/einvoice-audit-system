@@ -49,7 +49,8 @@ public static class SignedInvoiceXmlFactory
         string cqtSubject = TaxAuthoritySubject,
         string? hdonId = null,
         bool referenceHdonInsteadOfDlhdon = false,
-        string? xpathFilterTransform = null)
+        string? xpathFilterTransform = null,
+        string? relatedInvoiceXml = null)
     {
         var ownsIssuer = issuer is null;
         var rootCertWithKey = issuer ?? TestPki.CreateRoot("CN=Test VN Root CA, O=Test CA, C=VN");
@@ -74,6 +75,7 @@ public static class SignedInvoiceXmlFactory
                 $"<NLap>{issueDate}</NLap>" +
                 $"<DVTTe>VND</DVTTe>" +
                 $"<TGia>1.00</TGia>" +
+                $"{relatedInvoiceXml}" +
                 $"</TTChung>" +
                 $"<NDHDon>" +
                 $"<NBan><Ten>{sellerName}</Ten><MST>{sellerTaxCode}</MST><DChi>Nha Trang</DChi></NBan>" +

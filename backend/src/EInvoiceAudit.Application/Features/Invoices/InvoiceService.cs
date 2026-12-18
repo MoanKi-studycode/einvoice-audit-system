@@ -377,14 +377,8 @@ public sealed class InvoiceService : IInvoiceService
 
                 invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.ActiveAuditChecks, hasXml: true);
 
-                await InvoiceAuditPersistenceHelper.ApplyRelatedInvoiceDirectiveAsync(
-                    _dbContext,
-                    companyId,
-                    invoice.Id,
-                    auditResult.RelatedInvoiceDirective,
-                    ct);
-
                 await _dbContext.SaveChangesAsync(ct);
+                await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
 
                 await _auditLogService.WriteAsync(
                     companyId,
@@ -506,6 +500,7 @@ public sealed class InvoiceService : IInvoiceService
                         hasXml: true);
 
                     await _dbContext.SaveChangesAsync(ct);
+                    await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, existingOther, ct);
 
                     await _auditLogService.WriteAsync(
                         companyId,
@@ -623,6 +618,7 @@ public sealed class InvoiceService : IInvoiceService
             invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.ActiveAuditChecks, hasXml: true);
 
             await _dbContext.SaveChangesAsync(ct);
+            await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
 
             await _auditLogService.WriteAsync(
                 companyId,
@@ -664,6 +660,7 @@ public sealed class InvoiceService : IInvoiceService
             invoice.DeletedAt = now;
 
             await _dbContext.SaveChangesAsync(ct);
+            await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
 
             await _auditLogService.WriteAsync(
                 companyId,
@@ -758,6 +755,7 @@ public sealed class InvoiceService : IInvoiceService
             invoice.DeletedAt = null;
 
             await _dbContext.SaveChangesAsync(ct);
+            await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
 
             await _auditLogService.WriteAsync(
                 companyId,

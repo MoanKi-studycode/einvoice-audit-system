@@ -81,7 +81,7 @@
   * For `INPUT` invoices: checks `buyer_tax_code` matches company `tax_code` or `legacy_tax_code`; mismatch → `WARNING`.
   * Enforces DB unique partial index `ux_invoices_unique_active` to reject duplicate invoice submissions (`409` / `DUPLICATE_INVOICE`).
 * **Edge Cases:**
-  * **Replacement / Adjustment Invoices (`<TTHDLQuan>` present):** Do NOT block as duplicate. Link to referenced original invoice; if replacement (`TCHDon = 1`), update original invoice `lifecycle_status = REPLACED` and exclude replaced invoices from period financial totals.
+  * **Replacement / Adjustment Invoices (`<TTHDLQuan>` present):** Do NOT block as duplicate. Link to referenced original invoice; if replacement (`TCHDon = 1`), update original invoice `lifecycle_status = REPLACED` and exclude replaced invoices from period financial totals. Only an active replacement or adjustment whose `audit_status` is not `INVALID` changes the original (Issue #58); when it is deleted, restored or re-audited, the original's `lifecycle_status` is recalculated.
 
 #### UC-07: Partner Tax Code Verification (VietQR API)
 * **Acceptance Criteria:**
