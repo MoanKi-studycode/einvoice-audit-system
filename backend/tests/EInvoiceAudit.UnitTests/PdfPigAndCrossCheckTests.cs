@@ -132,10 +132,27 @@ public class PdfPigAndCrossCheckTests
         """);
 
     [Fact]
+    public void Extract_Should_Not_Call_A_Password_Protected_Pdf_Unreadable()
+    {
+        var zeros = new string('0', 64);
+        var encrypted = System.Text.Encoding.ASCII.GetBytes(
+            System.Text.Encoding.ASCII.GetString(InvoicePdfFactory.CreateBlankScannedPdf()).Replace(
+                "/Root 1 0 R >>",
+                $"/Root 1 0 R /ID [<{zeros}> <{zeros}>] /Encrypt << /Filter /Standard /V 1 /R 2 /O <{zeros}> /U <{zeros}> /P -4 >> >>"));
+
+        var result = _extractor.Extract(encrypted);
+
+        result.HasExtractableText.Should().BeFalse();
+        result.Notes.Should().ContainSingle().Which.Should().StartWith("PDF_PARSE_ERROR");
+        result.IsUnreadable.Should().BeFalse();
+    }
+
+    [Fact]
     public void Extract_Scanned_Blank_Pdf_Should_Not_Crash_And_Route_To_ManualReview()
     {
         var scannedPdfBytes = InvoicePdfFactory.CreateBlankScannedPdf();
         var pdfResult = _extractor.Extract(scannedPdfBytes);
+        pdfResult.IsUnreadable.Should().BeFalse();
 
         pdfResult.HasExtractableText.Should().BeFalse();
         pdfResult.HasPairingKey.Should().BeFalse();

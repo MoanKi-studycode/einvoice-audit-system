@@ -970,6 +970,12 @@ export function translateUploadRejectedFile(item: RejectedFileItemDto): Translat
         codeLabel: 'ZIP có mật khẩu',
         message: 'Gói ZIP có đặt mật khẩu nên không đọc được. Vui lòng nén lại không đặt mật khẩu.',
       };
+    case 'PDF_UNREADABLE':
+      return {
+        codeLabel: 'PDF không mở được',
+        message:
+          'Tệp PDF bị hỏng hoặc không phải là tài liệu PDF thật nên không mở được. Vui lòng lấy lại tệp gốc và tải lên lại.',
+      };
     case 'FILE_PROCESSING_FAILED':
       return {
         codeLabel: 'Không xử lý được',

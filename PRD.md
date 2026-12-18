@@ -41,6 +41,7 @@
   * When XML is uploaded later for an existing `PENDING_XML` record: attaches XML, runs full 5-layer audit, and updates `audit_status`.
 * **Edge Cases:**
   * **Scanned/Image-only PDF (`PdfPig` returns empty text or Regex fails):** Do NOT crash or reject; store PDF in MinIO, create invoice with `audit_status = MANUAL_REVIEW`, and allow accountant to manually input the pairing key (`PATCH /invoices/{id}/manual-key`).
+  * **Unreadable PDF (Issue #69):** a file that starts with `%PDF-` but cannot be opened as a PDF or has no pages (corrupted, or HTML with a PDF prefix) is not a scan: it is rejected with `400 PDF_UNREADABLE`, or listed in `rejected` inside a batch, and nothing is stored. A password-protected PDF and a PDF that opens but yields no text still go to `MANUAL_REVIEW`.
 
 ---
 

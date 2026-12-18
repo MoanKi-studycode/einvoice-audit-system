@@ -66,6 +66,8 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   NOT_FOUND: 'Không tìm thấy dữ liệu yêu cầu hoặc dữ liệu đã bị xóa.',
   NO_FILES_PROVIDED: 'Chưa có tệp nào được chọn để tải lên.',
   PAYLOAD_TOO_LARGE: payloadTooLargeDetail,
+  PDF_UNREADABLE:
+    'Tệp PDF bị hỏng hoặc không phải là tài liệu PDF thật nên không mở được. Vui lòng lấy lại tệp gốc và tải lên lại.',
   RATE_LIMITED: keepServerDetail,
   REFERENCED_RECORD_NOT_FOUND:
     'Không thể lưu vì bản ghi liên quan (hóa đơn, công ty hoặc người dùng) không tồn tại hoặc đã bị xóa. Vui lòng tải lại trang và kiểm tra lại.',

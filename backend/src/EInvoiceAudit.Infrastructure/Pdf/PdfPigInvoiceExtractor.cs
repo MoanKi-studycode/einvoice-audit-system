@@ -8,6 +8,7 @@ using EInvoiceAudit.Domain.Common;
 using Microsoft.Extensions.Logging;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
+using UglyToad.PdfPig.Exceptions;
 
 namespace EInvoiceAudit.Infrastructure.Pdf;
 
@@ -61,7 +62,7 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
 
         var notes = new List<string>();
         var rawTextBuilder = new StringBuilder();
-        int pageCount;
+        var pageCount = 0;
 
         try
         {
@@ -82,8 +83,16 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "PdfPig failed to read PDF content; flagging for MANUAL_REVIEW.");
-            return EmptyResult(0, $"PDF_PARSE_ERROR: {ex.Message}");
+            _logger.LogWarning(ex, "PdfPig failed to read PDF content.");
+            return EmptyResult(pageCount, $"PDF_PARSE_ERROR: {ex.Message}") with
+            {
+                IsUnreadable = pageCount == 0 && ex is not PdfDocumentEncryptedException
+            };
+        }
+
+        if (pageCount == 0)
+        {
+            return EmptyResult(0, "PDF_HAS_NO_PAGES") with { IsUnreadable = true };
         }
 
         var rawText = rawTextBuilder.ToString().Trim();
