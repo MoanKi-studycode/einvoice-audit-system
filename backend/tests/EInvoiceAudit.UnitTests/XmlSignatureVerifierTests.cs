@@ -476,6 +476,37 @@ public class XmlSignatureVerifierTests
         XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
     }
 
+    [Theory]
+    [InlineData("1", "C26MAA")]
+    [InlineData("2", "C26MYY")]
+    public void Verify_Coded_CashRegister_Invoice_Missing_Mccqt_Should_Warn(string templateCode, string serialCode)
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
+            templateCode: templateCode,
+            serialCode: serialCode,
+            mccqt: null);
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, _parser.Parse(generated.XmlBytes), SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MissingCashRegisterCodeErrorCode);
+        result.Notes.Should().Contain(XmlSignatureVerifier.MissingCashRegisterCodeErrorCode);
+    }
+
+    [Fact]
+    public void Verify_CashRegister_Invoice_With_Mccqt_Should_Still_Pass_Without_A_Cqt_Signature()
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var result = verifier.Verify(generated.XmlBytes, _parser.Parse(generated.XmlBytes), SignatureVerificationContext.Empty);
+
+        result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Notes.Should().NotContain(XmlSignatureVerifier.MissingCashRegisterCodeErrorCode);
+    }
+
     [Fact]
     public void Verify_Coded_NonCashRegister_Invoice_Missing_Mccqt_Only_Should_Warn()
     {
@@ -580,15 +611,13 @@ public class XmlSignatureVerifierTests
         result.Notes.Should().Contain(XmlSignatureVerifier.MissingCqtSignatureErrorCode);
     }
 
-    [Theory]
-    [InlineData("M1-26-76AH1-00003000992")]
-    [InlineData(null)]
-    public void Verify_Vat_Cash_Register_Invoice_Template_1_Serial_Marker_M_Without_Cqt_Signature_Should_Pass_Without_False_Warning(string? mccqt)
+    [Fact]
+    public void Verify_Vat_Cash_Register_Invoice_Template_1_Serial_Marker_M_Without_Cqt_Signature_Should_Pass_Without_False_Warning()
     {
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
             templateCode: "1",
             serialCode: "C26MAA",
-            mccqt: mccqt,
+            mccqt: "M1-26-76AH1-00003000992",
             includeCqtSignature: false);
 
         var invoice = _parser.Parse(generated.XmlBytes);

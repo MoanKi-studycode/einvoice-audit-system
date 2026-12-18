@@ -9,6 +9,7 @@ namespace EInvoiceAudit.Infrastructure.Pdf;
 public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
 {
     public const string TamperMismatchCode = "PDF_XML_TAMPER_MISMATCH";
+    public const string MccqtMismatchCode = "PDF_MCCQT_MISMATCH";
 
     public AuditStatus DetermineStandaloneStatus(PdfExtractionResult pdf)
     {
@@ -87,6 +88,10 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
             missingFields.Add("serial_code");
         }
 
+        var mccqtMismatch = !string.IsNullOrWhiteSpace(pdf.Mccqt) && !MccqtMatch(pdf.Mccqt, xmlInvoice.Mccqt)
+            ? $"MCCQT_MISMATCH: PDF={pdf.Mccqt} vs XML={(string.IsNullOrWhiteSpace(xmlInvoice.Mccqt) ? "-" : xmlInvoice.Mccqt)}"
+            : null;
+
         var details = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["pdfSellerTaxCode"] = pdf.SellerTaxCode,
@@ -96,11 +101,18 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
             ["pdfInvoiceNumber"] = pdf.InvoiceNumber,
             ["xmlInvoiceNumber"] = xmlInvoice.InvoiceNumber,
             ["pdfTotalAmount"] = pdf.TotalAmount?.ToString("0.##", CultureInfo.InvariantCulture),
-            ["xmlTotalAmount"] = xmlInvoice.Totals.TotalAmount?.ToString("0.##", CultureInfo.InvariantCulture)
+            ["xmlTotalAmount"] = xmlInvoice.Totals.TotalAmount?.ToString("0.##", CultureInfo.InvariantCulture),
+            ["pdfMccqt"] = pdf.Mccqt,
+            ["xmlMccqt"] = xmlInvoice.Mccqt
         };
 
         if (mismatches.Count > 0)
         {
+            if (mccqtMismatch is not null)
+            {
+                mismatches.Add(mccqtMismatch);
+            }
+
             details["errorCode"] = TamperMismatchCode;
             details["mismatches"] = string.Join("; ", mismatches);
             return new PdfCrossCheckOutcome(
@@ -109,6 +121,23 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
                     $"PDF content does not match verified XML ({TamperMismatchCode}): {mismatches[0]}",
                     details),
                 RequiresManualReview: false);
+        }
+
+        if (mccqtMismatch is not null)
+        {
+            details["errorCode"] = MccqtMismatchCode;
+            details["mismatches"] = mccqtMismatch;
+            if (missingFields.Count > 0)
+            {
+                details["missingFields"] = string.Join(", ", missingFields);
+            }
+
+            return new PdfCrossCheckOutcome(
+                AuditCheckResult.Warning(
+                    AuditCheckCode.PDF_CROSSCHECK,
+                    $"Tax authority code on the PDF does not match the XML ({MccqtMismatchCode}): {mccqtMismatch}",
+                    details),
+                RequiresManualReview: missingFields.Count >= 3);
         }
 
         if (missingFields.Count > 0)
@@ -137,6 +166,12 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
         var b = xmlNumber.Trim().TrimStart('0');
         return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static bool MccqtMatch(string pdfMccqt, string? xmlMccqt) =>
+        string.Equals(NormalizeMccqt(pdfMccqt), NormalizeMccqt(xmlMccqt), StringComparison.Ordinal);
+
+    private static string NormalizeMccqt(string? mccqt) =>
+        string.Concat((mccqt ?? string.Empty).Where(char.IsLetterOrDigit)).ToUpperInvariant();
 
     private static bool SerialCodesMatch(string pdfSerial, string xmlTemplate, string xmlSerial)
     {

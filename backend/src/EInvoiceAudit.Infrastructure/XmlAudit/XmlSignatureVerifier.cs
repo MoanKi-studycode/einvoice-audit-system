@@ -17,6 +17,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 {
     public const string MissingInvoiceReferenceErrorCode = "SIGNATURE_MISSING_INVOICE_REFERENCE";
     public const string MissingCqtSignatureErrorCode = "CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE";
+    public const string MissingCashRegisterCodeErrorCode = "CQT_CODE_MISSING_FOR_CASH_REGISTER";
     public const string SigningTimeMissingErrorCode = "SIGNING_TIME_MISSING";
     public const string SigningTimeNotSignedErrorCode = "SIGNING_TIME_NOT_SIGNED";
     public const string SigningTimeAmbiguousErrorCode = "SIGNING_TIME_AMBIGUOUS";
@@ -107,6 +108,11 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         else if (IsCodedNonCashRegisterInvoice(invoice) && string.IsNullOrWhiteSpace(invoice.Mccqt))
         {
             notes.Add(MissingCqtSignatureErrorCode);
+        }
+
+        if (IsCashRegisterInvoiceMissingCode(invoice))
+        {
+            notes.Add(MissingCashRegisterCodeErrorCode);
         }
 
         var cqtTrust = cqt is { IsValid: true, Certificate: { } cqtCertificate }
@@ -360,6 +366,14 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             }
         }
 
+        if (IsCashRegisterInvoiceMissingCode(invoice))
+        {
+            return AuditCheckResult.Warning(
+                AuditCheckCode.SIGNATURE,
+                "Cash-register e-invoice (KHHDon starts with 'C') is missing tax authority code <MCCQT>.",
+                WithErrorCode(details, MissingCashRegisterCodeErrorCode));
+        }
+
         if (cqtTrust is { Status: AuditCheckStatus.WARNING })
         {
             return AuditCheckResult.Warning(AuditCheckCode.SIGNATURE, cqtTrust.Message, WithErrorCode(details, cqtTrust.Code));
@@ -377,8 +391,13 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         };
     }
 
+    private static bool IsCashRegisterInvoiceMissingCode(ParsedInvoice invoice) =>
+        invoice.IsCashRegisterInvoice && HasCodedSerial(invoice) && string.IsNullOrWhiteSpace(invoice.Mccqt);
+
     private static bool IsCodedNonCashRegisterInvoice(ParsedInvoice invoice) =>
-        !invoice.IsCashRegisterInvoice &&
+        !invoice.IsCashRegisterInvoice && HasCodedSerial(invoice);
+
+    private static bool HasCodedSerial(ParsedInvoice invoice) =>
         !string.IsNullOrWhiteSpace(invoice.SerialCode) &&
         invoice.SerialCode.StartsWith("C", StringComparison.OrdinalIgnoreCase);
 

@@ -83,6 +83,54 @@ public class PdfPigAndCrossCheckTests
         outcome.Check.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(PdfXmlCrossChecker.TamperMismatchCode);
     }
 
+    [Theory]
+    [InlineData("M2-26-76AH1-00003000999", "M2-26-76AH1-00003000992")]
+    [InlineData("M2-26-76AH1-00003000992", null)]
+    public void CrossCheck_Should_Warn_When_The_Tax_Authority_Code_Differs(string pdfMccqt, string? xmlMccqt)
+    {
+        var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(mccqt: xmlMccqt).XmlBytes);
+
+        var outcome = _crossChecker.CrossCheck(PdfWithMccqt(pdfMccqt), xmlInvoice, roundingTolerance: 1m);
+
+        outcome.Check.Status.Should().Be(AuditCheckStatus.WARNING);
+        outcome.Check.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(PdfXmlCrossChecker.MccqtMismatchCode);
+        outcome.Check.Details.Should().ContainKey("pdfMccqt").WhoseValue.Should().Be(pdfMccqt);
+        outcome.Check.Details.Should().ContainKey("xmlMccqt").WhoseValue.Should().Be(xmlMccqt);
+    }
+
+    [Theory]
+    [InlineData("Mã CQT: m2-26-76ah1-00003000992")]
+    [InlineData("")]
+    public void CrossCheck_Should_Pass_When_The_Tax_Authority_Code_Matches_Or_Is_Not_Printed(string mccqtLine)
+    {
+        var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes);
+
+        var outcome = _crossChecker.CrossCheck(PdfWithLine(mccqtLine), xmlInvoice, roundingTolerance: 1m);
+
+        outcome.Check.Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void CrossCheck_Should_Still_Fail_When_Both_The_Total_And_The_Tax_Authority_Code_Differ()
+    {
+        var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(totalAmount: 500000m).XmlBytes);
+
+        var outcome = _crossChecker.CrossCheck(PdfWithMccqt("M2-26-76AH1-00003000999"), xmlInvoice, roundingTolerance: 1m);
+
+        outcome.Check.Status.Should().Be(AuditCheckStatus.FAIL);
+        outcome.Check.Details!["mismatches"].Should().Contain("TOTAL_AMOUNT_MISMATCH").And.Contain("MCCQT_MISMATCH");
+    }
+
+    private static PdfExtractionResult PdfWithMccqt(string mccqt) => PdfWithLine($"Mã CQT: {mccqt}");
+
+    private static PdfExtractionResult PdfWithLine(string line) => PdfPigInvoiceExtractor.ParseFromText($"""
+        Mã số thuế: 056169000243
+        {line}
+        Ký hiệu: 2C26MYY
+        Số: 00000913
+        Cộng tiền bán hàng hóa, dịch vụ: 300.000
+        """);
+
     [Fact]
     public void Extract_Scanned_Blank_Pdf_Should_Not_Crash_And_Route_To_ManualReview()
     {
