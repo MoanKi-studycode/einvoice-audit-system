@@ -10,6 +10,10 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
 {
     public const string TamperMismatchCode = "PDF_XML_TAMPER_MISMATCH";
     public const string MccqtMismatchCode = "PDF_MCCQT_MISMATCH";
+    public const string ContentMismatchCode = "PDF_CONTENT_MISMATCH";
+
+    private const decimal QuantityTolerance = 0.01m;
+    private const decimal MinimumItemAmountTolerance = 1m;
 
     public AuditStatus DetermineStandaloneStatus(PdfExtractionResult pdf)
     {
@@ -92,6 +96,12 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
             ? $"MCCQT_MISMATCH: PDF={pdf.Mccqt} vs XML={(string.IsNullOrWhiteSpace(xmlInvoice.Mccqt) ? "-" : xmlInvoice.Mccqt)}"
             : null;
 
+        var comparedFields = new List<string> { "seller_tax_code", "serial_code", "invoice_number", "total_amount" };
+        comparedFields.RemoveAll(missingFields.Contains);
+        var contentMismatches = new List<string>();
+        CompareBuyer(pdf.Buyer, xmlInvoice.Buyer, comparedFields, contentMismatches);
+        CompareLineItems(pdf.LineItems, xmlInvoice, Math.Max(MinimumItemAmountTolerance, tolerance), comparedFields, contentMismatches);
+
         var details = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["pdfSellerTaxCode"] = pdf.SellerTaxCode,
@@ -103,7 +113,10 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
             ["pdfTotalAmount"] = pdf.TotalAmount?.ToString("0.##", CultureInfo.InvariantCulture),
             ["xmlTotalAmount"] = xmlInvoice.Totals.TotalAmount?.ToString("0.##", CultureInfo.InvariantCulture),
             ["pdfMccqt"] = pdf.Mccqt,
-            ["xmlMccqt"] = xmlInvoice.Mccqt
+            ["xmlMccqt"] = xmlInvoice.Mccqt,
+            ["pdfBuyerTaxCode"] = pdf.Buyer?.TaxCode,
+            ["xmlBuyerTaxCode"] = xmlInvoice.Buyer.TaxCode,
+            ["comparedFields"] = string.Join(", ", comparedFields)
         };
 
         if (mismatches.Count > 0)
@@ -113,6 +126,7 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
                 mismatches.Add(mccqtMismatch);
             }
 
+            mismatches.AddRange(contentMismatches);
             details["errorCode"] = TamperMismatchCode;
             details["mismatches"] = string.Join("; ", mismatches);
             return new PdfCrossCheckOutcome(
@@ -121,6 +135,28 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
                     $"PDF content does not match verified XML ({TamperMismatchCode}): {mismatches[0]}",
                     details),
                 RequiresManualReview: false);
+        }
+
+        if (contentMismatches.Count > 0)
+        {
+            if (mccqtMismatch is not null)
+            {
+                contentMismatches.Add(mccqtMismatch);
+            }
+
+            details["errorCode"] = ContentMismatchCode;
+            details["mismatches"] = string.Join("; ", contentMismatches);
+            if (missingFields.Count > 0)
+            {
+                details["missingFields"] = string.Join(", ", missingFields);
+            }
+
+            return new PdfCrossCheckOutcome(
+                AuditCheckResult.Warning(
+                    AuditCheckCode.PDF_CROSSCHECK,
+                    $"Buyer or line items on the PDF do not match the XML ({ContentMismatchCode}): {contentMismatches[0]}",
+                    details),
+                RequiresManualReview: missingFields.Count >= 3);
         }
 
         if (mccqtMismatch is not null)
@@ -155,10 +191,91 @@ public sealed class PdfXmlCrossChecker : IPdfXmlCrossChecker
         return new PdfCrossCheckOutcome(
             AuditCheckResult.Pass(
                 AuditCheckCode.PDF_CROSSCHECK,
-                "PDF seller tax code, serial, invoice number, and total amount match the verified XML.",
+                $"PDF text matches the verified XML for: {string.Join(", ", comparedFields)}.",
                 details),
             RequiresManualReview: false);
     }
+
+    private static void CompareBuyer(
+        PdfBuyerBlock? pdfBuyer,
+        ParsedParty xmlBuyer,
+        List<string> comparedFields,
+        List<string> mismatches)
+    {
+        if (pdfBuyer is null)
+        {
+            return;
+        }
+
+        if (pdfBuyer.TaxCode is { } pdfTaxCode)
+        {
+            comparedFields.Add("buyer_tax_code");
+            var bothBlank = string.IsNullOrWhiteSpace(pdfTaxCode) && string.IsNullOrWhiteSpace(xmlBuyer.TaxCode);
+            if (!bothBlank && !TaxCodeNormalizer.AreEquivalent(pdfTaxCode, xmlBuyer.TaxCode, allowBranchMatch: false))
+            {
+                mismatches.Add($"BUYER_TAX_CODE_MISMATCH: PDF={Display(pdfTaxCode)} vs XML={Display(xmlBuyer.TaxCode)}");
+            }
+        }
+
+        comparedFields.Add("buyer_name");
+        var xmlNames = new[] { xmlBuyer.Name, xmlBuyer.ContactName }.Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
+        var pdfKeys = pdfBuyer.Names.Select(NameKey).ToHashSet(StringComparer.Ordinal);
+        if (!pdfKeys.SetEquals(xmlNames.Select(NameKey)))
+        {
+            mismatches.Add(
+                $"BUYER_NAME_MISMATCH: PDF={Display(string.Join(" / ", pdfBuyer.Names))} vs XML={Display(string.Join(" / ", xmlNames.Distinct()))}");
+        }
+    }
+
+    private static void CompareLineItems(
+        IReadOnlyList<PdfLineItem>? pdfItems,
+        ParsedInvoice xmlInvoice,
+        decimal tolerance,
+        List<string> comparedFields,
+        List<string> mismatches)
+    {
+        var xmlItems = xmlInvoice.Items
+            .Where(item => item is { Quantity: not null, UnitPrice: not null, LineTotal: not null })
+            .ToList();
+        if (pdfItems is null || xmlItems.Count == 0)
+        {
+            return;
+        }
+
+        comparedFields.Add("line_items");
+        var remaining = pdfItems.ToList();
+        var unmatchedLines = new List<int>();
+        foreach (var xmlItem in xmlItems)
+        {
+            var index = remaining.FindIndex(pdfItem =>
+                Math.Abs(pdfItem.Quantity - xmlItem.Quantity!.Value) <= QuantityTolerance &&
+                Math.Abs(pdfItem.UnitPrice - xmlItem.UnitPrice!.Value) <= tolerance &&
+                Math.Abs(pdfItem.LineTotal - xmlItem.LineTotal!.Value) <= tolerance);
+            if (index < 0)
+            {
+                unmatchedLines.Add(xmlItem.LineNo);
+            }
+            else
+            {
+                remaining.RemoveAt(index);
+            }
+        }
+
+        if (unmatchedLines.Count > 0)
+        {
+            mismatches.Add($"LINE_ITEMS_MISMATCH: LINES={string.Join(',', unmatchedLines)}");
+        }
+        else if (remaining.Count > 0)
+        {
+            mismatches.Add(string.Create(CultureInfo.InvariantCulture, $"LINE_ITEMS_EXTRA: COUNT={remaining.Count}"));
+        }
+    }
+
+    private static string NameKey(string? name) =>
+        VietnameseTextNormalizer.NormalizeName(name).Replace(" ", string.Empty);
+
+    private static string Display(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "-" : value.Trim().Replace(';', ',');
 
     private static bool InvoiceNumbersMatch(string pdfNumber, string xmlNumber)
     {

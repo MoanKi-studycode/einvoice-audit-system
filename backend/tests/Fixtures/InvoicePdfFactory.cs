@@ -72,10 +72,15 @@ public static class InvoicePdfFactory
         {
             invoice.SellerName,
             $"Mã số thuế: {invoice.SellerTaxCode}",
+            $"Tên đơn vị: {invoice.BuyerName}",
+            "Họ và tên người mua hàng:",
+            $"Mã số thuế: {invoice.BuyerTaxCode}",
             $"Ngày {invoice.IssueDate.Day} tháng {invoice.IssueDate.Month} năm {invoice.IssueDate.Year}",
             $"Mã CQT: {invoice.Mccqt}",
             $"Ký hiệu: {invoice.TemplateCode}{invoice.SerialCode}",
             $"Số: {invoice.InvoiceNumber}",
+            "STT Tên hàng hóa, dịch vụ Đơn vị tính Số lượng Đơn giá Thành tiền",
+            $"1 Hoa tươi Bó 1,00 {FormatVietnameseAmount(invoice.TotalAmount)} {FormatVietnameseAmount(invoice.TotalAmount)}",
             $"Cộng tiền bán hàng hóa, dịch vụ: {FormatVietnameseAmount(invoice.TotalAmount)}",
             $"Mã tra cứu: {invoice.LookupCode}"
         });

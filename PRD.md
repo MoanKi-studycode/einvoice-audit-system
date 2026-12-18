@@ -104,6 +104,7 @@
   * Compares extracted PDF values against verified XML values.
   * Any mismatch in `total_amount` or `invoice_number` → `check_code = PDF_CROSSCHECK`, `status = FAIL`, overall `audit_status = INVALID` (`PDF_XML_TAMPER_MISMATCH`).
   * A tax authority code (`Mã CQT`) printed on the PDF that differs from `MCCQT` in the XML, or that the XML lacks → `WARNING` (`PDF_MCCQT_MISMATCH`). A PDF that prints no code is not reported.
+  * **Buyer and line items (Issue #71):** when the PDF text shows a buyer block or an item table ending in quantity, unit price and amount, the buyer tax code, buyer names and each line's three numbers are compared too. A difference → `WARNING` (`PDF_CONTENT_MISMATCH`), not `FAIL`, because PDF layouts vary by vendor. Parts that cannot be located are not compared, and `comparedFields` lists what was. The UI names those fields and states that only text is compared: an image or text drawn over the original is not detected (OCR is out of scope).
   * The printed lookup code (`Mã tra cứu`, at least 10 characters, matching exactly one invoice) identifies the invoice before any other key, so a PDF whose number, serial or seller tax code was edited is still compared with its own XML and fails (Issue #59).
   * A PDF named like an XML of the same batch but belonging to another invoice is not attached to that XML; the upload result reports `PDF_FILENAME_CONTENT_MISMATCH`.
 

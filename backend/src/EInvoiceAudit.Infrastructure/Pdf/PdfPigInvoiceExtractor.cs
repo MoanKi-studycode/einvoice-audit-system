@@ -163,7 +163,9 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
             TotalAmount: totalAmount,
             Mccqt: mccqt,
             LookupCode: lookupCode,
-            Notes: notes);
+            Notes: notes,
+            Buyer: PdfInvoiceContentReader.ReadBuyer(rawText),
+            LineItems: PdfInvoiceContentReader.ReadLineItems(rawText));
     }
 
     public static decimal? ParseVietnameseAmount(string? raw)

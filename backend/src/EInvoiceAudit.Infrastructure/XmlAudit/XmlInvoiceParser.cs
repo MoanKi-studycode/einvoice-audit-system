@@ -53,7 +53,8 @@ public sealed partial class XmlInvoiceParser : IXmlInvoiceParser
             TaxCode: Text(nmua, "MST"),
             Name: Text(nmua, "Ten") ?? Text(nmua, "HVTNMHang"),
             Address: Text(nmua, "DChi"),
-            BankAccount: Text(nmua, "STKNHang"));
+            BankAccount: Text(nmua, "STKNHang"),
+            ContactName: Text(nmua, "HVTNMHang"));
 
         var items = ParseItems(Child(ndhdon, "DSHHDVu"), warnings);
 

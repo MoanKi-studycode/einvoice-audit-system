@@ -24,7 +24,13 @@ const PDF_FIELD_LABELS: Record<string, string> = {
   invoice_number: 'Số hóa đơn',
   seller_tax_code: 'MST người bán',
   serial_code: 'Ký hiệu hóa đơn',
+  buyer_tax_code: 'MST người mua',
+  buyer_name: 'Tên người mua',
+  line_items: 'Số lượng, đơn giá, thành tiền từng dòng hàng',
 };
+
+const PDF_TEXT_ONLY_NOTE =
+  'Hệ thống chỉ so sánh phần chữ trong tệp PDF, không phát hiện được hình ảnh hoặc chữ vẽ đè lên trên. Khi cần dùng số liệu, hãy căn cứ vào tệp XML gốc.';
 
 const EXTERNAL_FAILURE_LABELS: Record<string, string> = {
   TIMEOUT: 'hết thời gian chờ kết nối',
@@ -111,6 +117,9 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   pdfTotalAmount: 'Tổng tiền (PDF)',
   pdfMccqt: 'Mã CQT (PDF)',
   xmlMccqt: 'Mã CQT (XML)',
+  pdfBuyerTaxCode: 'MST người mua (PDF)',
+  xmlBuyerTaxCode: 'MST người mua (XML)',
+  comparedFields: 'Trường đã đối chiếu',
   xmlTotalAmount: 'Tổng tiền (XML)',
   mismatches: 'Nội dung sai lệch',
   missingFields: 'Trường chưa đọc được',
@@ -165,6 +174,8 @@ const CODE_VALUE_KEYS = new Set([
   'certificateTaxCode',
   'pdfSellerTaxCode',
   'xmlSellerTaxCode',
+  'pdfBuyerTaxCode',
+  'xmlBuyerTaxCode',
   'pdfSerialCode',
   'xmlSerialCode',
   'pdfInvoiceNumber',
@@ -325,7 +336,36 @@ function translatePdfMismatchItem(raw: string): string {
       ? `PDF có in Mã CQT (${mccqtMatch[1]}) nhưng XML gốc không có mã.`
       : `Mã CQT trên PDF (${mccqtMatch[1]}) khác với XML gốc (${mccqtMatch[2]}).`;
   }
+  const buyerTaxCodeMatch = /^BUYER_TAX_CODE_MISMATCH:\s*PDF=(.+) vs XML=(.+)$/i.exec(raw);
+  if (buyerTaxCodeMatch) {
+    return `MST người mua trên PDF (${describePdfValue(buyerTaxCodeMatch[1])}) khác với XML gốc (${describePdfValue(buyerTaxCodeMatch[2])}).`;
+  }
+  const buyerNameMatch = /^BUYER_NAME_MISMATCH:\s*PDF=(.+) vs XML=(.+)$/i.exec(raw);
+  if (buyerNameMatch) {
+    return `Tên người mua trên PDF (${describePdfValue(buyerNameMatch[1])}) khác với XML gốc (${describePdfValue(buyerNameMatch[2])}).`;
+  }
+  const lineItemsMatch = /^LINE_ITEMS_MISMATCH:\s*LINES=([\d,]+)$/i.exec(raw);
+  if (lineItemsMatch) {
+    return `Dòng hàng số ${lineItemsMatch[1].split(',').join(', ')} trong XML không có dòng nào trên PDF khớp số lượng, đơn giá và thành tiền.`;
+  }
+  const extraItemsMatch = /^LINE_ITEMS_EXTRA:\s*COUNT=(\d+)$/i.exec(raw);
+  if (extraItemsMatch) {
+    return `PDF có thêm ${extraItemsMatch[1]} dòng hàng không có trong XML gốc.`;
+  }
   return raw;
+}
+
+function describePdfValue(value: string): string {
+  return value === '-' ? 'để trống' : value;
+}
+
+function translatePdfMismatches(raw: string | undefined): string {
+  return (raw ?? '')
+    .split(';')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map(translatePdfMismatchItem)
+    .join(' ');
 }
 
 function translateSignatureCheck(check: AuditCheckDto, details: AuditDetailsMap): string {
@@ -639,6 +679,10 @@ function translatePdfCrossCheck(check: AuditCheckDto, details: AuditDetailsMap):
     return 'CẢNH BÁO SAI LỆCH PDF ↔ XML: Nội dung trên bản PDF không khớp với hóa đơn XML gốc (nghi ngờ chỉnh sửa PDF).';
   }
 
+  if (errorCode === 'PDF_CONTENT_MISMATCH') {
+    return `NGƯỜI MUA HOẶC HÀNG HÓA TRÊN PDF KHÁC XML: ${translatePdfMismatches(details.mismatches)} Có thể PDF đã bị sửa hoặc được trình bày theo mẫu mà hệ thống chưa đọc đúng. Vui lòng so sánh PDF với dữ liệu XML bên cạnh và chỉ dùng số liệu của XML gốc.`;
+  }
+
   if (errorCode === 'PDF_MCCQT_MISMATCH') {
     return `LỆCH MÃ CQT GIỮA PDF VÀ XML: ${translatePdfMismatchItem(details.mismatches ?? '')} Mã này nằm ngoài vùng người bán ký nên chữ ký số không phát hiện được việc sửa hoặc xóa mã. Vui lòng tra cứu hóa đơn trên Cổng hóa đơn điện tử để đối chiếu trước khi kê khai.`;
   }
@@ -649,7 +693,10 @@ function translatePdfCrossCheck(check: AuditCheckDto, details: AuditDetailsMap):
   }
 
   if (check.status === 'PASS') {
-    return 'Bản thể hiện PDF khớp hoàn toàn với tệp XML gốc về MST người bán, ký hiệu, số hóa đơn và tổng tiền thanh toán.';
+    const comparedLabel = translatePdfFieldList(
+      details.comparedFields ?? 'seller_tax_code, serial_code, invoice_number, total_amount',
+    );
+    return `Chữ trên PDF khớp với tệp XML gốc ở các trường: ${comparedLabel}. ${PDF_TEXT_ONLY_NOTE}`;
   }
 
   return check.message;
@@ -763,7 +810,7 @@ function formatDetailValue(key: string, value: string, currencyCode: string): st
         return value;
     }
   }
-  if (key === 'missingFields') {
+  if (key === 'missingFields' || key === 'comparedFields') {
     return translatePdfFieldList(value);
   }
   if (key === 'violations') {

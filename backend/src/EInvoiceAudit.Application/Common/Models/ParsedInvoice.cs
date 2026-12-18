@@ -6,7 +6,8 @@ public sealed record ParsedParty(
     string? TaxCode,
     string? Name,
     string? Address,
-    string? BankAccount);
+    string? BankAccount,
+    string? ContactName = null);
 
 public sealed record ParsedInvoiceItem(
     int LineNo,
