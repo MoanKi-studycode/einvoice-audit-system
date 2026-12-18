@@ -109,6 +109,8 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   pdfInvoiceNumber: 'Số hóa đơn (PDF)',
   xmlInvoiceNumber: 'Số hóa đơn (XML)',
   pdfTotalAmount: 'Tổng tiền (PDF)',
+  pdfMccqt: 'Mã CQT (PDF)',
+  xmlMccqt: 'Mã CQT (XML)',
   xmlTotalAmount: 'Tổng tiền (XML)',
   mismatches: 'Nội dung sai lệch',
   missingFields: 'Trường chưa đọc được',
@@ -317,6 +319,12 @@ function translatePdfMismatchItem(raw: string): string {
   if (serialMatch) {
     return `Ký hiệu hóa đơn trên PDF (${serialMatch[1]}) khác với XML gốc (${serialMatch[2]}).`;
   }
+  const mccqtMatch = /^MCCQT_MISMATCH:\s*PDF=([^\s]+)\s+vs\s+XML=([^\s]+)$/i.exec(raw);
+  if (mccqtMatch) {
+    return mccqtMatch[2] === '-'
+      ? `PDF có in Mã CQT (${mccqtMatch[1]}) nhưng XML gốc không có mã.`
+      : `Mã CQT trên PDF (${mccqtMatch[1]}) khác với XML gốc (${mccqtMatch[2]}).`;
+  }
   return raw;
 }
 
@@ -356,6 +364,8 @@ function translateSignatureCheck(check: AuditCheckDto, details: AuditDetailsMap)
         return 'Chữ ký Cơ quan Thuế toàn vẹn về mặt mật mã nhưng CHƯA xác minh được nguồn gốc: kho tin cậy CQT (CQT_CA_CERTS_PATH) chưa có Root CA của Ban Cơ yếu Chính phủ. Quản trị viên cần nạp Root CA này; trong lúc chờ, cần tra cứu hóa đơn trên Cổng hóa đơn điện tử để đối chiếu mã CQT.';
       }
       return `Chữ ký Cơ quan Thuế toàn vẹn về mặt mật mã nhưng CHƯA xác minh được nguồn gốc: đơn vị cấp "${details.cqtCertificateIssuer ?? 'không rõ'}" chưa nối tới Root CA nào trong kho tin cậy CQT. Cần tra cứu hóa đơn trên Cổng hóa đơn điện tử để đối chiếu mã CQT.`;
+    case 'CQT_CODE_MISSING_FOR_CASH_REGISTER':
+      return "Hóa đơn máy tính tiền có ký hiệu bắt đầu bằng 'C' nhưng thiếu Mã của Cơ quan Thuế (MCCQT). Mã này nằm ngoài vùng người bán ký nên chữ ký số không phát hiện được việc sửa hoặc xóa mã. Vui lòng tra cứu hóa đơn trên Cổng hóa đơn điện tử để đối chiếu trước khi kê khai.";
     case 'CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE':
       if (details.cqtSignature === 'NOT_PRESENT' && details.mccqtPresent === 'false') {
         return "Hóa đơn có mã (ký hiệu bắt đầu bằng 'C') bị thiếu cả chữ ký số CQT và Mã của Cơ quan Thuế (MCCQT).";
@@ -627,6 +637,10 @@ function translatePdfCrossCheck(check: AuditCheckDto, details: AuditDetailsMap):
     return 'CẢNH BÁO SAI LỆCH PDF ↔ XML: Nội dung trên bản PDF không khớp với hóa đơn XML gốc (nghi ngờ chỉnh sửa PDF).';
   }
 
+  if (errorCode === 'PDF_MCCQT_MISMATCH') {
+    return `LỆCH MÃ CQT GIỮA PDF VÀ XML: ${translatePdfMismatchItem(details.mismatches ?? '')} Mã này nằm ngoài vùng người bán ký nên chữ ký số không phát hiện được việc sửa hoặc xóa mã. Vui lòng tra cứu hóa đơn trên Cổng hóa đơn điện tử để đối chiếu trước khi kê khai.`;
+  }
+
   if (errorCode === 'PDF_PARTIAL_EXTRACTION') {
     const missingLabel = translatePdfFieldList(details.missingFields);
     return `Không đọc được đầy đủ một số trường trên PDF (${missingLabel}); các thông tin trích xuất được đều khớp với XML gốc.`;
@@ -826,6 +840,9 @@ export function translateUploadWarning(warning: string): string {
   if (trimmed === 'CQT_SIGNATURE_NOT_REQUIRED_CASH_REGISTER') {
     return 'Hóa đơn máy tính tiền (không bắt buộc chữ ký số CQT).';
   }
+  if (trimmed === 'CQT_CODE_MISSING_FOR_CASH_REGISTER') {
+    return 'Hóa đơn máy tính tiền thiếu Mã của Cơ quan Thuế (MCCQT).';
+  }
   if (trimmed === 'CQT_SIGNATURE_NOT_PRESENT') {
     return 'Hóa đơn không có mã của CQT (không đính kèm chữ ký số CQT).';
   }
@@ -891,6 +908,10 @@ export function translateUploadWarning(warning: string): string {
   }
   if (trimmed.startsWith('INVALID_DECIMAL:')) {
     return `Giá trị số trong tệp XML không hợp lệ (${trimmed.slice('INVALID_DECIMAL:'.length).trim()}).`;
+  }
+  const mccqtWarning = /\(PDF_MCCQT_MISMATCH\):\s*(.+)$/.exec(trimmed);
+  if (mccqtWarning) {
+    return `Lệch Mã CQT giữa PDF và XML: ${translatePdfMismatchItem(mccqtWarning[1])}`;
   }
   if (trimmed.includes('PDF_XML_TAMPER_MISMATCH')) {
     const idx = trimmed.indexOf(':');

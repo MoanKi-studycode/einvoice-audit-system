@@ -64,6 +64,7 @@
   * Changing even 1 byte in `<DLHDon>` or `<SigningTime>` MUST produce `check_code = SIGNATURE`, `status = FAIL`, and overall `audit_status = INVALID`.
 * **Edge Cases:**
   * **Cash-Register E-Invoice (TT78 / QĐ1450: the 4th character of `KHHDon` is `M`, e.g. `C26MAA`, OR `MCCQT` starts with `M1-` or `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error. Applies to both VAT (`KHMSHDon = 1`, `MCCQT` `M1-…`) and sales (`KHMSHDon = 2`, `MCCQT` `M2-…`) cash-register invoices.
+  * **Cash-register invoice without `MCCQT` (Issue #65):** only the `<CQT>` signature is waived. When `KHHDon` starts with `C` and `<MCCQT>` is missing → `SIGNATURE = WARNING` (`CQT_CODE_MISSING_FOR_CASH_REGISTER`). `MCCQT` and `DLQRCode` sit outside `<DLHDon>`, so the seller signature does not protect them: a code altered in the XML alone can only be detected by comparing it with the PDF or the GDT portal.
   * **`KHMSHDon` is NOT a cash-register marker:** it only states the invoice type (`1` = VAT invoice, `2` = sales invoice). A coded sales invoice such as `2/C26TAA` is a normal coded invoice and MUST carry a `<CQT>` signature and `<MCCQT>`; missing both is `SIGNATURE = FAIL` (`CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE`), missing one is `WARNING`.
 
 #### UC-05: Signing Time & X.509 Certificate Chain Validation
@@ -100,6 +101,7 @@
   * Extracts `seller_tax_code`, `serial_code`, `invoice_number`, `total_amount` from PDF text via `PdfPig` + Regex.
   * Compares extracted PDF values against verified XML values.
   * Any mismatch in `total_amount` or `invoice_number` → `check_code = PDF_CROSSCHECK`, `status = FAIL`, overall `audit_status = INVALID` (`PDF_XML_TAMPER_MISMATCH`).
+  * A tax authority code (`Mã CQT`) printed on the PDF that differs from `MCCQT` in the XML, or that the XML lacks → `WARNING` (`PDF_MCCQT_MISMATCH`). A PDF that prints no code is not reported.
   * The printed lookup code (`Mã tra cứu`, at least 10 characters, matching exactly one invoice) identifies the invoice before any other key, so a PDF whose number, serial or seller tax code was edited is still compared with its own XML and fails (Issue #59).
   * A PDF named like an XML of the same batch but belonging to another invoice is not attached to that XML; the upload result reports `PDF_FILENAME_CONTENT_MISMATCH`.
 
