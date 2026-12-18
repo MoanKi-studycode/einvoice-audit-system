@@ -65,6 +65,48 @@ public class InvoiceListSummaryTests
     }
 
     [Fact]
+    public async Task Invalid_Invoices_Should_Be_Listed_But_Excluded_From_Every_Total()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        var invalid = CreateInvoice(companyId, "00000012", 3000000m, LifecycleStatus.ORIGINAL);
+        invalid.AuditStatus = AuditStatus.INVALID;
+        var invalidWithoutRate = CreateInvoice(companyId, "00000013", 700m, LifecycleStatus.ORIGINAL, currencyCode: "USD", exchangeRate: null);
+        invalidWithoutRate.AuditStatus = AuditStatus.INVALID;
+        var warning = CreateInvoice(companyId, "00000014", 200000m, LifecycleStatus.ORIGINAL);
+        warning.AuditStatus = AuditStatus.WARNING;
+        db.InvoicesList.AddRange(new[]
+        {
+            CreateInvoice(companyId, "00000011", 500000m, LifecycleStatus.ORIGINAL),
+            invalid,
+            invalidWithoutRate,
+            warning
+        });
+
+        var currentUser = new FakeCurrentUser(companyId, userId);
+        var masking = new DataMaskingService();
+        var fromDate = new DateOnly(2026, 11, 1);
+        var toDate = new DateOnly(2026, 11, 30);
+
+        var list = await CreateInvoiceService(db, currentUser, masking).ListAsync(new InvoiceListQuery(
+            Direction: InvoiceDirection.INPUT, Status: null, FromDate: fromDate, ToDate: toDate, Search: null, Page: 1, PageSize: 20));
+        var summary = await new ReportService(db, currentUser, null!, masking, null!).GetSummaryAsync(
+            new ReportSummaryQuery(Direction: InvoiceDirection.INPUT, FromDate: fromDate, ToDate: toDate));
+
+        list.TotalCount.Should().Be(4);
+        list.TotalAmountSum.Should().Be(700000m);
+        list.UnconvertedInvoiceCount.Should().Be(0);
+        summary.TotalInvoices.Should().Be(2);
+        summary.TotalAmount.Should().Be(700000m);
+        summary.UnconvertedInvoiceCount.Should().Be(0);
+        summary.MonthlyTrend.Should().ContainSingle().Which.TotalAmount.Should().Be(700000m);
+        summary.TopPartners.Sum(p => p.TotalAmount).Should().Be(700000m);
+        summary.TotalsByStatus.Should().ContainSingle(s => s.Status == nameof(AuditStatus.INVALID))
+            .Which.Count.Should().Be(2);
+    }
+
+    [Fact]
     public async Task ListAsync_And_Report_Should_Convert_Foreign_Currency_To_Vnd_And_Exclude_Invoices_Without_Exchange_Rate()
     {
         var companyId = Guid.NewGuid();

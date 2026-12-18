@@ -4,6 +4,7 @@ using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Application.Features.Invoices;
 using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
@@ -46,10 +47,8 @@ public sealed class ReportService : IReportService
 
         var periodQuery = _dbContext.Invoices
             .AsNoTracking()
+            .WhereLifecycleActive()
             .Where(i => i.CompanyId == companyId &&
-                        !i.Deleted &&
-                        i.LifecycleStatus != LifecycleStatus.REPLACED &&
-                        i.LifecycleStatus != LifecycleStatus.CANCELLED &&
                         i.IssueDate >= fromDate &&
                         i.IssueDate <= toDate);
 
@@ -58,9 +57,10 @@ public sealed class ReportService : IReportService
             periodQuery = periodQuery.Where(i => i.Direction == query.Direction.Value);
         }
 
-        var periodInvoices = await periodQuery
+        var activeInvoices = await periodQuery
             .Include(i => i.Items)
             .ToListAsync(cancellationToken);
+        var periodInvoices = activeInvoices.Where(i => i.AuditStatus != AuditStatus.INVALID).ToList();
 
         var convertedInvoices = periodInvoices.Where(i => i.HasVndConversion).ToList();
         var unconvertedInvoiceCount = periodInvoices.Count - convertedInvoices.Count;
@@ -68,7 +68,7 @@ public sealed class ReportService : IReportService
         var totalVat = convertedInvoices.Sum(i => i.TotalVatVnd ?? 0m);
         var totalAmount = convertedInvoices.Sum(i => i.TotalAmountVnd ?? 0m);
 
-        var totalsByStatus = periodInvoices
+        var totalsByStatus = activeInvoices
             .GroupBy(i => i.AuditStatus)
             .OrderBy(g => g.Key)
             .Select(g => new StatusBreakdownDto(
@@ -149,10 +149,8 @@ public sealed class ReportService : IReportService
 
         var invoiceQuery = _dbContext.Invoices
             .AsNoTracking()
+            .WhereLifecycleActive()
             .Where(i => i.CompanyId == companyId &&
-                        !i.Deleted &&
-                        i.LifecycleStatus != LifecycleStatus.REPLACED &&
-                        i.LifecycleStatus != LifecycleStatus.CANCELLED &&
                         i.IssueDate >= fromDate &&
                         i.IssueDate <= toDate);
 
@@ -262,6 +260,7 @@ public sealed class ReportService : IReportService
                            !item.Invoice.Deleted &&
                            item.Invoice.LifecycleStatus != LifecycleStatus.REPLACED &&
                            item.Invoice.LifecycleStatus != LifecycleStatus.CANCELLED &&
+                           item.Invoice.AuditStatus != AuditStatus.INVALID &&
                            item.Invoice.IssueDate < fromDate &&
                            sellerTaxCodes.Contains(item.Invoice.SellerTaxCode) &&
                            item.UnitPrice > 0m);

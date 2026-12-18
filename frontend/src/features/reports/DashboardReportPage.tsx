@@ -210,7 +210,7 @@ export function DashboardReportPage() {
               <Card>
                 <Statistic title="Tổng hóa đơn hiệu lực" value={data.totalInvoices} suffix="HĐ" />
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  Đã loại trừ hóa đơn đã xóa, thay thế, hủy
+                  Đã loại trừ hóa đơn không hợp lệ, đã xóa, thay thế, hủy
                 </Typography.Text>
               </Card>
             </Col>
@@ -286,6 +286,7 @@ export function DashboardReportPage() {
                   rowKey="status"
                   columns={statusColumns}
                   dataSource={data.totalsByStatus}
+                  footer={() => 'Hóa đơn Không hợp lệ chỉ được liệt kê ở đây, không cộng vào các số tổng của báo cáo.'}
                   locale={{ emptyText: 'Chưa có hóa đơn nào trong kỳ đã chọn.' }}
                   pagination={false}
                   size="small"

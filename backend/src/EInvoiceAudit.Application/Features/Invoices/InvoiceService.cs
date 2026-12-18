@@ -107,10 +107,7 @@ public sealed class InvoiceService : IInvoiceService
         baseQuery = baseQuery.WhereMatchesSearch(query.Search);
 
         var totalCount = await baseQuery.CountAsync(cancellationToken);
-        var summableQuery = baseQuery
-            .Where(i => !i.Deleted &&
-                        i.LifecycleStatus != LifecycleStatus.REPLACED &&
-                        i.LifecycleStatus != LifecycleStatus.CANCELLED);
+        var summableQuery = baseQuery.WhereCountedInTotals();
         var totalAmountSum = totalCount == 0
             ? 0m
             : await summableQuery.SumAsync(i => i.TotalAmountVnd, cancellationToken) ?? 0m;

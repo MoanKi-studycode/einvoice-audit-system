@@ -435,8 +435,8 @@ export function InvoiceListPage() {
             <Statistic
               title={
                 <Space size={4}>
-                  <span>Tổng tiền hiệu lực quy đổi VND (trừ HĐ thay thế/hủy)</span>
-                  <Tooltip title="Chỉ cộng các hóa đơn còn hiệu lực (loại trừ hóa đơn Đã thay thế và Đã hủy). Hóa đơn ngoại tệ được quy đổi sang VND theo tỷ giá ghi trên hóa đơn, đồng nhất với số liệu trên màn hình Báo cáo và Bảng kê Excel.">
+                  <span>Tổng tiền hiệu lực quy đổi VND (trừ HĐ không hợp lệ/thay thế/hủy)</span>
+                  <Tooltip title="Chỉ cộng các hóa đơn còn hiệu lực (loại trừ hóa đơn Không hợp lệ, Đã thay thế và Đã hủy). Hóa đơn ngoại tệ được quy đổi sang VND theo tỷ giá ghi trên hóa đơn, đồng nhất với số liệu trên màn hình Báo cáo và Bảng kê Excel.">
                     <InfoCircleOutlined style={{ color: '#8c8c8c', cursor: 'help' }} />
                   </Tooltip>
                 </Space>

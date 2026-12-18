@@ -1,6 +1,7 @@
 using ClosedXML.Excel;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Infrastructure.Excel;
 
@@ -89,9 +90,12 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
         decimal sumVat = 0m;
         decimal sumTotal = 0m;
         var unconvertedCount = 0;
+        var invalidCount = 0;
 
         foreach (var row in data.Rows)
         {
+            var isInvalid = row.AuditStatus == nameof(AuditStatus.INVALID);
+            invalidCount += isInvalid ? 1 : 0;
             sheet.Cell(currentRow, 1).Value = row.Index;
             sheet.Cell(currentRow, 2).Value = row.Direction;
             sheet.Cell(currentRow, 3).Value = row.TemplateCode;
@@ -114,14 +118,17 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
                 WriteVndAmount(sheet.Cell(currentRow, FirstVndColumn + 1), row.TotalDiscountVnd ?? 0m);
                 WriteVndAmount(sheet.Cell(currentRow, FirstVndColumn + 2), row.TotalVatVnd ?? 0m);
                 WriteVndAmount(sheet.Cell(currentRow, LastVndColumn), totalVnd);
-                sumBeforeTax += row.TotalBeforeTaxVnd ?? 0m;
-                sumDiscount += row.TotalDiscountVnd ?? 0m;
-                sumVat += row.TotalVatVnd ?? 0m;
-                sumTotal += totalVnd;
+                if (!isInvalid)
+                {
+                    sumBeforeTax += row.TotalBeforeTaxVnd ?? 0m;
+                    sumDiscount += row.TotalDiscountVnd ?? 0m;
+                    sumVat += row.TotalVatVnd ?? 0m;
+                    sumTotal += totalVnd;
+                }
             }
             else
             {
-                unconvertedCount++;
+                unconvertedCount += isInvalid ? 0 : 1;
                 var missingRange = sheet.Range(currentRow, FirstVndColumn, currentRow, LastVndColumn);
                 missingRange.Merge();
                 missingRange.FirstCell().Value = MissingRateLabel;
@@ -165,13 +172,20 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
         sheet.Range(noteRow, 1, noteRow, headers.Length).Merge();
         sheet.Cell(noteRow, 1).Style.Font.Italic = true;
 
+        var warningRow = noteRow + 1;
         if (unconvertedCount > 0)
         {
-            sheet.Cell(noteRow + 1, 1).Value =
-                $"Cảnh báo: {unconvertedCount} hóa đơn ngoại tệ thiếu tỷ giá hợp lệ (TGia trống hoặc ≤ 0) chưa được cộng vào dòng TỔNG CỘNG. Vui lòng kiểm tra lại tệp XML gốc.";
-            sheet.Range(noteRow + 1, 1, noteRow + 1, headers.Length).Merge();
-            sheet.Cell(noteRow + 1, 1).Style.Font.Bold = true;
-            sheet.Cell(noteRow + 1, 1).Style.Font.FontColor = XLColor.FromHtml("#C00000");
+            WriteWarning(
+                sheet.Range(warningRow, 1, warningRow, headers.Length),
+                $"Cảnh báo: {unconvertedCount} hóa đơn ngoại tệ thiếu tỷ giá hợp lệ (TGia trống hoặc ≤ 0) chưa được cộng vào dòng TỔNG CỘNG. Vui lòng kiểm tra lại tệp XML gốc.");
+            warningRow++;
+        }
+
+        if (invalidCount > 0)
+        {
+            WriteWarning(
+                sheet.Range(warningRow, 1, warningRow, headers.Length),
+                $"Cảnh báo: {invalidCount} hóa đơn không hợp lệ (INVALID) được liệt kê nhưng không cộng vào dòng TỔNG CỘNG.");
         }
 
         sheet.Columns().AdjustToContents();
@@ -179,6 +193,15 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
         using var ms = new MemoryStream();
         workbook.SaveAs(ms);
         return ms.ToArray();
+    }
+
+    private static void WriteWarning(IXLRange range, string message)
+    {
+        range.Merge();
+        var cell = range.FirstCell();
+        cell.Value = message;
+        cell.Style.Font.Bold = true;
+        cell.Style.Font.FontColor = XLColor.FromHtml("#C00000");
     }
 
     private static void WriteVndAmount(IXLCell cell, decimal amount)
