@@ -13,6 +13,7 @@ namespace EInvoiceAudit.Application.Features.Upload;
 public sealed class InvoiceUploadService : IInvoiceUploadService
 {
     public const string DirectionMismatchErrorCode = "DIRECTION_MISMATCH";
+    public const string PdfFilenameContentMismatchCode = "PDF_FILENAME_CONTENT_MISMATCH";
 
     private readonly IAppDbContext _dbContext;
     private readonly ICurrentUser _currentUser;
@@ -136,6 +137,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         var processed = new List<ProcessedFileItemDto>();
         var skippedDuplicates = new List<SkippedDuplicateItemDto>();
         var seenHashesInBatch = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        var batchXmlFiles = new List<BatchXmlFile>();
 
         foreach (var file in orderedCandidates)
         {
@@ -170,6 +172,11 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     "DUPLICATE_FILE_SKIPPED",
                     existingActiveFile.InvoiceId,
                     sha256));
+                if (file.Kind == DetectedFileKind.Xml)
+                {
+                    batchXmlFiles.Add(new BatchXmlFile(file.FileName, existingActiveFile.InvoiceId));
+                }
+
                 continue;
             }
 
@@ -191,6 +198,11 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     rejected,
                     seenHashesInBatch,
                     cancellationToken);
+
+                if (seenHashesInBatch.TryGetValue(sha256, out var xmlInvoiceId))
+                {
+                    batchXmlFiles.Add(new BatchXmlFile(file.FileName, xmlInvoiceId));
+                }
             }
             else if (file.Kind == DetectedFileKind.Pdf)
             {
@@ -203,6 +215,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     userId,
                     isSingleFileUpload,
                     isReuploadOfArchivedObject,
+                    FindXmlWithSameName(batchXmlFiles, file.FileName),
                     processed,
                     rejected,
                     seenHashesInBatch,
@@ -263,7 +276,13 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             parsed.SerialCode,
             parsed.InvoiceNumber,
             parsed.LookupCode,
-            cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken)
+            ?? await InvoiceAuditPersistenceHelper.FindInvoiceIdentifiedByLookupCodeAsync(
+                _dbContext,
+                company.Id,
+                parsed.LookupCode,
+                hasXml: false,
+                cancellationToken);
 
         if (existing is not null && existing.Direction != direction)
         {
@@ -463,6 +482,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         Guid userId,
         bool isSingleFileUpload,
         bool isReuploadOfArchivedObject,
+        BatchXmlFile? xmlWithSameName,
         List<ProcessedFileItemDto> processed,
         List<RejectedFileItemDto> rejected,
         Dictionary<string, Guid> seenHashesInBatch,
@@ -470,15 +490,21 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
     {
         var pdfExtraction = _pdfParser.Extract(file.Content);
 
-        var existing = await InvoiceAuditPersistenceHelper.FindMatchingActiveInvoiceAsync(
-            _dbContext,
-            companyId,
-            pdfExtraction.SellerTaxCode,
-            pdfExtraction.TemplateCode,
-            pdfExtraction.SerialCode,
-            pdfExtraction.InvoiceNumber,
-            pdfExtraction.LookupCode,
-            cancellationToken: cancellationToken);
+        var existing = await InvoiceAuditPersistenceHelper.FindInvoiceIdentifiedByLookupCodeAsync(
+                _dbContext,
+                companyId,
+                pdfExtraction.LookupCode,
+                hasXml: true,
+                cancellationToken)
+            ?? await InvoiceAuditPersistenceHelper.FindMatchingActiveInvoiceAsync(
+                _dbContext,
+                companyId,
+                pdfExtraction.SellerTaxCode,
+                pdfExtraction.TemplateCode,
+                pdfExtraction.SerialCode,
+                pdfExtraction.InvoiceNumber,
+                pdfExtraction.LookupCode,
+                cancellationToken: cancellationToken);
 
         if (existing is not null && existing.Direction != direction)
         {
@@ -674,6 +700,11 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             throw;
         }
 
+        if (xmlWithSameName is not null && xmlWithSameName.InvoiceId != targetInvoice.Id)
+        {
+            warnings.Add($"{PdfFilenameContentMismatchCode}: {xmlWithSameName.FileName}");
+        }
+
         seenHashesInBatch[sha256] = targetInvoice.Id;
         processed.Add(new ProcessedFileItemDto(
             Filename: file.FileName,
@@ -681,6 +712,16 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             InvoiceId: targetInvoice.Id,
             AuditStatus: targetInvoice.AuditStatus.ToString(),
             Warnings: warnings));
+    }
+
+    private static BatchXmlFile? FindXmlWithSameName(IEnumerable<BatchXmlFile> xmlFiles, string pdfFileName)
+    {
+        var stem = Path.GetFileNameWithoutExtension(pdfFileName);
+        var matches = xmlFiles
+            .Where(xml => string.Equals(Path.GetFileNameWithoutExtension(xml.FileName), stem, StringComparison.OrdinalIgnoreCase))
+            .Take(2)
+            .ToList();
+        return matches.Count == 1 ? matches[0] : null;
     }
 
     private async Task SafeRollbackUploadedObjectAsync(string objectKey)
@@ -737,4 +778,6 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 
         return (_currentUser.CompanyId.Value, _currentUser.UserId.Value);
     }
+
+    private sealed record BatchXmlFile(string FileName, Guid InvoiceId);
 }

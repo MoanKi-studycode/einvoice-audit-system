@@ -834,6 +834,10 @@ export function translateUploadWarning(warning: string): string {
   if (trimmed === 'SCANNED_OR_IMAGE_ONLY_PDF') {
     return 'Tệp PDF dạng ảnh scan không đọc được chữ — cần nhập thông tin hóa đơn thủ công.';
   }
+  if (trimmed.startsWith('PDF_FILENAME_CONTENT_MISMATCH:')) {
+    const xmlName = trimmed.slice('PDF_FILENAME_CONTENT_MISMATCH:'.length).trim();
+    return `Tệp PDF trùng tên với ${xmlName} nhưng nội dung là của một hóa đơn khác, nên KHÔNG được ghép vào hóa đơn đó. Vui lòng kiểm tra lại tệp PDF (có thể bị tráo hoặc đặt nhầm tên).`;
+  }
   if (trimmed === 'PDF_SELLER_TAX_CODE_NOT_FOUND') {
     return 'Không trích xuất được MST người bán từ tệp PDF.';
   }

@@ -20,6 +20,8 @@ internal static class InvoiceAuditPersistenceHelper
     public const string ManualReviewSerialPlaceholder = "MANUAL";
     public const string ManualReviewNumberPrefix = "MR-";
 
+    private const int MinimumIdentifyingLookupCodeLength = 10;
+
     public static string ComputeSha256Hex(byte[] content) =>
         Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
 
@@ -183,6 +185,33 @@ internal static class InvoiceAuditPersistenceHelper
                 templateCode,
                 serialCode,
                 invoiceNumber));
+    }
+
+    public static async Task<Invoice?> FindInvoiceIdentifiedByLookupCodeAsync(
+        IAppDbContext dbContext,
+        Guid companyId,
+        string? lookupCode,
+        bool hasXml,
+        CancellationToken cancellationToken = default)
+    {
+        var trimmedLookup = lookupCode?.Trim() ?? string.Empty;
+        if (trimmedLookup.Length < MinimumIdentifyingLookupCodeLength)
+        {
+            return null;
+        }
+
+        var candidates = await dbContext.Invoices
+            .Include(i => i.Items)
+            .Include(i => i.Files)
+            .Include(i => i.AuditChecks)
+            .Where(i => i.CompanyId == companyId &&
+                        !i.Deleted &&
+                        i.LookupCode == trimmedLookup &&
+                        i.Files.Any(f => !f.Deleted && f.FileType == InvoiceFileType.XML) == hasXml)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+
+        return candidates.Count == 1 ? candidates[0] : null;
     }
 
     public static void ApplyParsedXmlToInvoice(Invoice invoice, XmlAuditResult auditResult, InvoiceDirection? overrideDirection = null)

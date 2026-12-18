@@ -96,6 +96,8 @@
   * Extracts `seller_tax_code`, `serial_code`, `invoice_number`, `total_amount` from PDF text via `PdfPig` + Regex.
   * Compares extracted PDF values against verified XML values.
   * Any mismatch in `total_amount` or `invoice_number` → `check_code = PDF_CROSSCHECK`, `status = FAIL`, overall `audit_status = INVALID` (`PDF_XML_TAMPER_MISMATCH`).
+  * The printed lookup code (`Mã tra cứu`, at least 10 characters, matching exactly one invoice) identifies the invoice before any other key, so a PDF whose number, serial or seller tax code was edited is still compared with its own XML and fails (Issue #59).
+  * A PDF named like an XML of the same batch but belonging to another invoice is not attached to that XML; the upload result reports `PDF_FILENAME_CONTENT_MISMATCH`.
 
 ---
 
