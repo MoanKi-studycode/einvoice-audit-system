@@ -648,6 +648,10 @@ public class InvoiceUploadWorkflowTests
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
 
+        public void ClearTracking()
+        {
+        }
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             if (ThrowOnSaveChanges is not null)

@@ -171,11 +171,14 @@ internal static class InvoiceAuditPersistenceHelper
             return null;
         }
 
-        var candidates = await query
-            .Where(i => i.SellerTaxCode == normSeller)
+        var numberSuffix = NormalizeInvoiceNumberForCompare(invoiceNumber);
+        var candidateKeys = await query
+            .AsNoTracking()
+            .Where(i => i.SellerTaxCode == normSeller && i.InvoiceNumber.Trim().ToUpper().EndsWith(numberSuffix))
+            .Select(i => new { i.Id, i.SellerTaxCode, i.TemplateCode, i.SerialCode, i.InvoiceNumber })
             .ToListAsync(cancellationToken);
 
-        return candidates.FirstOrDefault(candidate =>
+        var match = candidateKeys.FirstOrDefault(candidate =>
             KeysMatch(
                 candidate.SellerTaxCode,
                 candidate.TemplateCode,
@@ -185,6 +188,10 @@ internal static class InvoiceAuditPersistenceHelper
                 templateCode,
                 serialCode,
                 invoiceNumber));
+
+        return match is null
+            ? null
+            : await query.FirstOrDefaultAsync(i => i.Id == match.Id, cancellationToken);
     }
 
     public static async Task<Invoice?> FindInvoiceIdentifiedByLookupCodeAsync(
