@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -109,7 +108,7 @@ public class InvoiceReplacementLifecycleIntegrationTests : IClassFixture<ApiWebA
             client,
             token,
             "invoices.zip",
-            CreateZip(replacementFirst ? entries.Reverse() : entries));
+            ZipFactory.Create(replacementFirst ? entries.Reverse().ToArray() : entries));
 
         response.Processed.Should().HaveCount(2);
         var originalId = response.Processed.Single(p => p.Filename.Contains("00000101", StringComparison.Ordinal)).InvoiceId;
@@ -171,21 +170,6 @@ public class InvoiceReplacementLifecycleIntegrationTests : IClassFixture<ApiWebA
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await db.Invoices.SingleAsync(i => i.Id == invoiceId)).LifecycleStatus = status;
         await db.SaveChangesAsync();
-    }
-
-    private static byte[] CreateZip(IEnumerable<(string Name, byte[] Data)> entries)
-    {
-        using var buffer = new MemoryStream();
-        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var (name, data) in entries)
-            {
-                using var entry = archive.CreateEntry(name).Open();
-                entry.Write(data);
-            }
-        }
-
-        return buffer.ToArray();
     }
 
     private Task<UploadTestTenant> CreateTenantAsync() =>
