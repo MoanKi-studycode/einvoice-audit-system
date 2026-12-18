@@ -16,6 +16,7 @@ namespace EInvoiceAudit.Infrastructure.XmlAudit;
 public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
 {
     public const string MissingInvoiceReferenceErrorCode = "SIGNATURE_MISSING_INVOICE_REFERENCE";
+    public const string MultipleInvoiceDataErrorCode = "SIGNATURE_MULTIPLE_INVOICE_DATA";
     public const string MissingCqtSignatureErrorCode = "CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE";
     public const string MissingCashRegisterCodeErrorCode = "CQT_CODE_MISSING_FOR_CASH_REGISTER";
     public const string SigningTimeMissingErrorCode = "SIGNING_TIME_MISSING";
@@ -123,7 +124,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
             notes.Add(cqtTrust.Code);
         }
 
-        var signatureCheck = BuildSignatureCheck(invoice, context, seller, cqt, cqtTrust, notes);
+        var signatureCheck = BuildSignatureCheck(invoice, context, seller, cqt, cqtTrust, CountInvoiceDataElements(document), notes);
         var signingTimeCheck = BuildSigningTimeCheck(invoice, signingTimeLocation, trustedSigningTimeUtc, seller.Certificate);
         var caChainCheck = _chainValidator.Validate(seller.Certificate, seller.EmbeddedCertificates, trustedSigningTimeUtc);
         var certificateInfo = seller.Certificate is null ? null : BuildCertificateInfo(seller.Certificate);
@@ -201,6 +202,9 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         }
     }
 
+    private static int CountInvoiceDataElements(XmlDocument document) =>
+        document.GetElementsByTagName("*").OfType<XmlElement>().Count(e => e.LocalName == "DLHDon");
+
     private static bool HasInvoiceDataReference(SignedXml signedXml, XmlDocument document, XmlElement? dlhdon)
     {
         var references = signedXml.SignedInfo?.References;
@@ -274,6 +278,7 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
         SignatureElementResult seller,
         SignatureElementResult? cqt,
         CqtCertificateTrustResult? cqtTrust,
+        int invoiceDataCount,
         List<string> notes)
     {
         var details = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -296,6 +301,16 @@ public sealed partial class XmlSignatureVerifier : IXmlSignatureVerifier
                 ? "Seller XML digital signature is INVALID: <SignedInfo> does not reference <DLHDon> (possible XML Signature Wrapping)."
                 : "Seller XML digital signature is INVALID: the invoice content or SigningTime was modified after signing.";
             return AuditCheckResult.Fail(AuditCheckCode.SIGNATURE, message, details);
+        }
+
+        if (invoiceDataCount > 1)
+        {
+            details["errorCode"] = MultipleInvoiceDataErrorCode;
+            details["invoiceDataCount"] = invoiceDataCount.ToString(CultureInfo.InvariantCulture);
+            return AuditCheckResult.Fail(
+                AuditCheckCode.SIGNATURE,
+                $"The XML contains {invoiceDataCount} <DLHDon> elements but the seller signature covers only one of them (possible XML Signature Wrapping).",
+                details);
         }
 
         if (cqt is { IsValid: false })

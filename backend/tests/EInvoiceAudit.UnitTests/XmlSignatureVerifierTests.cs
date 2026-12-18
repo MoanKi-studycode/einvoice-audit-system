@@ -507,6 +507,29 @@ public class XmlSignatureVerifierTests
         result.Notes.Should().NotContain(XmlSignatureVerifier.MissingCashRegisterCodeErrorCode);
     }
 
+    [Theory]
+    [InlineData("</HDon>", "<DLHDon><NDHDon><TToan><TgTTTBSo>1</TgTTTBSo></TToan></NDHDon></DLHDon></HDon>")]
+    [InlineData("</HDon>", "<Khac><DLHDon xmlns=\"urn:other\" /></Khac></HDon>")]
+    [InlineData("</DLieu>", "<HDon><DLHDon /></HDon></DLieu>")]
+    public void Verify_Should_Fail_When_Another_Invoice_Data_Element_Is_Added_Beside_The_Signed_One(string original, string replacement)
+    {
+        var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(wrapInTDiep: true);
+        var xml = System.Text.Encoding.UTF8.GetString(generated.XmlBytes);
+        xml.Split(original).Should().HaveCount(2);
+        var tampered = System.Text.Encoding.UTF8.GetBytes(xml.Replace(original, replacement));
+        var verifier = CreateVerifier(trustedRoots: new[] { generated.RootCa });
+
+        var untouched = verifier.Verify(generated.XmlBytes, _parser.Parse(generated.XmlBytes), SignatureVerificationContext.Empty);
+        var result = verifier.Verify(tampered, _parser.Parse(tampered), SignatureVerificationContext.Empty);
+
+        untouched.Signature.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Signature.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Signature.Details.Should().ContainKey("errorCode")
+            .WhoseValue.Should().Be(XmlSignatureVerifier.MultipleInvoiceDataErrorCode);
+        result.Signature.Details.Should().ContainKey("invoiceDataCount").WhoseValue.Should().Be("2");
+        XmlAuditEngine.ComputeOverallStatus(result.Checks).Should().Be(AuditStatus.INVALID);
+    }
+
     [Fact]
     public void Verify_Coded_NonCashRegister_Invoice_Missing_Mccqt_Only_Should_Warn()
     {

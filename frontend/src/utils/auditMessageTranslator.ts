@@ -339,6 +339,8 @@ function translateSignatureCheck(check: AuditCheckDto, details: AuditDetailsMap)
         return 'Chữ ký số của Cơ quan Thuế (CQT) không hợp lệ: vùng ký không tham chiếu tới dữ liệu hóa đơn gốc (<DLHDon>).';
       }
       return 'Chữ ký số người bán không hợp lệ: vùng ký không bảo vệ nội dung hóa đơn gốc (<DLHDon>), nghi ngờ giả mạo cấu trúc XML.';
+    case 'SIGNATURE_MULTIPLE_INVOICE_DATA':
+      return `Tệp XML chứa ${details.invoiceDataCount ?? 'nhiều'} phần dữ liệu hóa đơn (<DLHDon>) nhưng chữ ký số chỉ bảo vệ một phần. Phần mềm khác có thể đọc nhầm phần không được ký, nghi ngờ giả mạo cấu trúc XML. Đề nghị lấy lại tệp gốc từ người bán hoặc Cổng hóa đơn điện tử.`;
     case 'SIGNER_CERTIFICATE_MISSING':
       return 'Không tìm thấy chứng thư số (X.509) đi kèm trong chữ ký số của người bán.';
     case 'SIGNATURE_INVALID':
