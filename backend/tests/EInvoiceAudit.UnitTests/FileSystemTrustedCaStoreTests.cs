@@ -70,7 +70,7 @@ public sealed class FileSystemTrustedCaStoreTests : IDisposable
         WriteFile("vn-root-ca.cer", _root.Export(X509ContentType.Cert));
 
         var withoutBundle = CreateValidator(CreateStore()).Validate(signerPublic, Array.Empty<X509Certificate2>(), SigningTime);
-        withoutBundle.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.OfflineErrorCode);
+        withoutBundle.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.UnknownIssuerErrorCode);
 
         WriteFile(Path.Combine("certificate-ca", "VendorB.p7b"), Encoding.ASCII.GetBytes(PemPkcs7(_pemBundleIntermediate, _root)));
 

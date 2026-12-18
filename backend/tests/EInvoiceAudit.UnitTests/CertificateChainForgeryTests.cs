@@ -118,7 +118,22 @@ public sealed class CertificateChainForgeryTests : IDisposable
     }
 
     [Fact]
-    public void Intermediate_Missing_From_Store_With_Unknown_Name_Should_Stay_Warning_Unverified_Offline()
+    public void Unknown_Issuer_With_The_Common_Name_Of_A_Trusted_Ca_Should_Be_Pointed_Out()
+    {
+        var commonName = _trustedRoot.GetNameInfo(X509NameType.SimpleName, false);
+        var lookalike = Track(TestPki.CreateRoot($"CN={commonName.ToLowerInvariant()}, O=Attacker, C=VN"));
+        var signer = IssueSigner(lookalike);
+
+        var result = Validate(signer);
+
+        result.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.UnknownIssuerErrorCode);
+        result.Details.Should().ContainKey("unknownIssuer").WhoseValue.Should().Contain("O=Attacker");
+        result.Details.Should().ContainKey("similarTrustedCa").WhoseValue.Should().Be(_trustedRoot.Subject);
+    }
+
+    [Fact]
+    public void Intermediate_Missing_From_Store_With_Unknown_Name_Should_Warn_Unknown_Issuer()
     {
         var unknownVendorCa = Track(TestPki.IssueIntermediate(_trustedRoot, "CN=NewVendor-CA SHA256, O=NewVendor, C=VN"));
         var signer = IssueSigner(unknownVendorCa);
@@ -126,7 +141,9 @@ public sealed class CertificateChainForgeryTests : IDisposable
         var result = Validate(signer);
 
         result.Status.Should().Be(AuditCheckStatus.WARNING);
-        result.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.OfflineErrorCode);
+        result.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.UnknownIssuerErrorCode);
+        result.Details.Should().ContainKey("unknownIssuer").WhoseValue.Should().Contain("NewVendor-CA SHA256");
+        result.Details.Should().NotContainKey("similarTrustedCa");
     }
 
     [Fact]

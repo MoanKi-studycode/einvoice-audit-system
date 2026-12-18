@@ -20,6 +20,7 @@ public interface ICertificateChainValidator
 public sealed class CertificateChainValidator : ICertificateChainValidator
 {
     public const string OfflineErrorCode = "CA_UNVERIFIED_OFFLINE";
+    public const string UnknownIssuerErrorCode = "CA_UNKNOWN_ISSUER";
     public const string InvalidErrorCode = "CA_CHAIN_INVALID";
     public const string RevokedErrorCode = "CA_CERT_REVOKED";
     public const string RevokedAfterSigningErrorCode = "CA_CERT_REVOKED_AFTER_SIGNING";
@@ -277,6 +278,23 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                         ("verificationTimeUtc", verificationTime),
                         ("revocationMode", revocationMode)));
             }
+
+            var similarTrustedCa = FindTrustedCaWithSameCommonName(top, roots.Concat(_trustStore.GetIntermediates()));
+            _logger.LogWarning(
+                "SECURITY: Certificate issuer '{Issuer}' is not in the trusted VN CA store. Signer={Subject}, SimilarTrustedCa={SimilarTrustedCa}.",
+                top.Issuer, signerCertificate.Subject, similarTrustedCa?.Subject);
+
+            return AuditCheckResult.Warning(
+                AuditCheckCode.CA_CHAIN,
+                $"The certificate was issued by '{top.Issuer}', which is not in the trusted Vietnamese CA store, so the signer's identity could not be verified.",
+                Compact(AuditDetails.Of(
+                    ("errorCode", UnknownIssuerErrorCode),
+                    ("unknownIssuer", top.Issuer),
+                    ("similarTrustedCa", similarTrustedCa?.Subject),
+                    ("chainStatus", flags.ToString()),
+                    ("chain", chainPath),
+                    ("verificationTimeUtc", verificationTime),
+                    ("revocationMode", revocationMode))));
         }
 
         return AuditCheckResult.Warning(
@@ -289,6 +307,20 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                 ("verificationTimeUtc", verificationTime),
                 ("revocationMode", revocationMode)));
     }
+
+    private static X509Certificate2? FindTrustedCaWithSameCommonName(
+        X509Certificate2 certificate,
+        IEnumerable<X509Certificate2> trustedCas)
+    {
+        var issuerName = NormalizeCommonName(certificate.GetNameInfo(X509NameType.SimpleName, true));
+        return issuerName.Length == 0
+            ? null
+            : trustedCas.FirstOrDefault(ca =>
+                NormalizeCommonName(ca.GetNameInfo(X509NameType.SimpleName, false)) == issuerName);
+    }
+
+    private static string NormalizeCommonName(string name) =>
+        string.Concat(name.Where(char.IsLetterOrDigit)).ToUpperInvariant();
 
     private static AuditCheckResult IssuerMismatch(
         X500DistinguishedName claimedIssuer,

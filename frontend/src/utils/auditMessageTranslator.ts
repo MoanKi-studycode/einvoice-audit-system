@@ -494,6 +494,14 @@ function translateCaChainCheck(check: AuditCheckDto, details: AuditDetailsMap): 
     return `Chuỗi chứng thư số KHÔNG HỢP LỆ tại thời điểm ký — chứng thư có thể đã bị thu hồi, hết hạn hoặc sai chữ ký CA${statusText}.`;
   }
 
+  if (errorCode === 'CA_UNKNOWN_ISSUER') {
+    const issuerText = details.unknownIssuer ? ` "${details.unknownIssuer}"` : '';
+    const similarText = details.similarTrustedCa
+      ? ` CẢNH BÁO: tên đơn vị cấp trùng với CA "${details.similarTrustedCa}" trong kho nhưng thông tin định danh khác nhau — có dấu hiệu mạo danh.`
+      : '';
+    return `CHƯA XÁC MINH ĐƯỢC NGƯỜI KÝ: chứng thư số do đơn vị${issuerText} cấp, đơn vị này KHÔNG có trong kho CA tin cậy (certs/vn-ca/) của hệ thống.${similarText} Bất kỳ ai cũng có thể tự tạo một CA như vậy, nên chữ ký khớp không chứng minh hóa đơn do người bán phát hành. Không kê khai cho tới khi quản trị viên xác nhận đây là CA được cấp phép và bổ sung chứng thư vào kho, sau đó bấm "Chạy lại hậu kiểm".`;
+  }
+
   if (errorCode === 'CA_UNVERIFIED_OFFLINE') {
     switch (details.reason) {
       case 'SIGNER_CERTIFICATE_MISSING':

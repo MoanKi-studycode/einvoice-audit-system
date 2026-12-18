@@ -56,6 +56,7 @@ Các CA trung gian đã hết hạn vẫn được giữ, vì chuỗi được k
 - Nếu thư mục này chưa có chứng thư CA hoặc máy chủ không thể kết nối tới OCSP/CRL của nhà cung cấp CA:
   - Bước kiểm tra toàn vẹn toán học chữ ký (`SignedXml.CheckSignature`) vẫn chạy độc lập và chính xác.
   - Bước kiểm tra chuỗi tin cậy (`CA_CHAIN`) sẽ ghi nhận trạng thái `WARNING` (`CA_UNVERIFIED_OFFLINE`) thay vì báo lỗi `FAIL` sai lệch.
+- Nếu kho đã có Root nhưng thiếu CA cấp chứng thư cho người bán, kết quả là `WARNING` (`CA_UNKNOWN_ISSUER`) kèm tên đơn vị cấp. Chỉ bổ sung CA vào kho sau khi xác nhận đó là tổ chức được cấp phép, rồi chạy lại hậu kiểm. Nếu tên đơn vị cấp trùng một CA trong kho nhưng thông tin định danh khác, cảnh báo nêu rõ dấu hiệu mạo danh.
 - Ngoại lệ là các trường hợp giả mạo, luôn trả về `FAIL` dù kho thiếu chứng thư hay mất mạng:
   - `CA_UNTRUSTED_ROOT`: chuỗi kết thúc ở một chứng thư tự ký không có trong kho (chứng thư tự cấp, hoặc Root lạ nhúng trong `<X509Data>`).
   - `CA_ISSUER_MISMATCH`: chứng thư ghi đơn vị cấp (hoặc tên Root tự ký) trùng tên một CA trong kho nhưng không được khóa của CA đó ký. Tên được so sánh không phân biệt hoa/thường, khoảng trắng, thứ tự RDN và kiểu mã hóa chuỗi.

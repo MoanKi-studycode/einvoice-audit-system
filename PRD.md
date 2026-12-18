@@ -75,6 +75,7 @@
 * **Edge Cases:**
   * **Household Business 12-digit CCCD vs 10-digit Legacy Tax Code on Cert:** If `NBan/MST` (12 digits) differs from `UID=MST:...` (10 digits) in `cert.Subject`, compare normalized `CN` against `NBan/Ten` (or match `companies.legacy_tax_code`). If matched → `PASS` with informational note `MST_12_TO_10_MAPPED`; otherwise → `FAIL`.
   * **Missing Root CA in `/certs/vn-ca` or OCSP/CRL Offline/Timeout:** If `SignedXml` passed mathematically, set `CA_CHAIN` check to `WARNING` (`CA_UNVERIFIED_OFFLINE`), never `FAIL`.
+  * **Issuer not in the trust store (Issue #64):** when the chain stops at a certificate whose issuer is not in `/certs/vn-ca`, set `WARNING` (`CA_UNKNOWN_ISSUER`) with the issuer name and a message separate from every revocation warning: the signer's identity is unproven, because anyone can create such a CA and leave its certificate out of the file. If the issuer's common name equals a CA in the store but the DN differs, `similarTrustedCa` names that CA and the message points out possible impersonation. `CA_UNVERIFIED_OFFLINE` remains for an empty store, a missing signer certificate or a chain that could not be built.
   * **CA expired after signing and its revocation evidence is no longer published:** `WARNING` (`CA_REVOCATION_EVIDENCE_EXPIRED`) with its own message; it must not tell the user to retry because a retry cannot change the result. Signed CRLs are archived so that later expiries remain provable.
 
 #### UC-06: Accounting Math Rules, Buyer Tax Code & Anti-Duplicate
