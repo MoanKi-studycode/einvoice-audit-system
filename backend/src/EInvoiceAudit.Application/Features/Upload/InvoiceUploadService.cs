@@ -15,6 +15,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
 {
     public const string DirectionMismatchErrorCode = "DIRECTION_MISMATCH";
     public const string FileProcessingFailedErrorCode = "FILE_PROCESSING_FAILED";
+    public const string UnreadablePdfErrorCode = "PDF_UNREADABLE";
     public const string PdfFilenameContentMismatchCode = "PDF_FILENAME_CONTENT_MISMATCH";
 
     private static readonly HashSet<string> SingleFileRejectionCodes = new(StringComparer.Ordinal)
@@ -516,6 +517,17 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         CancellationToken cancellationToken)
     {
         var pdfExtraction = _pdfParser.Extract(file.Content);
+        if (pdfExtraction.IsUnreadable)
+        {
+            const string unreadableMessage = "The PDF is corrupted or is not a real PDF document, so it cannot be opened.";
+            if (isSingleFileUpload)
+            {
+                throw new DomainException(UnreadablePdfErrorCode, unreadableMessage, 400);
+            }
+
+            rejected.Add(new RejectedFileItemDto(file.FileName, UnreadablePdfErrorCode, unreadableMessage));
+            return;
+        }
 
         var existing = await InvoiceAuditPersistenceHelper.FindInvoiceIdentifiedByLookupCodeAsync(
                 _dbContext,

@@ -12,7 +12,8 @@ public sealed record PdfExtractionResult(
     decimal? TotalAmount,
     string? Mccqt,
     string? LookupCode,
-    IReadOnlyList<string> Notes)
+    IReadOnlyList<string> Notes,
+    bool IsUnreadable = false)
 {
     public bool HasPairingKey =>
         !string.IsNullOrWhiteSpace(SellerTaxCode) &&
