@@ -14,6 +14,7 @@ builder.Services.AddControllers()
     })
     .ConfigureApiBehaviorOptions(options =>
     {
+        options.SuppressMapClientErrors = true;
         options.InvalidModelStateResponseFactory = InvalidModelStateProblemFactory.Create;
     });
 builder.Services.AddEndpointsApiExplorer();
@@ -26,6 +27,7 @@ var app = builder.Build();
 
 app.UseTrustedForwardedHeaders();
 app.UseMiddleware<GlobalExceptionMiddleware>();
+app.UseStatusCodePages(StatusCodeProblemWriter.WriteAsync);
 
 if (app.Environment.IsDevelopment())
 {

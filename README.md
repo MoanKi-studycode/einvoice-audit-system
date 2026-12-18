@@ -299,5 +299,5 @@ npm --prefix frontend run build
 
 ### Nguyên tắc bảo mật & Dữ liệu riêng tư
 - **Không commit dữ liệu thật và bí mật:** Các tệp/thư mục `.env`, `.env.local`, `sample-data/` (hóa đơn XML/PDF thật) và khóa bí mật chứng thư (`*.key`, `*.pem`, `*.pfx`, `*.p12`) đều đã được chặn trong `.gitignore`.
-- **Chuẩn hóa xử lý lỗi (RFC 7807):** Toàn bộ lỗi `4xx`/`5xx` trả về định dạng `application/problem+json` có mã lỗi nghiệp vụ rõ ràng và không rò rỉ stack trace ở môi trường Production.
+- **Chuẩn hóa xử lý lỗi (RFC 7807):** Toàn bộ lỗi `4xx`/`5xx` trả về định dạng `application/problem+json` có mã lỗi nghiệp vụ rõ ràng (kể cả `404` sai đường dẫn, `405` và `415` phát sinh trước khi vào Controller) và không rò rỉ stack trace ở môi trường Production.
 - **Tối thiểu hóa dữ liệu ra ngoài:** Không gửi tệp hóa đơn, số tiền hay thông tin người mua tới bất kỳ dịch vụ bên thứ ba nào (VietQR chỉ nhận duy nhất chuỗi MST cần tra cứu).
