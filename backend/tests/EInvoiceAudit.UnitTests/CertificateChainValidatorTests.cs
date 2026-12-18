@@ -101,7 +101,7 @@ public sealed class CertificateChainValidatorTests
     }
 
     [Fact]
-    public void Untrusted_Root_Should_Warn_Unverified_Offline_Not_Pass()
+    public void Issuer_Missing_From_The_Store_Should_Warn_Unknown_Issuer_Not_Pass()
     {
         using var pki = TestPki.Create($"http://127.0.0.1:1/{Guid.NewGuid():N}/root.crl");
         using var otherPki = TestPki.Create($"http://127.0.0.1:1/{Guid.NewGuid():N}/root.crl");
@@ -111,7 +111,7 @@ public sealed class CertificateChainValidatorTests
 
         result.Status.Should().Be(AuditCheckStatus.WARNING);
         result.Details.Should().ContainKey("errorCode")
-            .WhoseValue.Should().Be(CertificateChainValidator.OfflineErrorCode);
+            .WhoseValue.Should().Be(CertificateChainValidator.UnknownIssuerErrorCode);
     }
 
     [Fact]
