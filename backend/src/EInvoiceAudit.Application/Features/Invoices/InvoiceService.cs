@@ -125,7 +125,7 @@ public sealed class InvoiceService : IInvoiceService
                 .ThenByDescending(i => i.CreatedDate);
 
         var rows = await orderedQuery
-            .Skip((page - 1) * pageSize)
+            .Skip(Paging.Offset(page, pageSize))
             .Take(pageSize)
             .Select(i => new
             {

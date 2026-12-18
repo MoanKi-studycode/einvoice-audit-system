@@ -325,7 +325,7 @@ public sealed class AdminService : IAdminService
         var logs = await baseQuery
             .OrderByDescending(l => l.CreatedAt)
             .ThenByDescending(l => l.Id)
-            .Skip((page - 1) * pageSize)
+            .Skip(Paging.Offset(page, pageSize))
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
