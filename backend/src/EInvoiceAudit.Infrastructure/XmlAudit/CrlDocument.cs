@@ -1,4 +1,5 @@
 using System.Formats.Asn1;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -44,6 +45,7 @@ internal sealed class CrlDocument
     public ReadOnlyMemory<byte> Issuer { get; }
     public DateTimeOffset ThisUpdate { get; }
     public DateTimeOffset? NextUpdate { get; }
+    public BigInteger? CrlNumber { get; private set; }
     public bool IsDelta { get; private set; }
     public bool HasUnsupportedCriticalExtension { get; private set; }
     public bool OnlyUserCertificates { get; private set; }
@@ -181,6 +183,8 @@ internal sealed class CrlDocument
             switch (oid)
             {
                 case CrlNumberOid:
+                    CrlNumber = new AsnReader(value, AsnEncodingRules.BER).ReadInteger();
+                    break;
                 case AuthorityKeyIdentifierOid:
                     break;
                 case DeltaCrlIndicatorOid:

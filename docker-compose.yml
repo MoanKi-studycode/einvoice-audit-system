@@ -65,6 +65,8 @@ services:
       VIETQR_API_BASE_URL: ${VIETQR_API_BASE_URL:-https://api.vietqr.io/v2/business}
       VIETQR_TIMEOUT_SECONDS: ${VIETQR_TIMEOUT_SECONDS:-5}
       VN_CA_CERTS_PATH: ${VN_CA_CERTS_PATH:-/app/certs/vn-ca}
+      CA_CRL_PINNED_PATH: ${CA_CRL_PINNED_PATH:-/app/certs/crl}
+      CA_CRL_ARCHIVE_PATH: ${CA_CRL_ARCHIVE_PATH:-/app/data/crl-archive}
       CQT_CA_CERTS_PATH: ${CQT_CA_CERTS_PATH:-/app/certs/cqt-ca}
       CQT_SIGNER_NAMES: ${CQT_SIGNER_NAMES:-Tổng cục Thuế;Cục Thuế}
       CA_REVOCATION_MODE: ${CA_REVOCATION_MODE:-Online}
@@ -89,6 +91,8 @@ services:
     volumes:
       - ./certs/vn-ca:/app/certs/vn-ca:ro
       - ./certs/cqt-ca:/app/certs/cqt-ca:ro
+      - ./certs/crl:/app/certs/crl:ro
+      - crl_archive:/app/data/crl-archive
     networks:
       - default
       - edge
@@ -116,3 +120,4 @@ networks:
 volumes:
   postgres_data:
   minio_data:
+  crl_archive:

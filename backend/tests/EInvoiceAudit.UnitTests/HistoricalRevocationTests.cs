@@ -353,11 +353,230 @@ public sealed class HistoricalRevocationTests
         source.OcspRequests.Should().Be(0);
     }
 
+    [Fact]
+    public void Crl_Issued_After_Expiry_Should_Report_Evidence_Expired_Instead_Of_Unreachable_Server()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-2), nextUpdate: Now.AddDays(180), number: 29);
+
+        var result = Validate(pki, source);
+
+        result.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Message.Should().NotContain("unreachable");
+        result.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be("CA_REVOCATION_EVIDENCE_EXPIRED");
+        result.Details.Should().ContainKey("revocationCheck").WhoseValue.Should().Be("INCONCLUSIVE");
+    }
+
+    [Fact]
+    public void Unusable_Crl_Should_Not_Be_Reported_As_Unreachable_Server()
+    {
+        using var pki = HistoricalPki.Create();
+        using var impostor = HistoricalPki.CreateImpostorCa(pki.Root.SubjectName);
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = new CertificateRevocationListBuilder().Build(
+            impostor, BigInteger.One, Now.AddDays(30), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1, Now.AddDays(-60));
+
+        var result = Validate(pki, source);
+
+        result.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Message.Should().NotContain("unreachable");
+        result.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.RevocationUnknownErrorCode);
+        result.Details.Should().ContainKey("revocationCheck").WhoseValue.Should().Be("INCONCLUSIVE");
+    }
+
+    [Fact]
+    public void First_Crl_After_Expiry_Should_Pass_When_Its_Predecessor_Is_Archived()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        var archive = new InMemoryCrlArchive(pki.BuildRootCrl(thisUpdate: Now.AddDays(-180), nextUpdate: Now.AddDays(4), number: 28));
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-2), nextUpdate: Now.AddDays(180), number: 29);
+
+        var result = Validate(pki, source, archive: archive);
+
+        result.Status.Should().Be(AuditCheckStatus.PASS);
+        result.Details.Should().ContainKey("revocationCheck").WhoseValue.Should().Be(CertificateChainValidator.RevocationCheckVerified);
+    }
+
+    [Fact]
+    public void Archived_First_Crl_After_Expiry_Should_Still_Pass_When_Newer_Crl_Is_Published()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        var archive = new InMemoryCrlArchive(
+            pki.BuildRootCrl(thisUpdate: Now.AddDays(-180), nextUpdate: Now.AddDays(-2), number: 28),
+            pki.BuildRootCrl(thisUpdate: Now.AddDays(-4), nextUpdate: Now.AddDays(-2), number: 29));
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-1), nextUpdate: Now.AddDays(180), number: 30);
+
+        Validate(pki, source, archive: archive).Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void Archived_Crl_Issued_Between_Signing_And_Expiry_Should_Pass()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        var archive = new InMemoryCrlArchive(pki.BuildRootCrl(thisUpdate: SigningTime.AddDays(5), nextUpdate: Now.AddDays(-1), number: 20));
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-1), nextUpdate: Now.AddDays(180), number: 29);
+
+        Validate(pki, source, archive: archive).Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void Missing_Crl_Number_Between_Archive_And_Current_Should_Not_Pass()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        var archive = new InMemoryCrlArchive(pki.BuildRootCrl(thisUpdate: Now.AddDays(-180), nextUpdate: Now.AddDays(4), number: 27));
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-2), nextUpdate: Now.AddDays(180), number: 29);
+
+        var result = Validate(pki, source, archive: archive);
+
+        result.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be("CA_REVOCATION_EVIDENCE_EXPIRED");
+    }
+
+    [Fact]
+    public void Archived_Crl_Signed_By_Impostor_Should_Be_Ignored()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        using var impostor = HistoricalPki.CreateImpostorCa(pki.Root.SubjectName);
+        var archive = new InMemoryCrlArchive(new CertificateRevocationListBuilder().Build(
+            impostor, 28, Now.AddDays(4), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1, Now.AddDays(-180)));
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-2), nextUpdate: Now.AddDays(180), number: 29);
+
+        Validate(pki, source, archive: archive).Status.Should().Be(AuditCheckStatus.WARNING);
+    }
+
+    [Fact]
+    public void Archived_Crl_Listing_The_Expired_Ca_Should_Fail()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        var archive = new InMemoryCrlArchive(pki.BuildRootCrl(
+            thisUpdate: Now.AddDays(-180), nextUpdate: Now.AddDays(4),
+            revokedSerial: pki.Intermediate.SerialNumberBytes.ToArray(), revokedAt: Now.AddDays(-200), number: 28));
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-2), nextUpdate: Now.AddDays(180), number: 29);
+
+        var result = Validate(pki, source, archive: archive);
+
+        result.Status.Should().Be(AuditCheckStatus.FAIL);
+        result.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.RevokedErrorCode);
+    }
+
+    [Fact]
+    public void Only_Verified_Ca_Crls_Should_Be_Archived_And_Survive_A_Restart()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"crl-archive-{Guid.NewGuid():N}");
+        try
+        {
+            using var pki = HistoricalPki.Create();
+            var source = new FakeRevocationDataSource();
+            source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+            source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-60), nextUpdate: Now.AddDays(30), number: 28);
+
+            Validate(pki, source, archive: FileArchive(directory)).Status.Should().Be(AuditCheckStatus.PASS);
+            Validate(pki, source, archive: FileArchive(directory)).Status.Should().Be(AuditCheckStatus.PASS);
+
+            Directory.EnumerateFiles(directory).Should().ContainSingle();
+            FileArchive(directory).Find(pki.Root.SubjectName).Should().ContainSingle()
+                .Which.Should().Equal(source.Crls[pki.RootCrlUrl]);
+            FileArchive(directory).Find(pki.Intermediate.SubjectName).Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Unwritable_Archive_Should_Not_Break_The_Check()
+    {
+        using var pki = HistoricalPki.Create();
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-60), nextUpdate: Now.AddDays(30));
+
+        Validate(pki, source, archive: FileArchive("/proc/crl-archive")).Status.Should().Be(AuditCheckStatus.PASS);
+    }
+
+    [Fact]
+    public void Repository_Should_Pin_A_Genuine_Root_Crl_For_The_Next_Expiring_Cas()
+    {
+        var root = RepositoryCertificate("vn-root-ca.cer");
+        var pinned = RepositoryArchive().Find(root.SubjectName).Should().ContainSingle().Subject;
+        CertificateRevocationListBuilder.Load(pinned, out var number);
+        number.Should().Be(new BigInteger(29));
+
+        var evidence = CheckAgainstPinnedCrl(RepositoryCertificate("fpt-ca-rs.cer"), root, pinned);
+
+        evidence.Status.Should().Be(RevocationStatus.Good);
+        evidence.EvidenceTimeUtc.Should().Be(new DateTimeOffset(2026, 12, 16, 8, 58, 30, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void Pinned_Root_Crl_Alone_Should_Not_Prove_The_Already_Expired_Misa_Ca()
+    {
+        var root = RepositoryCertificate("vn-root-ca.cer");
+        var pinned = RepositoryArchive().Find(root.SubjectName).Should().ContainSingle().Subject;
+
+        var evidence = CheckAgainstPinnedCrl(RepositoryCertificate("misa-ca-rs.cer"), root, pinned);
+
+        evidence.Status.Should().Be(RevocationStatus.Unknown);
+        evidence.Reason.Should().Be(HistoricalRevocationChecker.CrlExpiredCertificateRemovedReason);
+    }
+
+    private static RevocationEvidence CheckAgainstPinnedCrl(X509Certificate2 certificate, X509Certificate2 root, byte[] pinned)
+    {
+        var source = new FakeRevocationDataSource();
+        source.Crls["https://rootca.gov.vn/crl/vnrca256.crl"] = pinned;
+        var checker = new HistoricalRevocationChecker(
+            source,
+            RepositoryArchive(),
+            Options.Create(new SignatureVerifierOptions()),
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 19, 0, 0, 0, TimeSpan.Zero)),
+            NullLogger<HistoricalRevocationChecker>.Instance);
+        return checker.Check(certificate, root, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero));
+    }
+
+    private static X509Certificate2 RepositoryCertificate(string file) =>
+        FileSystemTrustedCaStore.ReadCertificates(File.ReadAllBytes(Path.Combine(RepositoryFiles.Root, $"certs/vn-ca/{file}")))[0];
+
+    private static FileSystemCrlArchive RepositoryArchive() =>
+        new(
+            Options.Create(new SignatureVerifierOptions { PinnedCrlsPath = Path.Combine(RepositoryFiles.Root, "certs/crl"), CrlArchivePath = string.Empty }),
+            NullLogger<FileSystemCrlArchive>.Instance);
+
+    private sealed class FixedTimeProvider : TimeProvider
+    {
+        private readonly DateTimeOffset _now;
+
+        public FixedTimeProvider(DateTimeOffset now) => _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+    }
+
+    private static FileSystemCrlArchive FileArchive(string directory) =>
+        new(
+            Options.Create(new SignatureVerifierOptions { PinnedCrlsPath = string.Empty, CrlArchivePath = directory }),
+            NullLogger<FileSystemCrlArchive>.Instance);
+
     private static AuditCheckResultView Validate(
         HistoricalPki pki,
         FakeRevocationDataSource source,
         X509RevocationMode mode = X509RevocationMode.Online,
-        X509Certificate2? leaf = null)
+        X509Certificate2? leaf = null,
+        ICrlArchive? archive = null)
     {
         var options = Options.Create(new SignatureVerifierOptions
         {
@@ -367,17 +586,17 @@ public sealed class HistoricalRevocationTests
             DisableCertificateDownloads = true
         });
         var checker = new HistoricalRevocationChecker(
-            source, options, TimeProvider.System, NullLogger<HistoricalRevocationChecker>.Instance);
+            source, archive ?? new InMemoryCrlArchive(), options, TimeProvider.System, NullLogger<HistoricalRevocationChecker>.Instance);
         var validator = new CertificateChainValidator(
             new RootOnlyTrustStore(pki.Root), options, checker, NullLogger<CertificateChainValidator>.Instance);
 
         var result = validator.Validate(leaf ?? pki.Leaf, new[] { pki.Intermediate }, SigningTime);
-        return new AuditCheckResultView(result.Status, result.Details ?? new Dictionary<string, string?>());
+        return new AuditCheckResultView(result.Status, result.Message, result.Details ?? new Dictionary<string, string?>());
     }
 
     private static byte[] ToPem(byte[] der) => Encoding.ASCII.GetBytes(PemEncoding.WriteString("X509 CRL", der));
 
-    private sealed record AuditCheckResultView(AuditCheckStatus Status, IReadOnlyDictionary<string, string?> Details);
+    private sealed record AuditCheckResultView(AuditCheckStatus Status, string Message, IReadOnlyDictionary<string, string?> Details);
 
     private sealed class RootOnlyTrustStore : ITrustedCaStore
     {
@@ -388,6 +607,19 @@ public sealed class HistoricalRevocationTests
         public string SourcePath => "in-memory-historical-ca";
         public IReadOnlyList<X509Certificate2> GetRoots() => _roots;
         public IReadOnlyList<X509Certificate2> GetIntermediates() => Array.Empty<X509Certificate2>();
+    }
+
+    private sealed class InMemoryCrlArchive : ICrlArchive
+    {
+        private readonly byte[][] _crls;
+
+        public InMemoryCrlArchive(params byte[][] crls) => _crls = crls;
+
+        public IReadOnlyList<byte[]> Find(X500DistinguishedName issuer) => _crls;
+
+        public void Store(X500DistinguishedName issuer, BigInteger crlNumber, byte[] crl)
+        {
+        }
     }
 
     private sealed class FakeRevocationDataSource : IRevocationDataSource
@@ -443,7 +675,9 @@ public sealed class HistoricalRevocationTests
         public string RootCrlUrl { get; }
         public string IntermediateCrlUrl { get; }
 
-        public static HistoricalPki Create()
+        public static HistoricalPki CreateWithExpiredIntermediate() => Create(Now.AddDays(-5));
+
+        public static HistoricalPki Create(DateTimeOffset? intermediateNotAfter = null)
         {
             var id = Guid.NewGuid().ToString("N");
             var rootCrlUrl = $"https://rootca.revocation.test/{id}/root.crl";
@@ -467,7 +701,7 @@ public sealed class HistoricalRevocationTests
             intermediateReq.CertificateExtensions.Add(intermediateSki);
             intermediateReq.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromSubjectKeyIdentifier(rootSki));
             intermediateReq.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(new[] { rootCrlUrl }));
-            using var intermediatePublic = intermediateReq.Create(rootWithKey, Now.AddDays(-1500), Now.AddDays(1500), NewSerial());
+            using var intermediatePublic = intermediateReq.Create(rootWithKey, Now.AddDays(-1500), intermediateNotAfter ?? Now.AddDays(1500), NewSerial());
             var intermediateWithKey = intermediatePublic.CopyWithPrivateKey(intermediateKey);
 
             using var leafKey = RSA.Create(2048);
@@ -539,8 +773,9 @@ public sealed class HistoricalRevocationTests
             DateTimeOffset thisUpdate,
             DateTimeOffset nextUpdate,
             byte[]? revokedSerial = null,
-            DateTimeOffset? revokedAt = null) =>
-            BuildCrl(RootWithKey, thisUpdate, nextUpdate, revokedSerial, revokedAt);
+            DateTimeOffset? revokedAt = null,
+            long? number = null) =>
+            BuildCrl(RootWithKey, thisUpdate, nextUpdate, revokedSerial, revokedAt, number);
 
         public void Dispose()
         {
@@ -556,7 +791,8 @@ public sealed class HistoricalRevocationTests
             DateTimeOffset thisUpdate,
             DateTimeOffset nextUpdate,
             byte[]? revokedSerial,
-            DateTimeOffset? revokedAt)
+            DateTimeOffset? revokedAt,
+            long? number = null)
         {
             var builder = new CertificateRevocationListBuilder();
             builder.AddEntry(NewSerial(), thisUpdate.AddDays(-3), X509RevocationReason.Superseded);
@@ -567,7 +803,7 @@ public sealed class HistoricalRevocationTests
 
             return builder.Build(
                 issuer,
-                new BigInteger(Random.Shared.NextInt64(1, long.MaxValue)),
+                new BigInteger(number ?? Random.Shared.NextInt64(1, long.MaxValue)),
                 nextUpdate,
                 HashAlgorithmName.SHA256,
                 RSASignaturePadding.Pkcs1,

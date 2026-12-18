@@ -24,6 +24,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
     public const string RevokedErrorCode = "CA_CERT_REVOKED";
     public const string RevokedAfterSigningErrorCode = "CA_CERT_REVOKED_AFTER_SIGNING";
     public const string RevocationUnknownErrorCode = "CA_REVOCATION_UNKNOWN";
+    public const string RevocationEvidenceExpiredErrorCode = "CA_REVOCATION_EVIDENCE_EXPIRED";
     public const string RevocationNotCheckedErrorCode = "CA_REVOCATION_NOT_CHECKED";
     public const string UntrustedRootErrorCode = "CA_UNTRUSTED_ROOT";
     public const string IssuerMismatchErrorCode = "CA_ISSUER_MISMATCH";
@@ -32,6 +33,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
     public const string RevocationCheckRevoked = "REVOKED";
     public const string RevocationCheckRevokedAfterSigning = "REVOKED_AFTER_SIGNING";
     public const string RevocationCheckUnavailable = "UNAVAILABLE";
+    public const string RevocationCheckInconclusive = "INCONCLUSIVE";
     public const string RevocationCheckDisabled = "DISABLED_BY_CONFIG";
 
     internal const X509ChainStatusFlags HardFailureFlags =
@@ -227,16 +229,22 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
             (flags & ~RevocationUnknownFlags) == X509ChainStatusFlags.NoError &&
             endsAtTrustedRoot)
         {
+            var gap = historical?.Gap ?? RevocationGap.Unreachable;
             return AuditCheckResult.Warning(
                 AuditCheckCode.CA_CHAIN,
-                "Certificate chain is trusted by the Vietnamese CA trust store at signing time, but the certificate revocation status could not be verified (OCSP/CRL server unreachable).",
+                "Certificate chain is trusted by the Vietnamese CA trust store at signing time, but " + gap switch
+                {
+                    RevocationGap.EvidenceExpired => "a certificate in the chain has since expired and the issuing CA no longer publishes revocation data that proves its status at signing time.",
+                    RevocationGap.Unusable => "the issuing CA does not provide revocation data (OCSP/CRL) that can be used to verify the certificate.",
+                    _ => "the certificate revocation status could not be verified (OCSP/CRL server unreachable)."
+                },
                 Compact(AuditDetails.Of(
-                    ("errorCode", RevocationUnknownErrorCode),
+                    ("errorCode", gap == RevocationGap.EvidenceExpired ? RevocationEvidenceExpiredErrorCode : RevocationUnknownErrorCode),
                     ("chainStatus", flags.ToString()),
                     ("chain", chainPath),
                     ("verificationTimeUtc", verificationTime),
                     ("revocationMode", revocationMode),
-                    ("revocationCheck", RevocationCheckUnavailable),
+                    ("revocationCheck", gap == RevocationGap.Unreachable ? RevocationCheckUnavailable : RevocationCheckInconclusive),
                     ("revocationEvidence", historical?.Summary))));
         }
 
@@ -328,6 +336,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
         RevocationEvidence? revokedEvidence = null;
         RevocationEvidence? revokedAfterSigning = null;
         var summary = new List<string>();
+        var unknownReasons = new List<string>();
 
         for (var i = 0; i < elements.Count; i++)
         {
@@ -376,6 +385,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     break;
                 default:
                     effective |= elementRevocation & RevocationUnknownFlags;
+                    unknownReasons.AddRange(evidence.Reason.Split(';'));
                     break;
             }
         }
@@ -389,7 +399,22 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
             effective,
             revokedEvidence,
             revokedAfterSigning,
+            ClassifyGap(unknownReasons),
             summary.Count == 0 ? null : string.Join(" | ", summary));
+    }
+
+    private static RevocationGap ClassifyGap(IReadOnlyCollection<string> reasons)
+    {
+        if (reasons.Count == 0 ||
+            reasons.Any(r => r is HistoricalRevocationChecker.CrlUnavailableReason or HistoricalRevocationChecker.OcspUnavailableReason))
+        {
+            return RevocationGap.Unreachable;
+        }
+
+        return reasons.All(r => r is HistoricalRevocationChecker.CrlExpiredCertificateRemovedReason
+            or HistoricalRevocationChecker.OcspExpiredCertificateReason)
+            ? RevocationGap.EvidenceExpired
+            : RevocationGap.Unusable;
     }
 
     private static string Describe(X509Certificate2 certificate, RevocationEvidence evidence)
@@ -410,6 +435,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
     private static IHistoricalRevocationChecker CreateDefaultHistoricalRevocationChecker(IOptions<SignatureVerifierOptions> options) =>
         new HistoricalRevocationChecker(
             new HttpRevocationDataSource(NullLogger<HttpRevocationDataSource>.Instance),
+            new FileSystemCrlArchive(options, NullLogger<FileSystemCrlArchive>.Instance),
             options,
             TimeProvider.System,
             NullLogger<HistoricalRevocationChecker>.Instance);
@@ -421,5 +447,13 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
         X509ChainStatusFlags EffectiveFlags,
         RevocationEvidence? RevokedEvidence,
         RevocationEvidence? RevokedAfterSigning,
+        RevocationGap Gap,
         string? Summary);
+
+    private enum RevocationGap
+    {
+        Unreachable,
+        Unusable,
+        EvidenceExpired
+    }
 }
