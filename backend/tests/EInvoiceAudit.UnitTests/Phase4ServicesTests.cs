@@ -528,6 +528,10 @@ public class Phase4ServicesTests
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
 
+        public void ClearTracking()
+        {
+        }
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
 
         public Task<TResult> ExecuteInTransactionAsync<TResult>(

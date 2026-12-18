@@ -142,6 +142,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         foreach (var file in orderedCandidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            _dbContext.ClearTracking();
 
             var sha256 = InvoiceAuditPersistenceHelper.ComputeSha256Hex(file.Content);
 

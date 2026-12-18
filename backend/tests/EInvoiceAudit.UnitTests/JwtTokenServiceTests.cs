@@ -167,6 +167,10 @@ public class JwtTokenServiceTests
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens =>
             new InMemoryDbSet<RevokedRefreshToken>(RevokedRefreshTokensList);
 
+        public void ClearTracking()
+        {
+        }
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => Task.FromResult(1);
 
         public Task<TResult> ExecuteInTransactionAsync<TResult>(

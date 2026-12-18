@@ -25,6 +25,8 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<RevokedRefreshToken> RevokedRefreshTokens => Set<RevokedRefreshToken>();
     public DbSet<LoginThrottle> LoginThrottles => Set<LoginThrottle>();
 
+    public void ClearTracking() => ChangeTracker.Clear();
+
     public async Task<TResult> ExecuteInTransactionAsync<TResult>(
         Func<CancellationToken, Task<TResult>> operation,
         CancellationToken cancellationToken = default)
