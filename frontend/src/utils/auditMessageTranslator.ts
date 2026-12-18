@@ -965,6 +965,12 @@ export function translateUploadRejectedFile(item: RejectedFileItemDto): Translat
         codeLabel: 'Quá nhiều tệp trong ZIP',
         message: 'Số lượng tệp trong gói ZIP vượt quá giới hạn cho phép (tối đa 200 tệp).',
       };
+    case 'INVOICE_AMOUNT_OUT_OF_RANGE':
+      return {
+        codeLabel: 'Giá trị quá lớn',
+        message:
+          'Số tiền, số lượng, thuế suất hoặc tỷ giá trong tệp XML lớn bất thường, vượt quá mức hệ thống lưu được. Vui lòng kiểm tra lại tệp gốc.',
+      };
     case 'INVALID_INVOICE_XML':
       return {
         codeLabel: 'XML không hợp lệ',

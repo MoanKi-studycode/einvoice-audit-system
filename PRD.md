@@ -52,6 +52,7 @@
   * Locates `<HDon>` node whether it is document root or nested under `<TDiep><DLieu><HDon>`.
   * Extracts `TTChung` (`PBan`, `THDon`, `KHMSHDon`, `KHHDon`, `SHDon`, `NLap`, `DVTTe`, `TGia`, `TTHDLQuan`), `NBan`, `NMua`, `DSHHDVu`, `TToan`, `MCCQT`, `DLQRCode`.
   * Parses all monetary numbers as `decimal` (`CultureInfo.InvariantCulture`).
+  * **Numeric range (Issue #62):** every parsed number must fit its database column: amounts `numeric(18,2)`, quantities `numeric(18,6)`, `TGia` `numeric(18,4)`, VAT rate at most `1000%`; so must totals derived from line items and totals converted to VND. Anything larger is rejected with `400 INVOICE_AMOUNT_OUT_OF_RANGE` before it is stored.
 
 #### UC-04: XML Digital Signature Verification (`SignedXml`)
 * **Acceptance Criteria:**

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Xml;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
@@ -8,7 +9,7 @@ using static EInvoiceAudit.Infrastructure.XmlAudit.XmlNodeHelpers;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-public sealed class XmlInvoiceParser : IXmlInvoiceParser
+public sealed partial class XmlInvoiceParser : IXmlInvoiceParser
 {
     private const NumberStyles DecimalStyles =
         NumberStyles.AllowLeadingWhite |
@@ -18,6 +19,9 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
         NumberStyles.AllowExponent;
 
     private static readonly string[] DateFormats = { "yyyy-MM-dd", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-ddTHH:mm:ssK", "dd/MM/yyyy" };
+
+    [GeneratedRegex(@"^[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex NumberRegex();
 
     public ParsedInvoice Parse(byte[] xmlContent)
     {
@@ -77,7 +81,7 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
             InvoiceNumber: invoiceNumber,
             IssueDate: issueDate,
             CurrencyCode: VndCurrencyConverter.NormalizeCurrencyCode(Text(ttchung, "DVTTe")),
-            ExchangeRate: Decimal(ttchung, "TGia", warnings),
+            ExchangeRate: Decimal(ttchung, "TGia", warnings, NumericLimits.MaxExchangeRate),
             LookupCode: dlhdon.GetAttribute("Id") is { Length: > 0 } id ? id : null,
             Mccqt: Text(hdon, "MCCQT"),
             QrCodeData: Text(hdon, "DLQRCode"),
@@ -125,11 +129,11 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
                 ItemCode: Text(hhdvu, "MHHDVu"),
                 ItemName: name ?? string.Empty,
                 Unit: Text(hhdvu, "DVTinh"),
-                Quantity: Decimal(hhdvu, "SLuong", warnings),
+                Quantity: Decimal(hhdvu, "SLuong", warnings, NumericLimits.MaxQuantity),
                 UnitPrice: Decimal(hhdvu, "DGia", warnings),
                 DiscountRate: Decimal(hhdvu, "TLCKhau", warnings),
                 DiscountAmount: Decimal(hhdvu, "STCKhau", warnings),
-                VatRate: Text(hhdvu, "TSuat"),
+                VatRate: VatRate(hhdvu),
                 VatAmount: Decimal(hhdvu, "TThue", warnings),
                 LineTotal: Decimal(hhdvu, "ThTien", warnings)));
         }
@@ -143,7 +147,7 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
         foreach (var ltsuat in Children(thttltsuat, "LTSuat"))
         {
             summaries.Add(new ParsedVatRateSummary(
-                VatRate: Text(ltsuat, "TSuat"),
+                VatRate: VatRate(ltsuat),
                 TaxableAmount: Decimal(ltsuat, "ThTien", warnings),
                 VatAmount: Decimal(ltsuat, "TThue", warnings)));
         }
@@ -168,7 +172,19 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
             Note: Text(tthdlquan, "GChu"));
     }
 
-    private static decimal? Decimal(XmlNode? parent, string localName, List<string> warnings)
+    private static string? VatRate(XmlNode parent)
+    {
+        var raw = Text(parent, "TSuat");
+        return MathRuleEngine.TryParseVatRate(raw, out var rate) && rate * 100m > NumericLimits.MaxVatPercent
+            ? throw NumericLimits.OutOfRange("<TSuat>")
+            : raw;
+    }
+
+    private static decimal? Decimal(
+        XmlNode? parent,
+        string localName,
+        List<string> warnings,
+        decimal limit = NumericLimits.MaxAmount)
     {
         var raw = Text(parent, localName);
         if (raw is null)
@@ -177,7 +193,15 @@ public sealed class XmlInvoiceParser : IXmlInvoiceParser
         }
 
         var value = ParseDecimal(raw);
-        if (value is null)
+        if (value is { } number)
+        {
+            NumericLimits.EnsureStorable(number, limit, $"<{localName}>");
+        }
+        else if (NumberRegex().IsMatch(raw.Trim()))
+        {
+            throw NumericLimits.OutOfRange($"<{localName}>");
+        }
+        else
         {
             warnings.Add($"INVALID_DECIMAL: <{localName}>='{raw}'");
         }
