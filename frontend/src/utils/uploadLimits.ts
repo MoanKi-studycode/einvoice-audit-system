@@ -23,6 +23,14 @@ export interface SelectedFilesCheck {
   exceedsBatchFileCount: boolean;
 }
 
+function isZipFile(fileName: string): boolean {
+  return fileName.toLowerCase().endsWith('.zip');
+}
+
+export function maxMegabytesFor(fileName: string, limits: UploadLimitsDto): number {
+  return isZipFile(fileName) ? limits.maxZipUncompressedMegabytes : limits.maxFileMegabytes;
+}
+
 export function checkSelectedFiles(
   files: ReadonlyArray<{ name: string; size: number }>,
   limits: UploadLimitsDto,
@@ -33,7 +41,7 @@ export function checkSelectedFiles(
   return {
     totalBytes,
     estimatedRequestBytes,
-    oversizedFiles: files.filter((file) => file.size > limits.maxFileMegabytes * BYTES_PER_MB).map((file) => file.name),
+    oversizedFiles: files.filter((file) => file.size > maxMegabytesFor(file.name, limits) * BYTES_PER_MB).map((file) => file.name),
     exceedsRequestLimit: estimatedRequestBytes > limits.maxRequestMegabytes * BYTES_PER_MB,
     exceedsBatchFileCount: files.length > limits.maxBatchFiles,
   };
@@ -47,7 +55,7 @@ export function describeUploadLimits(limits: UploadLimitsDto): string {
   return (
     `Mỗi lần tải lên tối đa ${limits.maxRequestMegabytes} MB tổng dung lượng gửi đi và ${limits.maxBatchFiles} tệp ` +
     `(kể cả tệp bên trong ZIP), tổng sau giải nén tối đa ${limits.maxBatchUncompressedMegabytes} MB. ` +
-    `Mỗi tệp tối đa ${limits.maxFileMegabytes} MB; mỗi gói ZIP tối đa ${limits.maxZipUncompressedMegabytes} MB sau giải nén ` +
+    `Mỗi tệp XML/PDF (kể cả tệp bên trong ZIP) tối đa ${limits.maxFileMegabytes} MB; mỗi gói ZIP tối đa ${limits.maxZipUncompressedMegabytes} MB sau giải nén ` +
     `và ${limits.maxZipEntries} tệp bên trong.`
   );
 }

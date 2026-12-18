@@ -73,7 +73,7 @@ export function UploadDropzonePage() {
   }
   if (selection.oversizedFiles.length > 0) {
     selectionProblems.push(
-      `Các tệp vượt quá ${limits.maxFileMegabytes} MB/tệp: ${selection.oversizedFiles.join(', ')}. Vui lòng bỏ các tệp này khỏi danh sách.`,
+      `Các tệp vượt quá dung lượng cho phép (XML/PDF: ${limits.maxFileMegabytes} MB; ZIP: ${limits.maxZipUncompressedMegabytes} MB): ${selection.oversizedFiles.join(', ')}. Vui lòng bỏ các tệp này khỏi danh sách.`,
     );
   }
   const selectionBlocked = selectionProblems.length > 0;

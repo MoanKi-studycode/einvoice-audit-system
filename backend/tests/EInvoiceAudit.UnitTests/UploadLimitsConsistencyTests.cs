@@ -104,6 +104,15 @@ public class UploadLimitsConsistencyTests
     }
 
     [Fact]
+    public void Frontend_Should_Not_Apply_The_Per_File_Limit_To_Zip_Containers()
+    {
+        var source = RepositoryFiles.Read("frontend/src/utils/uploadLimits.ts");
+
+        source.Should().Contain("isZipFile(fileName) ? limits.maxZipUncompressedMegabytes : limits.maxFileMegabytes");
+        source.Should().Contain("file.size > maxMegabytesFor(file.name, limits) * BYTES_PER_MB");
+    }
+
+    [Fact]
     public void Upload_Page_Should_Render_The_Limits_Instead_Of_A_Hard_Coded_Hint()
     {
         var page = RepositoryFiles.Read("frontend/src/features/upload/UploadDropzonePage.tsx");

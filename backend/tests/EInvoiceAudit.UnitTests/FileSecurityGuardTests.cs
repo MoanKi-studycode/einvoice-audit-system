@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Exceptions;
@@ -61,6 +62,34 @@ public class FileSecurityGuardTests
         var xmlBytes = Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?><HDon>too long payload</HDon>");
 
         var act = () => guard.ValidateFile("big.xml", xmlBytes);
+        act.Should().Throw<SecurityValidationException>()
+            .Which.ErrorCode.Should().Be("FILE_TOO_LARGE");
+    }
+
+    [Fact]
+    public async Task Zip_Container_Should_Use_The_Zip_Limit_While_Its_Entries_Keep_The_Per_File_Limit()
+    {
+        var guard = CreateGuard(maxFileBytes: 4096, maxZipBytes: 64 * 1024);
+        var pdf = "%PDF-1.4\n"u8.ToArray().Concat(RandomNumberGenerator.GetBytes(3000)).ToArray();
+        var oversizedPdf = "%PDF-1.4\n"u8.ToArray().Concat(RandomNumberGenerator.GetBytes(5000)).ToArray();
+        using var zipStream = CreateZip(("a.pdf", pdf), ("b.pdf", pdf), ("c.pdf", pdf), ("big.pdf", oversizedPdf));
+        zipStream.Length.Should().BeGreaterThan(4096);
+
+        var validated = guard.ValidateFile("invoices.zip", zipStream.ToArray());
+        var result = await guard.ExtractZipAsync(new MemoryStream(validated.Content));
+
+        validated.Kind.Should().Be(DetectedFileKind.Zip);
+        result.Files.Select(f => f.FileName).Should().Equal("a.pdf", "b.pdf", "c.pdf");
+        result.Rejected.Should().ContainSingle(r => r.EntryName == "big.pdf" && r.ErrorCode == "FILE_TOO_LARGE");
+    }
+
+    [Fact]
+    public void ValidateFile_Should_Reject_Zip_Container_Larger_Than_The_Zip_Limit()
+    {
+        var guard = CreateGuard(maxFileBytes: 1024, maxZipBytes: 2048);
+        using var zipStream = CreateZip(("a.pdf", RandomNumberGenerator.GetBytes(4096)));
+
+        var act = () => guard.ValidateFile("invoices.zip", zipStream.ToArray());
         act.Should().Throw<SecurityValidationException>()
             .Which.ErrorCode.Should().Be("FILE_TOO_LARGE");
     }
