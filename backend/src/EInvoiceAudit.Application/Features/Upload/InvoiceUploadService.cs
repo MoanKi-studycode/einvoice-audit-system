@@ -7,13 +7,23 @@ using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace EInvoiceAudit.Application.Features.Upload;
 
 public sealed class InvoiceUploadService : IInvoiceUploadService
 {
     public const string DirectionMismatchErrorCode = "DIRECTION_MISMATCH";
+    public const string FileProcessingFailedErrorCode = "FILE_PROCESSING_FAILED";
     public const string PdfFilenameContentMismatchCode = "PDF_FILENAME_CONTENT_MISMATCH";
+
+    private static readonly HashSet<string> SingleFileRejectionCodes = new(StringComparer.Ordinal)
+    {
+        "EMPTY_FILE",
+        "FILE_TOO_LARGE",
+        "INVALID_MAGIC_BYTES",
+        "INVALID_ZIP_ARCHIVE"
+    };
 
     private readonly IAppDbContext _dbContext;
     private readonly ICurrentUser _currentUser;
@@ -24,6 +34,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
     private readonly IPdfParser _pdfParser;
     private readonly IPdfXmlCrossChecker _pdfXmlCrossChecker;
     private readonly IAuditLogService _auditLogService;
+    private readonly ILogger<InvoiceUploadService> _logger;
 
     public InvoiceUploadService(
         IAppDbContext dbContext,
@@ -34,7 +45,8 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         IXmlInvoiceParser xmlInvoiceParser,
         IPdfParser pdfParser,
         IPdfXmlCrossChecker pdfXmlCrossChecker,
-        IAuditLogService auditLogService)
+        IAuditLogService auditLogService,
+        ILogger<InvoiceUploadService> logger)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
@@ -45,6 +57,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         _pdfParser = pdfParser;
         _pdfXmlCrossChecker = pdfXmlCrossChecker;
         _auditLogService = auditLogService;
+        _logger = logger;
     }
 
     public UploadLimitsDto GetUploadLimits()
@@ -125,7 +138,12 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                     new { filename = input.FileName, errorCode = secEx.ErrorCode, reason = secEx.Message },
                     _currentUser.IpAddress,
                     cancellationToken);
-                throw;
+                if (files.Count == 1 || !SingleFileRejectionCodes.Contains(secEx.ErrorCode))
+                {
+                    throw;
+                }
+
+                rejected.Add(new RejectedFileItemDto(input.FileName, secEx.ErrorCode, secEx.Message));
             }
         }
 
@@ -184,43 +202,50 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             var isReuploadOfArchivedObject = existingFiles.Count > 0;
             var isSingleFileUpload = orderedCandidates.Count == 1 && rejected.Count == 0;
 
-            if (file.Kind == DetectedFileKind.Xml)
+            try
             {
-                await ProcessXmlFileAsync(
-                    file,
-                    sha256,
-                    direction,
-                    company,
-                    settings,
-                    userId,
-                    isSingleFileUpload,
-                    isReuploadOfArchivedObject,
-                    processed,
-                    rejected,
-                    seenHashesInBatch,
-                    cancellationToken);
-
-                if (seenHashesInBatch.TryGetValue(sha256, out var xmlInvoiceId))
+                if (file.Kind == DetectedFileKind.Xml)
                 {
-                    batchXmlFiles.Add(new BatchXmlFile(file.FileName, xmlInvoiceId));
+                    await ProcessXmlFileAsync(
+                        file,
+                        sha256,
+                        direction,
+                        company,
+                        settings,
+                        userId,
+                        isSingleFileUpload,
+                        isReuploadOfArchivedObject,
+                        processed,
+                        rejected,
+                        seenHashesInBatch,
+                        cancellationToken);
+
+                    if (seenHashesInBatch.TryGetValue(sha256, out var xmlInvoiceId))
+                    {
+                        batchXmlFiles.Add(new BatchXmlFile(file.FileName, xmlInvoiceId));
+                    }
+                }
+                else if (file.Kind == DetectedFileKind.Pdf)
+                {
+                    await ProcessPdfFileAsync(
+                        file,
+                        sha256,
+                        direction,
+                        companyId,
+                        settings,
+                        userId,
+                        isSingleFileUpload,
+                        isReuploadOfArchivedObject,
+                        FindXmlWithSameName(batchXmlFiles, file.FileName),
+                        processed,
+                        rejected,
+                        seenHashesInBatch,
+                        cancellationToken);
                 }
             }
-            else if (file.Kind == DetectedFileKind.Pdf)
+            catch (Exception ex) when (!isSingleFileUpload && ex is not OperationCanceledException)
             {
-                await ProcessPdfFileAsync(
-                    file,
-                    sha256,
-                    direction,
-                    companyId,
-                    settings,
-                    userId,
-                    isSingleFileUpload,
-                    isReuploadOfArchivedObject,
-                    FindXmlWithSameName(batchXmlFiles, file.FileName),
-                    processed,
-                    rejected,
-                    seenHashesInBatch,
-                    cancellationToken);
+                rejected.Add(DescribeProcessingFailure(file.FileName, ex));
             }
         }
 
@@ -713,6 +738,20 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
             InvoiceId: targetInvoice.Id,
             AuditStatus: targetInvoice.AuditStatus.ToString(),
             Warnings: warnings));
+    }
+
+    private RejectedFileItemDto DescribeProcessingFailure(string fileName, Exception exception)
+    {
+        if (exception is DomainException domainException)
+        {
+            return new RejectedFileItemDto(fileName, domainException.ErrorCode, domainException.Message);
+        }
+
+        _logger.LogError(exception, "Failed to process '{FileName}' in an upload batch; the remaining files continue.", fileName);
+        return new RejectedFileItemDto(
+            fileName,
+            FileProcessingFailedErrorCode,
+            "The file could not be processed or saved. Other files in the batch were not affected.");
     }
 
     private static BatchXmlFile? FindXmlWithSameName(IEnumerable<BatchXmlFile> xmlFiles, string pdfFileName)
