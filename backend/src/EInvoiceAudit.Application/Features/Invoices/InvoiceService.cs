@@ -192,6 +192,8 @@ public sealed class InvoiceService : IInvoiceService
     public async Task<InvoiceAuditHistoryDto> GetAuditHistoryAsync(Guid invoiceId, CancellationToken cancellationToken = default)
     {
         var (companyId, _) = RequireAuthenticatedContext();
+        var (_, settings) = await GetCompanyAndSettingsAsync(companyId, cancellationToken);
+        var shouldMask = _dataMaskingService.ShouldMask(_currentUser.Role, settings);
 
         var invoiceExists = await _dbContext.Invoices
             .AsNoTracking()
@@ -223,8 +225,8 @@ public sealed class InvoiceService : IInvoiceService
                         c.RunNo,
                         c.CheckCode.ToString(),
                         c.Status.ToString(),
-                        c.Message,
-                        c.DetailsJson,
+                        _dataMaskingService.MaskText(c.Message, shouldMask) ?? c.Message,
+                        _dataMaskingService.MaskDetailsJson(c.DetailsJson, shouldMask),
                         c.CheckedAt,
                         IsCurrent: !c.Deleted,
                         SupersededAt: c.Deleted ? c.UpdatedDate : null))

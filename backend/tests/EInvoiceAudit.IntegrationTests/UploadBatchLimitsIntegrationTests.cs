@@ -30,7 +30,7 @@ public sealed class UploadBatchLimitsApiFactory : ApiWebApplicationFactory
 public class UploadBatchLimitsIntegrationTests : IClassFixture<UploadBatchLimitsApiFactory>
 {
     private const int Kb = 1024;
-    private const string SellerTaxCode = "0104444444";
+    private const string SellerTaxCode = "0104444555";
     private const string SellerName = "CÔNG TY TNHH GIỚI HẠN LÔ";
     private const string SecurityRejected = "SECURITY_REJECTED";
 

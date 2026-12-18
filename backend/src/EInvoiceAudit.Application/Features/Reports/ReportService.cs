@@ -118,6 +118,7 @@ public sealed class ReportService : IReportService
         var expiringCertAlerts = await DetectExpiringCertificatesAsync(
             company,
             settings.EffectiveCertExpiryAlertDays,
+            shouldMask,
             cancellationToken);
 
         return new ReportSummaryResponse(
@@ -369,6 +370,7 @@ public sealed class ReportService : IReportService
     private async Task<IReadOnlyList<ExpiringCertAlertDto>> DetectExpiringCertificatesAsync(
         Company company,
         IReadOnlyList<int> alertDays,
+        bool shouldMask,
         CancellationToken cancellationToken)
     {
         var maxAlertDay = alertDays.Count > 0 ? alertDays.Max() : 30;
@@ -517,8 +519,8 @@ public sealed class ReportService : IReportService
             alerts.Add(new ExpiringCertAlertDto(
                 CertificateThumbprint: cert.Thumbprint,
                 CertificateSerialNumber: cert.SerialNumber,
-                Subject: cert.Subject,
-                CommonName: cert.CommonName,
+                Subject: _dataMaskingService.MaskText(cert.Subject, shouldMask) ?? cert.Subject,
+                CommonName: _dataMaskingService.MaskText(cert.CommonName, shouldMask),
                 NotAfterUtc: cert.NotAfterUtc,
                 DaysRemaining: daysRemaining,
                 AlertThresholdDays: matchedThreshold,
