@@ -52,7 +52,8 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   INVALID_REFRESH_TOKEN: 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.',
   INVALID_REQUEST_FORMAT: 'Dữ liệu gửi lên sai định dạng. Vui lòng kiểm tra lại các trường đã nhập.',
   INVALID_XML_FORMAT: 'Tệp XML bị lỗi cú pháp hoặc rỗng nên không thể đọc được.',
-  INVALID_ZIP_ARCHIVE: 'Gói ZIP bị hỏng hoặc không đọc được.',
+  INVALID_ZIP_ARCHIVE:
+    'Gói ZIP bị hỏng hoặc dùng kiểu nén không được hỗ trợ nên không đọc được. Vui lòng nén lại bằng định dạng ZIP thông thường.',
   INVOICES_NOT_FOUND: 'Không tìm thấy hóa đơn nào còn hiệu lực trong danh sách đã chọn.',
   INVOICE_KEY_MISMATCH:
     'Tệp XML đính kèm thuộc về một hóa đơn khác (MST, ký hiệu hoặc số hóa đơn không khớp với hóa đơn đang chọn).',
@@ -89,6 +90,7 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   XML_REQUIRED_FOR_RETRY: 'Hóa đơn chưa có tệp XML gốc nên không thể chạy lại kiểm tra.',
   ZIP_BOMB_DETECTED:
     'Gói ZIP có dung lượng sau giải nén vượt giới hạn an toàn (nghi ngờ ZIP bomb) nên đã bị từ chối.',
+  ZIP_PASSWORD_PROTECTED: 'Gói ZIP có đặt mật khẩu nên không đọc được. Vui lòng nén lại không đặt mật khẩu.',
   ZIP_SLIP_DETECTED:
     'Gói ZIP chứa đường dẫn tệp không an toàn (nghi ngờ tấn công Zip Slip) nên đã bị từ chối.',
   ZIP_TOO_MANY_ENTRIES: 'Gói ZIP chứa quá nhiều tệp bên trong. Vui lòng chia nhỏ gói ZIP.',

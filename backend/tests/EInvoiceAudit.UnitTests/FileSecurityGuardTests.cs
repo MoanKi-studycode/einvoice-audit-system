@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -152,6 +153,68 @@ public class FileSecurityGuardTests
         result.Files.Should().HaveCount(2);
         result.Files.Select(f => f.FileName).Should().BeEquivalentTo(new[] { "inv1.xml", "inv1.pdf" });
         result.Rejected.Should().ContainSingle(r => r.EntryName == "nested.zip" && r.ErrorCode == "NESTED_ZIP_NOT_ALLOWED");
+    }
+
+    [Theory]
+    [InlineData(14)]
+    [InlineData(12)]
+    [InlineData(99)]
+    public async Task ExtractZipAsync_Should_Reject_An_Unsupported_Compression_Method(ushort method)
+    {
+        var zip = CreateZip(("inv1.xml", "<HDon/>"u8.ToArray())).ToArray();
+        PatchHeaders(zip, localOffset: 8, centralOffset: 10, value: method);
+
+        await AssertRejectedAsync(zip, "INVALID_ZIP_ARCHIVE");
+    }
+
+    [Fact]
+    public async Task ExtractZipAsync_Should_Reject_Corrupted_Compressed_Data()
+    {
+        var content = Encoding.UTF8.GetBytes("<HDon>" + string.Join(",", Enumerable.Range(0, 500)) + "</HDon>");
+        var zip = CreateZip(("inv1.xml", content)).ToArray();
+        var dataStart = 30 + "inv1.xml".Length;
+        Array.Fill(zip, (byte)0xFF, dataStart, 200);
+
+        await AssertRejectedAsync(zip, "INVALID_ZIP_ARCHIVE");
+    }
+
+    [Fact]
+    public async Task ExtractZipAsync_Should_Reject_A_Damaged_Central_Directory()
+    {
+        var zip = CreateZip(("inv1.xml", "<HDon/>"u8.ToArray())).ToArray();
+        zip[zip.AsSpan().IndexOf(CentralHeader)] = 0x00;
+
+        await AssertRejectedAsync(zip, "INVALID_ZIP_ARCHIVE");
+    }
+
+    [Fact]
+    public async Task ExtractZipAsync_Should_Report_A_Password_Protected_Zip()
+    {
+        var zip = CreateZip(("inv1.xml", "<HDon/>"u8.ToArray())).ToArray();
+        PatchHeaders(zip, localOffset: 6, centralOffset: 8, value: 1);
+
+        await AssertRejectedAsync(zip, "ZIP_PASSWORD_PROTECTED");
+    }
+
+    private static readonly byte[] CentralHeader = { 0x50, 0x4B, 0x01, 0x02 };
+
+    private static void PatchHeaders(byte[] zip, int localOffset, int centralOffset, ushort value)
+    {
+        var central = zip.AsSpan().IndexOf(CentralHeader);
+        BinaryPrimitives.WriteUInt16LittleEndian(zip.AsSpan(localOffset), value);
+        BinaryPrimitives.WriteUInt16LittleEndian(zip.AsSpan(central + centralOffset), value);
+    }
+
+    private static async Task AssertRejectedAsync(byte[] zip, string errorCode)
+    {
+        var guard = CreateGuard();
+        using var stream = new MemoryStream(zip);
+
+        var act = () => guard.ExtractZipAsync(stream);
+
+        var ex = await act.Should().ThrowAsync<SecurityValidationException>();
+        ex.Which.ErrorCode.Should().Be(errorCode);
+        ex.Which.StatusCode.Should().Be(400);
     }
 
     private static MemoryStream CreateZip(params (string Name, byte[] Data)[] entries)

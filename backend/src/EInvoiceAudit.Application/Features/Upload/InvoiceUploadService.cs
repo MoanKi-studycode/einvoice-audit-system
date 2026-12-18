@@ -22,7 +22,8 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
         "EMPTY_FILE",
         "FILE_TOO_LARGE",
         "INVALID_MAGIC_BYTES",
-        "INVALID_ZIP_ARCHIVE"
+        "INVALID_ZIP_ARCHIVE",
+        "ZIP_PASSWORD_PROTECTED"
     };
 
     private readonly IAppDbContext _dbContext;

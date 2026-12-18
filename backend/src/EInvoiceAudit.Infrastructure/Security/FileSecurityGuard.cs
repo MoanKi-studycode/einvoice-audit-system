@@ -112,17 +112,22 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
     {
         ArgumentNullException.ThrowIfNull(zipStream);
 
-        ZipArchive archive;
         try
         {
-            archive = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: true);
+            return await ExtractEntriesAsync(zipStream, batchBudget, cancellationToken);
         }
-        catch (InvalidDataException ex)
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or NotSupportedException)
         {
             throw new SecurityValidationException("INVALID_ZIP_ARCHIVE", "The ZIP archive is corrupted or unreadable.", ex);
         }
+    }
 
-        using (archive)
+    private async Task<ZipExtractionResult> ExtractEntriesAsync(
+        Stream zipStream,
+        UploadBatchBudget? batchBudget,
+        CancellationToken cancellationToken)
+    {
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: true))
         {
             var entries = archive.Entries;
             if (entries.Count > _limits.MaxZipEntries)
@@ -174,6 +179,13 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
                 {
                     rejected.Add(new RejectedZipEntry(normalizedName, "FILE_TOO_LARGE", "Entry exceeds the per-file size limit."));
                     continue;
+                }
+
+                if (entry.IsEncrypted)
+                {
+                    throw new SecurityValidationException(
+                        "ZIP_PASSWORD_PROTECTED",
+                        $"ZIP entry '{normalizedName}' is password protected and cannot be read.");
                 }
 
                 await using var entryStream = entry.Open();
