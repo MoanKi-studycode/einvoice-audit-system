@@ -147,6 +147,65 @@ public class PdfPigAndCrossCheckTests
         result.IsUnreadable.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("Mã số thuế: 4200433424", "Mã số thuế: 0100109106", "BUYER_TAX_CODE_MISMATCH: PDF=0100109106 vs XML=4200433424")]
+    [InlineData("Mã số thuế: 4200433424", "Mã số thuế:", "BUYER_TAX_CODE_MISMATCH: PDF=- vs XML=4200433424")]
+    [InlineData("Trường Đại Học Nha Trang", "Người Giả Mạo", "BUYER_NAME_MISMATCH: PDF=Người Giả Mạo vs XML=Trường Đại Học Nha Trang")]
+    [InlineData("người mua hàng:", "người mua hàng: Người Thêm Vào", "BUYER_NAME_MISMATCH: PDF=Trường Đại Học Nha Trang / Người Thêm Vào vs XML=Trường Đại Học Nha Trang")]
+    [InlineData("1,00 300.000 300.000", "3,00 100.000 300.000", "LINE_ITEMS_MISMATCH: LINES=1")]
+    [InlineData("1,00 300.000 300.000", "300.000", "LINE_ITEMS_MISMATCH: LINES=1")]
+    [InlineData("1,00 300.000 300.000", "1,00 300.000 300.000\n2 Quà Cái 1,00 50.000 50.000", "LINE_ITEMS_EXTRA: COUNT=1")]
+    public void CrossCheck_Should_Warn_When_Buyer_Or_Line_Items_On_The_Pdf_Are_Edited(string original, string edited, string expectedMismatch)
+    {
+        MisaLayoutText.Split(original).Should().HaveCount(2);
+
+        var check = CrossCheckText(MisaLayoutText.Replace(original, edited));
+
+        check.Status.Should().Be(AuditCheckStatus.WARNING);
+        check.Details!["errorCode"].Should().Be("PDF_CONTENT_MISMATCH");
+        check.Details["mismatches"].Should().Be(expectedMismatch);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("Trường Đại Học Nha Trang", "TRƯỜNG ĐẠI HỌC\nNHA TRANG")]
+    [InlineData("1 Hoa tươi Bó 1,00", "1 Hoa tươi\nnhập khẩu Bó 1,000")]
+    [InlineData("Thành tiền\n", "Thành tiền\n1 2 3 4 5 6\n")]
+    public void CrossCheck_Should_Pass_And_List_Every_Compared_Field_When_The_Pdf_Is_Untouched(string original, string variant)
+    {
+        var check = CrossCheckText(original.Length == 0 ? MisaLayoutText : MisaLayoutText.Replace(original, variant));
+
+        check.Status.Should().Be(AuditCheckStatus.PASS);
+        check.Details!["comparedFields"].Should().Be(
+            "seller_tax_code, serial_code, invoice_number, total_amount, buyer_tax_code, buyer_name, line_items");
+    }
+
+    [Fact]
+    public void CrossCheck_Should_Not_Claim_Fields_It_Could_Not_Locate_On_The_Pdf()
+    {
+        var check = CrossCheckText("""
+            Mã số thuế: 056169000243
+            Ký hiệu: 2C26MYY
+            Số: 00000913
+            Cộng tiền bán hàng hóa, dịch vụ: 300.000
+            """);
+
+        check.Status.Should().Be(AuditCheckStatus.PASS);
+        check.Details!["comparedFields"].Should().Be("seller_tax_code, serial_code, invoice_number, total_amount");
+    }
+
+    private const string MisaLayoutText =
+        "HỘ KINH DOANH LẠI THỊ NGỌC LAN\nMã số thuế: 056169000243\nTên đơn vị: Trường Đại Học Nha Trang\n" +
+        "Họ và tên người mua hàng:\nMã số thuế: 4200433424\nĐịa chỉ: Khánh Hòa\nHình thức thanh toán: TM/CK\n" +
+        "Ký hiệu: 2C26MYY\nSố: 00000913\nSTT Tên hàng hóa, dịch vụ Đơn vị tính Số lượng Đơn giá Thành tiền\n" +
+        "1 Hoa tươi Bó 1,00 300.000 300.000\nCộng tiền bán hàng hóa, dịch vụ: 300.000\n";
+
+    private AuditCheckResult CrossCheckText(string text)
+    {
+        var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes);
+        return _crossChecker.CrossCheck(PdfPigInvoiceExtractor.ParseFromText(text), xmlInvoice, roundingTolerance: 1m).Check;
+    }
+
     [Fact]
     public void Extract_Scanned_Blank_Pdf_Should_Not_Crash_And_Route_To_ManualReview()
     {

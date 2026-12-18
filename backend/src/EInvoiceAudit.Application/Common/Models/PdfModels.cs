@@ -13,13 +13,19 @@ public sealed record PdfExtractionResult(
     string? Mccqt,
     string? LookupCode,
     IReadOnlyList<string> Notes,
-    bool IsUnreadable = false)
+    bool IsUnreadable = false,
+    PdfBuyerBlock? Buyer = null,
+    IReadOnlyList<PdfLineItem>? LineItems = null)
 {
     public bool HasPairingKey =>
         !string.IsNullOrWhiteSpace(SellerTaxCode) &&
         !string.IsNullOrWhiteSpace(SerialCode) &&
         !string.IsNullOrWhiteSpace(InvoiceNumber);
 }
+
+public sealed record PdfBuyerBlock(string? TaxCode, IReadOnlyList<string> Names);
+
+public sealed record PdfLineItem(decimal Quantity, decimal UnitPrice, decimal LineTotal);
 
 public sealed record PdfCrossCheckOutcome(
     AuditCheckResult Check,
