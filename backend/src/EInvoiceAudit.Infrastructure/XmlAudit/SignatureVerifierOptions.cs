@@ -10,6 +10,10 @@ public sealed class SignatureVerifierOptions
 
     public string CqtCaCertsPath { get; set; } = "/app/certs/cqt-ca";
 
+    public string PinnedCrlsPath { get; set; } = "/app/certs/crl";
+
+    public string CrlArchivePath { get; set; } = "/app/data/crl-archive";
+
     public IReadOnlyList<string> CqtSignerNames { get; set; } = DefaultCqtSignerNames;
 
     public X509RevocationMode RevocationMode { get; set; } = X509RevocationMode.Online;

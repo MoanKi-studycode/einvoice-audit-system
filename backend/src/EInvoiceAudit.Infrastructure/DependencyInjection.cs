@@ -102,6 +102,8 @@ public static class DependencyInjection
         {
             options.VnCaCertsPath = configuration["VN_CA_CERTS_PATH"] ?? "/app/certs/vn-ca";
             options.CqtCaCertsPath = configuration["CQT_CA_CERTS_PATH"] ?? "/app/certs/cqt-ca";
+            options.PinnedCrlsPath = configuration["CA_CRL_PINNED_PATH"] ?? "/app/certs/crl";
+            options.CrlArchivePath = configuration["CA_CRL_ARCHIVE_PATH"] ?? "/app/data/crl-archive";
             var cqtSignerNames = (configuration["CQT_SIGNER_NAMES"] ?? string.Empty)
                 .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (cqtSignerNames.Length > 0)
@@ -132,6 +134,7 @@ public static class DependencyInjection
         });
         services.AddSingleton<ITrustedCaStore, FileSystemTrustedCaStore>();
         services.AddSingleton<IRevocationDataSource, HttpRevocationDataSource>();
+        services.AddSingleton<ICrlArchive, FileSystemCrlArchive>();
         services.AddSingleton<IHistoricalRevocationChecker, HistoricalRevocationChecker>();
         services.AddSingleton<ICertificateChainValidator, CertificateChainValidator>();
         services.AddSingleton<ICqtCertificateValidator>(sp =>

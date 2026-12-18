@@ -165,7 +165,7 @@ public class XmlSignatureVerifierTests
         result.CaChain.Details.Should().ContainKey("errorCode")
             .WhoseValue.Should().Be(CertificateChainValidator.RevocationUnknownErrorCode);
         result.CaChain.Details.Should().ContainKey("revocationCheck")
-            .WhoseValue.Should().Be(CertificateChainValidator.RevocationCheckUnavailable);
+            .WhoseValue.Should().Be(CertificateChainValidator.RevocationCheckInconclusive);
     }
 
     [Fact]

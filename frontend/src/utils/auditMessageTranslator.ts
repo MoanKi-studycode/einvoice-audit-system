@@ -463,6 +463,14 @@ function translateCaChainCheck(check: AuditCheckDto, details: AuditDetailsMap): 
     return `Chứng thư số hợp lệ và chưa bị thu hồi tại thời điểm ký, nhưng tổ chức cung cấp chữ ký số đã THU HỒI chứng thư${revokedAtText} (sau thời điểm ký). Vì thời điểm ký do người ký tự khai báo, cần kiểm tra thủ công với người bán trước khi kê khai.`;
   }
 
+  if (errorCode === 'CA_REVOCATION_EVIDENCE_EXPIRED') {
+    return 'Chuỗi chứng thư số được tin cậy tại thời điểm ký, nhưng một chứng thư trong chuỗi nay đã hết hạn và tổ chức cấp không còn công bố dữ liệu thu hồi đủ để chứng minh trạng thái của chứng thư lúc ký. Đây không phải lỗi kết nối, chạy lại hậu kiểm sẽ không thay đổi kết quả. Vui lòng đối chiếu thủ công với người bán hoặc nhà cung cấp chữ ký số trước khi kê khai.';
+  }
+
+  if (errorCode === 'CA_REVOCATION_UNKNOWN' && details.revocationCheck === 'INCONCLUSIVE') {
+    return 'Chuỗi chứng thư số được tin cậy, nhưng nhà cung cấp chữ ký số không cung cấp dữ liệu thu hồi (OCSP/CRL) dùng được để xác minh chứng thư. Vui lòng tra cứu thủ công trước khi kê khai.';
+  }
+
   if (errorCode === 'CA_REVOCATION_UNKNOWN') {
     return 'Chuỗi chứng thư số được tin cậy, nhưng hệ thống chưa xác minh được chứng thư có bị thu hồi hay không do không kết nối được máy chủ tra cứu thu hồi (OCSP/CRL) của nhà cung cấp chữ ký số. Vui lòng bấm "Chạy lại hậu kiểm" sau ít phút hoặc tra cứu thủ công trước khi kê khai.';
   }
@@ -711,6 +719,8 @@ function formatDetailValue(key: string, value: string, currencyCode: string): st
         return 'Bị thu hồi sau thời điểm ký';
       case 'UNAVAILABLE':
         return 'Chưa xác minh được (không kết nối được OCSP/CRL)';
+      case 'INCONCLUSIVE':
+        return 'Chưa xác minh được (dữ liệu thu hồi không đủ để kết luận)';
       case 'DISABLED_BY_CONFIG':
         return 'Không kiểm tra (đang tắt trong cấu hình)';
       default:
