@@ -1,4 +1,5 @@
 using System.Text.Json;
+using EInvoiceAudit.Api.Filters;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Domain.Exceptions;
 using FluentValidation;
@@ -102,6 +103,20 @@ public sealed class GlobalExceptionMiddleware
             DbUpdateException dbEx when dbEx.InnerException is PostgresException pgEx &&
                                         pgEx.SqlState == PostgresErrorCodes.UniqueViolation =>
                 MapUniqueViolation(pgEx),
+
+            PostgresException { SqlState: PostgresErrorCodes.CharacterNotInRepertoire or PostgresErrorCodes.UntranslatableCharacter } or
+            DbUpdateException
+            {
+                InnerException: PostgresException
+                {
+                    SqlState: PostgresErrorCodes.CharacterNotInRepertoire or PostgresErrorCodes.UntranslatableCharacter
+                }
+            } => (
+                StatusCodes.Status400BadRequest,
+                "Bad Request",
+                "The request contains characters that cannot be processed.",
+                InvalidModelStateProblemFactory.ErrorCode,
+                null),
 
             BadHttpRequestException badRequest when badRequest.StatusCode == StatusCodes.Status413PayloadTooLarge => (
                 StatusCodes.Status413PayloadTooLarge,
