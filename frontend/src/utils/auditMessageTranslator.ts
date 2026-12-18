@@ -931,7 +931,13 @@ export function translateUploadRejectedFile(item: RejectedFileItemDto): Translat
     case 'INVALID_ZIP_ARCHIVE':
       return {
         codeLabel: 'ZIP không đọc được',
-        message: 'Gói ZIP bị hỏng hoặc không đọc được.',
+        message:
+          'Gói ZIP bị hỏng hoặc dùng kiểu nén không được hỗ trợ. Vui lòng nén lại bằng định dạng ZIP thông thường.',
+      };
+    case 'ZIP_PASSWORD_PROTECTED':
+      return {
+        codeLabel: 'ZIP có mật khẩu',
+        message: 'Gói ZIP có đặt mật khẩu nên không đọc được. Vui lòng nén lại không đặt mật khẩu.',
       };
     case 'FILE_PROCESSING_FAILED':
       return {
