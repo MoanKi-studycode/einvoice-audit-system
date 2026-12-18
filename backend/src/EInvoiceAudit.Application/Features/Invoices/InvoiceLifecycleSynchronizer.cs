@@ -13,7 +13,20 @@ internal static class InvoiceLifecycleSynchronizer
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public static async Task SynchronizeReferencedInvoiceAsync(
+    public static async Task SynchronizeAsync(
+        IAppDbContext dbContext,
+        Invoice changedInvoice,
+        CancellationToken cancellationToken)
+    {
+        await SynchronizeReferencedInvoiceAsync(dbContext, changedInvoice, cancellationToken);
+
+        if (!changedInvoice.Deleted)
+        {
+            await RefreshLifecycleStatusAsync(dbContext, changedInvoice, cancellationToken);
+        }
+    }
+
+    private static async Task SynchronizeReferencedInvoiceAsync(
         IAppDbContext dbContext,
         Invoice referencingInvoice,
         CancellationToken cancellationToken)
