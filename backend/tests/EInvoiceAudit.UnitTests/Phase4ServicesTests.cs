@@ -247,6 +247,41 @@ public class Phase4ServicesTests
     }
 
     [Fact]
+    public void Excel_Statement_Should_List_Invalid_Invoices_But_Leave_Them_Out_Of_The_Total()
+    {
+        var day = new DateOnly(2026, 11, 25);
+        ExcelReportRow Row(int index, string number, decimal? amountVnd, string status) => new(
+            index, "INPUT", "1", "C26TAA", number, day, "0100109106", "Seller", null, null, null,
+            amountVnd is null ? "USD" : "VND", amountVnd is null ? null : 1m, amountVnd ?? 700m, amountVnd, 0m, 0m, amountVnd, "ORIGINAL", status);
+
+        var bytes = new ClosedXmlReportService().GenerateInvoiceStatement(new ExcelReportData(
+            CompanyName: "Company",
+            CompanyTaxCode: "0100109106",
+            Direction: "INPUT",
+            FromDate: day,
+            ToDate: day,
+            OnlyVerified: false,
+            GeneratedAtUtc: DateTimeOffset.UtcNow,
+            Rows: new[]
+            {
+                Row(1, "00000011", 500000m, "VERIFIED"),
+                Row(2, "00000012", 3000000m, "INVALID"),
+                Row(3, "00000013", null, "INVALID")
+            }));
+
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet("BangKeHoaDon");
+        sheet.Cell(7, 5).GetString().Should().Be("00000012");
+        sheet.Cell(7, ClosedXmlReportService.LastVndColumn).GetValue<decimal>().Should().Be(3000000m);
+        sheet.Cell(9, 1).GetString().Should().Be("TỔNG CỘNG (VND)");
+        sheet.Cell(9, ClosedXmlReportService.FirstVndColumn).GetValue<decimal>().Should().Be(500000m);
+        sheet.Cell(9, ClosedXmlReportService.LastVndColumn).GetValue<decimal>().Should().Be(500000m);
+        sheet.Cell(12, 1).GetString().Should().Contain("2 hóa đơn không hợp lệ (INVALID)");
+        sheet.Cell(13, 1).GetString().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ReportService_Should_Suppress_Expired_Cert_Alert_When_Same_Subject_Renewed_On_Newer_Invoice()
     {
         var companyId = Guid.NewGuid();
