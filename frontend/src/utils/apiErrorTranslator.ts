@@ -55,6 +55,8 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   INVALID_ZIP_ARCHIVE:
     'Gói ZIP bị hỏng hoặc dùng kiểu nén không được hỗ trợ nên không đọc được. Vui lòng nén lại bằng định dạng ZIP thông thường.',
   INVOICES_NOT_FOUND: 'Không tìm thấy hóa đơn nào còn hiệu lực trong danh sách đã chọn.',
+  INVOICE_AMOUNT_OUT_OF_RANGE:
+    'Số tiền, số lượng, thuế suất hoặc tỷ giá trong tệp XML lớn bất thường, vượt quá mức hệ thống lưu được. Vui lòng kiểm tra lại tệp gốc.',
   INVOICE_KEY_MISMATCH:
     'Tệp XML đính kèm thuộc về một hóa đơn khác (MST, ký hiệu hoặc số hóa đơn không khớp với hóa đơn đang chọn).',
   INVOICE_NOT_DELETED: 'Hóa đơn đang ở trạng thái hoạt động, không cần khôi phục.',

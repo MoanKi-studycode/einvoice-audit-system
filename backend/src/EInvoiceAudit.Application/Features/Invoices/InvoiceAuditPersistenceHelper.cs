@@ -251,6 +251,10 @@ internal static class InvoiceAuditPersistenceHelper
         invoice.TotalDiscount = parsed.Totals.TotalDiscount ?? parsed.Items.Sum(x => x.DiscountAmount ?? 0m);
         invoice.TotalVat = parsed.Totals.TotalVat ?? parsed.Items.Sum(x => x.VatAmount ?? 0m);
         invoice.TotalAmount = parsed.Totals.TotalAmount ?? (invoice.TotalBeforeTax - invoice.TotalDiscount + invoice.TotalVat);
+        NumericLimits.EnsureStorable(invoice.TotalBeforeTax, NumericLimits.MaxAmount, nameof(invoice.TotalBeforeTax));
+        NumericLimits.EnsureStorable(invoice.TotalDiscount, NumericLimits.MaxAmount, nameof(invoice.TotalDiscount));
+        NumericLimits.EnsureStorable(invoice.TotalVat, NumericLimits.MaxAmount, nameof(invoice.TotalVat));
+        NumericLimits.EnsureStorable(invoice.TotalAmount, NumericLimits.MaxAmount, nameof(invoice.TotalAmount));
         invoice.RelatedInvoiceRef = auditResult.RelatedInvoiceDirective?.RelatedInvoiceRefJson;
         invoice.RecalculateVndTotals();
     }

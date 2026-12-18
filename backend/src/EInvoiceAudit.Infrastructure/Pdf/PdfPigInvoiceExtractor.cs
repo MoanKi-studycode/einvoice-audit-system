@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
+using EInvoiceAudit.Domain.Common;
 using Microsoft.Extensions.Logging;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
@@ -242,7 +243,7 @@ public sealed partial class PdfPigInvoiceExtractor : IPdfParser
             for (var i = matches.Count - 1; i >= 0; i--)
             {
                 var parsed = ParseVietnameseAmount(matches[i].Groups[1].Value);
-                if (parsed is not null)
+                if (parsed is { } amount && NumericLimits.IsStorable(amount, NumericLimits.MaxAmount))
                 {
                     return parsed;
                 }

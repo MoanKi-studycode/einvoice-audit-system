@@ -47,8 +47,16 @@ public static class VndCurrencyConverter
             return amount;
         }
 
-        return ResolveEffectiveRate(currencyCode, declaredRate) is { } rate
-            ? Math.Round(amount * rate, 0, MidpointRounding.AwayFromZero)
-            : null;
+        if (ResolveEffectiveRate(currencyCode, declaredRate) is not { } rate)
+        {
+            return null;
+        }
+
+        if (rate > 1m && Math.Abs(amount) > NumericLimits.MaxAmount / rate)
+        {
+            throw NumericLimits.OutOfRange("the total converted to VND");
+        }
+
+        return Math.Round(amount * rate, 0, MidpointRounding.AwayFromZero);
     }
 }

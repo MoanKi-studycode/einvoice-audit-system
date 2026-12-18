@@ -1,5 +1,6 @@
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Domain.Common;
 using FluentValidation;
 
 namespace EInvoiceAudit.Application.Validators;
@@ -27,7 +28,8 @@ public sealed class ManualKeyRequestValidator : AbstractValidator<ManualKeyReque
             .MaximumLength(20).WithMessage("Không được vượt quá {MaxLength} ký tự.");
 
         RuleFor(x => x.TotalAmount)
-            .GreaterThanOrEqualTo(0m).WithMessage("Tổng tiền thanh toán không được âm.");
+            .GreaterThanOrEqualTo(0m).WithMessage("Tổng tiền thanh toán không được âm.")
+            .LessThanOrEqualTo(NumericLimits.MaxAmount).WithMessage("Tổng tiền thanh toán vượt quá mức hệ thống lưu được.");
 
         RuleFor(x => x.SellerName)
             .MaximumLength(255).WithMessage("Không được vượt quá {MaxLength} ký tự.")
