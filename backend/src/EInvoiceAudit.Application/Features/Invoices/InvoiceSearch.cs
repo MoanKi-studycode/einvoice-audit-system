@@ -1,13 +1,17 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace EInvoiceAudit.Application.Features.Invoices;
 
-public static class InvoiceSearch
+public static partial class InvoiceSearch
 {
     public const string LikeEscapeCharacter = "\\";
+
+    [GeneratedRegex("^([0-9])([ck][0-9]{2}[a-z]{0,3})$", RegexOptions.CultureInvariant)]
+    private static partial Regex FullSerialRegex();
 
     public static string NormalizeTerm(string? search)
     {
@@ -42,6 +46,16 @@ public static class InvoiceSearch
         }
 
         var pattern = ToContainsPattern(term);
-        return invoices.Where(i => EF.Functions.Like(i.SearchText, pattern, LikeEscapeCharacter));
+        var fullSerial = FullSerialRegex().Match(term);
+        if (!fullSerial.Success)
+        {
+            return invoices.Where(i => EF.Functions.Like(i.SearchText, pattern, LikeEscapeCharacter));
+        }
+
+        var templateCode = fullSerial.Groups[1].Value;
+        var serialPattern = fullSerial.Groups[2].Value.ToUpperInvariant() + "%";
+        return invoices.Where(i =>
+            EF.Functions.Like(i.SearchText, pattern, LikeEscapeCharacter) ||
+            (i.TemplateCode == templateCode && EF.Functions.Like(i.SerialCode.ToUpper(), serialPattern)));
     }
 }
