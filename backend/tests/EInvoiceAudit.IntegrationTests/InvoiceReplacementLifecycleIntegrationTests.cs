@@ -1,11 +1,15 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Domain.Enums;
+using EInvoiceAudit.Infrastructure.Persistence;
 using EInvoiceAudit.TestFixtures;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EInvoiceAudit.IntegrationTests;
 
@@ -89,6 +93,99 @@ public class InvoiceReplacementLifecycleIntegrationTests : IClassFixture<ApiWebA
 
         (await tenant.LoadInvoiceAsync(replacementId)).AuditStatus.Should().Be(AuditStatus.INVALID);
         (await tenant.LoadInvoiceAsync(originalId)).LifecycleStatus.Should().Be(LifecycleStatus.ORIGINAL);
+    }
+
+    [IntegrationTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Zip_Order_Should_Not_Change_The_Lifecycle_Of_A_Replaced_Invoice(bool replacementFirst)
+    {
+        await using var tenant = await CreateTenantAsync();
+        using var client = _factory.CreateClient();
+        var token = await tenant.LoginAsync(client);
+
+        var entries = new[] { ("00000101.xml", OriginalXml()), ("00000102.xml", ReplacementXml()) };
+        var response = await UploadTestTenant.UploadXmlAsync(
+            client,
+            token,
+            "invoices.zip",
+            CreateZip(replacementFirst ? entries.Reverse() : entries));
+
+        response.Processed.Should().HaveCount(2);
+        var originalId = response.Processed.Single(p => p.Filename.Contains("00000101", StringComparison.Ordinal)).InvoiceId;
+        (await tenant.LoadInvoiceAsync(originalId)).LifecycleStatus.Should().Be(LifecycleStatus.REPLACED);
+        (await SumAsync(client, token, string.Empty)).Should().Be(ReplacementAmount);
+    }
+
+    [IntegrationFact]
+    public async Task Original_Entered_By_Manual_Key_After_Its_Replacement_Should_Be_Replaced()
+    {
+        await using var tenant = await CreateTenantAsync();
+        using var client = _factory.CreateClient();
+        var token = await tenant.LoginAsync(client);
+
+        await UploadAsync(client, token, "replacement.xml", ReplacementXml());
+        var originalId = await UploadAsync(client, token, "scan.pdf", InvoicePdfFactory.CreateBlankScannedPdf());
+        (await tenant.LoadInvoiceAsync(originalId)).LifecycleStatus.Should().Be(LifecycleStatus.ORIGINAL);
+
+        using var updated = await SendAsync(client, HttpMethod.Patch, $"/api/v1/invoices/{originalId}/manual-key", token, new
+        {
+            sellerTaxCode = SellerTaxCode,
+            templateCode = "2",
+            serialCode = "C26MRL",
+            invoiceNumber = OriginalNumber,
+            issueDate = "2026-11-25",
+            totalAmount = OriginalAmount
+        });
+
+        updated.StatusCode.Should().Be(HttpStatusCode.OK, await updated.Content.ReadAsStringAsync());
+        (await tenant.LoadInvoiceAsync(originalId)).LifecycleStatus.Should().Be(LifecycleStatus.REPLACED);
+    }
+
+    [IntegrationTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retry_Checks_On_Either_Invoice_Should_Repair_A_Pair_Stored_Before_The_Fix(bool retryReplacement)
+    {
+        await using var tenant = await CreateTenantAsync();
+        using var client = _factory.CreateClient();
+        var token = await tenant.LoginAsync(client);
+
+        var originalId = await UploadAsync(client, token, "original.xml", OriginalXml());
+        var replacementId = await UploadAsync(client, token, "replacement.xml", ReplacementXml());
+        await SetLifecycleStatusAsync(originalId, LifecycleStatus.ORIGINAL);
+
+        using var retried = await SendAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/v1/invoices/{(retryReplacement ? replacementId : originalId)}/retry-checks",
+            token);
+
+        retried.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await tenant.LoadInvoiceAsync(originalId)).LifecycleStatus.Should().Be(LifecycleStatus.REPLACED);
+    }
+
+    private async Task SetLifecycleStatusAsync(Guid invoiceId, LifecycleStatus status)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await db.Invoices.SingleAsync(i => i.Id == invoiceId)).LifecycleStatus = status;
+        await db.SaveChangesAsync();
+    }
+
+    private static byte[] CreateZip(IEnumerable<(string Name, byte[] Data)> entries)
+    {
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, data) in entries)
+            {
+                using var entry = archive.CreateEntry(name).Open();
+                entry.Write(data);
+            }
+        }
+
+        return buffer.ToArray();
     }
 
     private Task<UploadTestTenant> CreateTenantAsync() =>

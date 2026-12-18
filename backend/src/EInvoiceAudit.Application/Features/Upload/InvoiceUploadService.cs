@@ -413,7 +413,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                 targetInvoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(targetInvoice.ActiveAuditChecks, hasXml: true);
 
                 await _dbContext.SaveChangesAsync(ct);
-                await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, targetInvoice, ct);
+                await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, targetInvoice, ct);
 
                 await _auditLogService.WriteAsync(
                     company.Id,
@@ -642,7 +642,7 @@ public sealed class InvoiceUploadService : IInvoiceUploadService
                 }
 
                 await _dbContext.SaveChangesAsync(ct);
-                await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, targetInvoice, ct);
+                await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, targetInvoice, ct);
 
                 await _auditLogService.WriteAsync(
                     companyId,

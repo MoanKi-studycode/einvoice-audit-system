@@ -378,7 +378,7 @@ public sealed class InvoiceService : IInvoiceService
                 invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.ActiveAuditChecks, hasXml: true);
 
                 await _dbContext.SaveChangesAsync(ct);
-                await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
+                await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, invoice, ct);
 
                 await _auditLogService.WriteAsync(
                     companyId,
@@ -500,7 +500,7 @@ public sealed class InvoiceService : IInvoiceService
                         hasXml: true);
 
                     await _dbContext.SaveChangesAsync(ct);
-                    await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, existingOther, ct);
+                    await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, existingOther, ct);
 
                     await _auditLogService.WriteAsync(
                         companyId,
@@ -548,7 +548,12 @@ public sealed class InvoiceService : IInvoiceService
             invoice.AuditStatus = AuditStatus.PENDING_XML;
         }
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await _dbContext.ExecuteInTransactionAsync(async ct =>
+        {
+            await _dbContext.SaveChangesAsync(ct);
+            await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, invoice, ct);
+            return invoice.LifecycleStatus;
+        }, cancellationToken);
 
         await _auditLogService.WriteAsync(
             companyId,
@@ -618,7 +623,7 @@ public sealed class InvoiceService : IInvoiceService
             invoice.AuditStatus = InvoiceAuditPersistenceHelper.ComputeOverallStatus(invoice.ActiveAuditChecks, hasXml: true);
 
             await _dbContext.SaveChangesAsync(ct);
-            await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
+            await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, invoice, ct);
 
             await _auditLogService.WriteAsync(
                 companyId,
@@ -660,7 +665,7 @@ public sealed class InvoiceService : IInvoiceService
             invoice.DeletedAt = now;
 
             await _dbContext.SaveChangesAsync(ct);
-            await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
+            await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, invoice, ct);
 
             await _auditLogService.WriteAsync(
                 companyId,
@@ -755,7 +760,7 @@ public sealed class InvoiceService : IInvoiceService
             invoice.DeletedAt = null;
 
             await _dbContext.SaveChangesAsync(ct);
-            await InvoiceLifecycleSynchronizer.SynchronizeReferencedInvoiceAsync(_dbContext, invoice, ct);
+            await InvoiceLifecycleSynchronizer.SynchronizeAsync(_dbContext, invoice, ct);
 
             await _auditLogService.WriteAsync(
                 companyId,
