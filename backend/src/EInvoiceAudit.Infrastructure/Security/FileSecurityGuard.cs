@@ -72,14 +72,15 @@ public sealed class FileSecurityGuard : IFileSecurityGuard
             throw new SecurityValidationException("EMPTY_FILE", $"File '{safeName}' is empty.");
         }
 
-        if (content.LongLength > _limits.MaxFileBytes)
+        var kind = DetectKind(content.AsSpan(0, Math.Min(content.Length, HeaderProbeLength)));
+        var maxBytes = kind == DetectedFileKind.Zip ? _limits.MaxZipUncompressedBytes : _limits.MaxFileBytes;
+        if (content.LongLength > maxBytes)
         {
             throw new SecurityValidationException(
                 "FILE_TOO_LARGE",
-                $"File '{safeName}' exceeds the maximum allowed size of {_limits.MaxFileBytes / (1024 * 1024)} MB.");
+                $"File '{safeName}' exceeds the maximum allowed size of {maxBytes / (1024 * 1024)} MB.");
         }
 
-        var kind = DetectKind(content.AsSpan(0, Math.Min(content.Length, HeaderProbeLength)));
         if (kind == DetectedFileKind.Unknown)
         {
             throw new SecurityValidationException(
