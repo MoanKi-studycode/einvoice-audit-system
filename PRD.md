@@ -62,6 +62,7 @@
     * Valid issuing CA but no VGCA root loaded in the CQT store (or issuer not reaching one) → `SIGNATURE = WARNING` with `CQT_TRUST_ANCHOR_MISSING` and a Vietnamese explanation; NEVER `PASS`.
     * `PASS` only when the CQT chain ends at a root in the CQT store.
   * Changing even 1 byte in `<DLHDon>` or `<SigningTime>` MUST produce `check_code = SIGNATURE`, `status = FAIL`, and overall `audit_status = INVALID`.
+  * **Single invoice data element (Issue #68):** a file with more than one `<DLHDon>`, anywhere in the document and in any namespace, is `SIGNATURE = FAIL` (`SIGNATURE_MULTIPLE_INVOICE_DATA`) even when the one the system reads is correctly signed, because other software may read the unsigned one.
 * **Edge Cases:**
   * **Cash-Register E-Invoice (TT78 / QĐ1450: the 4th character of `KHHDon` is `M`, e.g. `C26MAA`, OR `MCCQT` starts with `M1-` or `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error. Applies to both VAT (`KHMSHDon = 1`, `MCCQT` `M1-…`) and sales (`KHMSHDon = 2`, `MCCQT` `M2-…`) cash-register invoices.
   * **Cash-register invoice without `MCCQT` (Issue #65):** only the `<CQT>` signature is waived. When `KHHDon` starts with `C` and `<MCCQT>` is missing → `SIGNATURE = WARNING` (`CQT_CODE_MISSING_FOR_CASH_REGISTER`). `MCCQT` and `DLQRCode` sit outside `<DLHDon>`, so the seller signature does not protect them: a code altered in the XML alone can only be detected by comparing it with the PDF or the GDT portal.

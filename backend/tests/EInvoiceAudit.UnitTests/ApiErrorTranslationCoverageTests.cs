@@ -8,7 +8,7 @@ public class ApiErrorTranslationCoverageTests
     private const string CodePattern = "(?=[A-Z0-9_]{4,})[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*";
     private const string SnakeCodePattern = "[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+";
 
-    private static readonly string[] AuditCheckCodePrefixes = { "CA_", "CQT_", "SIGNING_TIME_", "SIGNATURE_MISSING_" };
+    private static readonly string[] AuditCheckCodePrefixes = { "CA_", "CQT_", "SIGNING_TIME_", "SIGNATURE_MISSING_", "SIGNATURE_MULTIPLE_" };
 
     private static readonly Lazy<IReadOnlySet<string>> BackendCodes = new(CollectBackendErrorCodes);
 
