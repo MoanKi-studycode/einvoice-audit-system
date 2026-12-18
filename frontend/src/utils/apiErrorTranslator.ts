@@ -33,6 +33,8 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   EMPTY_GDT_ZIP: 'Gói ZIP tải từ cổng Thuế không chứa tệp XML hóa đơn hợp lệ nào.',
   FILE_NOT_FOUND: 'Không tìm thấy tệp gốc của hóa đơn trong kho lưu trữ.',
   FILE_TOO_LARGE: 'Tệp vượt quá dung lượng tối đa cho phép của một tệp. Vui lòng kiểm tra lại tệp.',
+  FILE_PROCESSING_FAILED:
+    'Hệ thống không xử lý hoặc không lưu được tệp này. Vui lòng kiểm tra lại tệp và tải lên lại riêng tệp này.',
   FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này. Vui lòng liên hệ quản trị viên nếu cần cấp quyền.',
   INTERNAL_SERVER_ERROR:
     'Máy chủ gặp lỗi không mong muốn khi xử lý yêu cầu. Vui lòng thử lại sau hoặc liên hệ quản trị viên.',

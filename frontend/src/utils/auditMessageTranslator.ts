@@ -928,6 +928,17 @@ export function translateUploadRejectedFile(item: RejectedFileItemDto): Translat
         codeLabel: 'Tệp rỗng',
         message: 'Tệp tải lên không có dữ liệu (0 byte).',
       };
+    case 'INVALID_ZIP_ARCHIVE':
+      return {
+        codeLabel: 'ZIP không đọc được',
+        message: 'Gói ZIP bị hỏng hoặc không đọc được.',
+      };
+    case 'FILE_PROCESSING_FAILED':
+      return {
+        codeLabel: 'Không xử lý được',
+        message:
+          'Hệ thống không xử lý hoặc không lưu được tệp này; các tệp khác trong lô không bị ảnh hưởng. Vui lòng kiểm tra lại tệp và tải lên lại riêng tệp này.',
+      };
     case 'NESTED_ZIP_NOT_ALLOWED':
       return {
         codeLabel: 'ZIP lồng nhau',

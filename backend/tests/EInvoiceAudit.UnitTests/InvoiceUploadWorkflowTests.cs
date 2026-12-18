@@ -16,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EInvoiceAudit.UnitTests;
 
@@ -173,6 +174,31 @@ public class InvoiceUploadWorkflowTests
 
         await act.Should().ThrowAsync<DbUpdateException>();
         storage.DeletedObjectKeys.Should().ContainSingle();
+        storage.Objects.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UploadBatchAsync_Should_Report_A_Save_Failure_Per_File_In_A_Batch()
+    {
+        var companyId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var db = CreateSeededDb(companyId);
+        db.ThrowOnSaveChanges = new DbUpdateException("Simulated numeric overflow");
+        var storage = new InMemoryFileStorage();
+        var service = CreateUploadService(db, storage, companyId, userId);
+
+        var response = await service.UploadBatchAsync(
+            new[]
+            {
+                new UploadFileInput("first.xml", SampleXmlBytes),
+                new UploadFileInput("second.xml", SampleXmlBytes.Concat("\n"u8.ToArray()).ToArray())
+            },
+            InvoiceDirection.OUTPUT);
+
+        response.Processed.Should().BeEmpty();
+        response.Rejected.Select(r => r.Filename).Should().Equal("first.xml", "second.xml");
+        response.Rejected[0].ErrorCode.Should().Be("FILE_PROCESSING_FAILED");
+        response.Rejected[0].Reason.Should().NotContain("Simulated");
         storage.Objects.Should().BeEmpty();
     }
 
@@ -394,7 +420,8 @@ public class InvoiceUploadWorkflowTests
             new StubXmlInvoiceParser(xmlInvoice ?? BuildParsedInvoice()),
             pdfParser ?? new StubPdfParser(),
             crossChecker ?? new StubPdfXmlCrossChecker(),
-            new NoOpAuditLogService());
+            new NoOpAuditLogService(),
+            NullLogger<InvoiceUploadService>.Instance);
 
     private static FakeAppDbContext CreateSeededDb(Guid companyId)
     {
