@@ -28,6 +28,31 @@ namespace EInvoiceAudit.UnitTests;
 public class Phase4ServicesTests
 {
     [Fact]
+    public void DataMaskingService_Should_Mask_Personal_Tax_Codes_Inside_Text_But_Keep_Other_Numbers()
+    {
+        var service = new DataMaskingService();
+
+        service.MaskText("MST_12_TO_10_MAPPED: 056199000771 -> 4201999771", true).Should().Be("MST_12_TO_10_MAPPED: 056******771 -> 4201999771");
+        service.MaskText("seller 056199000771-001 differs", true).Should().Be("seller 056******771-001 differs");
+        service.MaskText("total 123456789012.50", true).Should().Be("total 123456789012.50");
+        service.MaskText("serial 5403A1123456789012BC", true).Should().Be("serial 5403A1123456789012BC");
+        service.MaskText("056199000771", false).Should().Be("056199000771");
+        service.MaskText("056199000771.", true).Should().Be("056******771.");
+    }
+
+    [Fact]
+    public void DataMaskingService_Should_Mask_Details_Json_Values_But_Keep_Amounts()
+    {
+        var service = new DataMaskingService();
+        const string details = """{"taxCode":"056199000771","declaredTotal":"123456789012","rounding":1,"missing":null}""";
+
+        service.MaskDetailsJson(details, true).Should().Be("""{"taxCode":"056******771","declaredTotal":"123456789012","rounding":1,"missing":null}""");
+        service.MaskDetailsJson(details, false).Should().Be(details);
+        service.MaskDetailsJson("not json 056199000771", true).Should().Be("not json 056******771");
+        service.MaskDetailsJson(null, true).Should().BeNull();
+    }
+
+    [Fact]
     public void DataMaskingService_Should_Mask_12Digit_TaxCode_And_BankAccount_For_Owner_Only()
     {
         var service = new DataMaskingService();

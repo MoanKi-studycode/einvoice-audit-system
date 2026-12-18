@@ -442,8 +442,8 @@ internal static class InvoiceAuditPersistenceHelper
                     c.Id,
                     c.CheckCode.ToString(),
                     c.Status.ToString(),
-                    c.Message,
-                    c.DetailsJson,
+                    maskingService.MaskText(c.Message, shouldMask) ?? c.Message,
+                    maskingService.MaskDetailsJson(c.DetailsJson, shouldMask),
                     c.CheckedAt))
                 .ToList());
     }

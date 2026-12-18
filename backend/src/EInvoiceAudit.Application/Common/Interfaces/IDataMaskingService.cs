@@ -10,4 +10,8 @@ public interface IDataMaskingService
     string? MaskTaxCode(string? taxCode, bool shouldMask);
 
     string? MaskBankAccount(string? bankAccount, bool shouldMask);
+
+    string? MaskText(string? text, bool shouldMask);
+
+    string? MaskDetailsJson(string? detailsJson, bool shouldMask);
 }
