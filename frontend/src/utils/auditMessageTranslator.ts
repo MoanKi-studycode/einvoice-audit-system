@@ -845,7 +845,7 @@ export function translateUploadWarning(warning: string): string {
   }
   if (trimmed.startsWith('RELATED_INVOICE_REPLACEMENT:')) {
     const key = trimmed.slice('RELATED_INVOICE_REPLACEMENT:'.length).trim();
-    return `Hóa đơn thay thế — đã tự động đánh dấu hóa đơn gốc bị thay thế (${key}).`;
+    return `Hóa đơn thay thế cho hóa đơn ${key}. Hóa đơn gốc chỉ chuyển sang "Đã bị thay thế" khi đã có trong hệ thống và hóa đơn này không bị đánh giá "Không hợp lệ".`;
   }
   if (trimmed.startsWith('RELATED_INVOICE_ADJUSTMENT:')) {
     const key = trimmed.slice('RELATED_INVOICE_ADJUSTMENT:'.length).trim();

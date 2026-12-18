@@ -358,36 +358,6 @@ internal static class InvoiceAuditPersistenceHelper
         return hasWarningOrUnverified ? AuditStatus.WARNING : AuditStatus.VERIFIED;
     }
 
-    public static async Task ApplyRelatedInvoiceDirectiveAsync(
-        IAppDbContext dbContext,
-        Guid companyId,
-        Guid currentInvoiceId,
-        RelatedInvoiceDirective? directive,
-        CancellationToken cancellationToken)
-    {
-        if (directive is null)
-        {
-            return;
-        }
-
-        var key = directive.OriginalInvoiceKey;
-        var original = await FindMatchingActiveInvoiceAsync(
-            dbContext,
-            companyId,
-            key.SellerTaxCode,
-            key.TemplateCode,
-            key.SerialCode,
-            key.InvoiceNumber,
-            lookupCode: null,
-            excludeInvoiceId: currentInvoiceId,
-            cancellationToken: cancellationToken);
-
-        if (original is not null && original.LifecycleStatus != directive.OriginalTargetStatus)
-        {
-            original.LifecycleStatus = directive.OriginalTargetStatus;
-        }
-    }
-
     public static InvoiceDetailDto MapToDetailDto(
         Invoice invoice,
         IDataMaskingService maskingService,
