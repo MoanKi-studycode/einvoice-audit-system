@@ -3,6 +3,7 @@ using EInvoiceAudit.Application.Features.Auth;
 using EInvoiceAudit.Application.Features.Invoices;
 using EInvoiceAudit.Application.Features.Reconciliation;
 using EInvoiceAudit.Application.Features.Reports;
+using EInvoiceAudit.Application.Features.TaxRisk;
 using EInvoiceAudit.Application.Features.Upload;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,7 @@ public static class DependencyInjection
         services.AddScoped<IReconciliationService, ReconciliationService>();
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<ITaxRiskScanner, TaxRiskScanner>();
         return services;
     }
 }

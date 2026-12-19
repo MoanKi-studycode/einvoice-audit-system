@@ -8,7 +8,7 @@
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 [![CI](https://github.com/MoanKi-studycode/einvoice-audit-system/actions/workflows/ci.yml/badge.svg)](https://github.com/MoanKi-studycode/einvoice-audit-system/actions/workflows/ci.yml)
 
-> **Hệ thống Kiểm tra, Xác thực Chữ ký số, Đối chiếu PDF ↔ XML & Lưu trữ Hóa đơn Điện tử** theo quy chuẩn Việt Nam (**Nghị định 123/2020/NĐ-CP**, **Thông tư 78/2021/TT-BTC**, Quyết định 1450/QĐ-TCT & 1510/QĐ-TCT).
+> **Hệ thống Kiểm tra, Xác thực Chữ ký số, Đối chiếu PDF ↔ XML & Lưu trữ Hóa đơn Điện tử** theo quy chuẩn Việt Nam (**Nghị định 254/2026/NĐ-CP** và **Thông tư 91/2026/TT-BTC** từ 01/07/2026; **Nghị định 123/2020/NĐ-CP**, sửa đổi bởi **Nghị định 70/2025/NĐ-CP**, cho hóa đơn lập trước đó; Quyết định 1450/QĐ-TCT & 1510/QĐ-TCT).
 
 ---
 
@@ -32,7 +32,7 @@ Trong thực tế kế toán tại doanh nghiệp nhỏ và hộ kinh doanh ở 
   - Kiểm tra **Magic Bytes** thực tế của tệp (`%PDF-`, `PK\x03\x04`, `<?xml`/`<HDon`/`<TDiep`), từ chối tệp giả mạo phần mở rộng.
   - Chống **Zip Slip** (chặn đường dẫn chứa `..` hoặc thoát thư mục đích) và **Zip Bomb** (giới hạn mặc định `10 MB` cho mỗi tệp XML/PDF, kể cả tệp trong ZIP, `50 MB` giải nén/ZIP và tối đa `200` tệp/ZIP trong quá trình đọc stream). Toàn bộ một lô tải lên còn bị giới hạn cộng dồn `UPLOAD_MAX_BATCH_FILES` (mặc định `500` tệp/entry) và `UPLOAD_MAX_BATCH_UNCOMPRESSED_MB` (mặc định `200 MB` giải nén) để nhiều ZIP nhỏ nén sâu không làm cạn RAM; vi phạm bị từ chối cả lô và ghi `SECURITY_REJECTED`.
   - Chống **XXE & XML Bomb** (`DtdProcessing.Prohibit`, `XmlResolver = null`, `MaxCharactersInDocument = 10_000_000`).
-- **Hỗ trợ đa nhà cung cấp hóa đơn Việt Nam** (MISA, VNPT, Viettel, EVN...): tự động nhận diện cả cấu trúc `<HDon>` trực tiếp, `<TDiep><DLieu><HDon>`, cũng như hóa đơn khởi tạo từ máy tính tiền theo TT78/QĐ1450 (ký tự thứ 4 của `KHHDon` là `M`, ví dụ `C26MAA`, hoặc `MCCQT` bắt đầu bằng `M1-`/`M2-`). `KHMSHDon` chỉ là loại hóa đơn (`1` GTGT, `2` bán hàng), nên hóa đơn bán hàng có mã như `2/C26TAA` vẫn bắt buộc chữ ký số CQT.
+- **Hỗ trợ đa nhà cung cấp hóa đơn Việt Nam** (MISA, VNPT, Viettel, EVN...): tự động nhận diện cả cấu trúc `<HDon>` trực tiếp, `<TDiep><DLieu><HDon>`, cũng như hóa đơn khởi tạo từ máy tính tiền theo Phụ lục I Thông tư 91/2026/TT-BTC và QĐ1450 (ký tự thứ 4 của `KHHDon` là `M`, ví dụ `C26MAA`, hoặc `MCCQT` bắt đầu bằng `M1-`/`M2-`). `KHMSHDon` chỉ là loại hóa đơn (`1` GTGT, `2` bán hàng), nên hóa đơn bán hàng có mã như `2/C26TAA` vẫn bắt buộc chữ ký số CQT.
 - **Tự động ghép cặp PDF ↔ XML** theo khóa nghiệp vụ `(seller_tax_code, template_code, serial_code, invoice_number)` hoặc mã tra cứu (`DLHDon/@Id`):
   - Chỉ tải lên PDF → tạo bản ghi trạng thái `PENDING_XML` kèm gợi ý tải XML gốc để bổ sung sau.
   - PDF dạng ảnh/scan không đọc được văn bản → chuyển sang `MANUAL_REVIEW` cho phép kế toán nhập khóa thủ công và tự động ghép cặp khi có XML.

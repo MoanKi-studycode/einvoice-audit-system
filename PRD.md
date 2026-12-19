@@ -50,7 +50,7 @@
 
 ### Module II — 5-Layer XML Audit Engine
 
-#### UC-03: Multi-Vendor XML Parser (Circular 78 / Decision 1450 & 1510)
+#### UC-03: Multi-Vendor XML Parser (Circular 91/2026 / Decision 1450 & 1510)
 * **Acceptance Criteria:**
   * Safely parses XML with `DtdProcessing.Prohibit` and `XmlResolver = null`.
   * Locates `<HDon>` node whether it is document root or nested under `<TDiep><DLieu><HDon>`.
@@ -69,7 +69,7 @@
   * Changing even 1 byte in `<DLHDon>` or `<SigningTime>` MUST produce `check_code = SIGNATURE`, `status = FAIL`, and overall `audit_status = INVALID`.
   * **Single invoice data element (Issue #68):** a file with more than one `<DLHDon>`, anywhere in the document and in any namespace, is `SIGNATURE = FAIL` (`SIGNATURE_MULTIPLE_INVOICE_DATA`) even when the one the system reads is correctly signed, because other software may read the unsigned one.
 * **Edge Cases:**
-  * **Cash-Register E-Invoice (TT78 / QĐ1450: the 4th character of `KHHDon` is `M`, e.g. `C26MAA`, OR `MCCQT` starts with `M1-` or `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error. Applies to both VAT (`KHMSHDon = 1`, `MCCQT` `M1-…`) and sales (`KHMSHDon = 2`, `MCCQT` `M2-…`) cash-register invoices.
+  * **Cash-Register E-Invoice (Appendix I of Circular 91/2026/TT-BTC, QĐ1450: the 4th character of `KHHDon` is `M`, e.g. `C26MAA`, OR `MCCQT` starts with `M1-` or `M2-`):** Has ONLY `<NBan>` signature and NO `<CQT>` signature. MUST NOT flag missing `<CQT>` signature as an error. Applies to both VAT (`KHMSHDon = 1`, `MCCQT` `M1-…`) and sales (`KHMSHDon = 2`, `MCCQT` `M2-…`) cash-register invoices.
   * **Cash-register invoice without `MCCQT` (Issue #65):** only the `<CQT>` signature is waived. When `KHHDon` starts with `C` and `<MCCQT>` is missing → `SIGNATURE = WARNING` (`CQT_CODE_MISSING_FOR_CASH_REGISTER`). `MCCQT` and `DLQRCode` sit outside `<DLHDon>`, so the seller signature does not protect them: a code altered in the XML alone can only be detected by comparing it with the PDF or the GDT portal.
   * **`KHMSHDon` is NOT a cash-register marker:** it only states the invoice type (`1` = VAT invoice, `2` = sales invoice). A coded sales invoice such as `2/C26TAA` is a normal coded invoice and MUST carry a `<CQT>` signature and `<MCCQT>`; missing both is `SIGNATURE = FAIL` (`CQT_SIGNATURE_MISSING_FOR_CODED_INVOICE`), missing one is `WARNING`.
 
@@ -143,3 +143,26 @@
 * **Original file access (Issue #40):** Downloading an original XML/PDF (`GET /invoices/{id}/files/{fileId}/download`, which also backs the in-app PDF preview) and the bulk ZIP export (`POST /invoices/export-zip`) are restricted to `ADMIN` and `ACCOUNTANT`. Original files carry the unmasked 12-digit personal tax codes (CCCD) and bank accounts, so serving them to `OWNER` would bypass data masking. `OWNER` always receives `403 FORBIDDEN` (`application/problem+json`), regardless of `maskSensitiveFieldsForOwner`, and a refused request writes no `DOWNLOAD` audit log row. The UI hides "Tải tệp gốc", "Xem trước PDF", "Tải ZIP đã chọn" and the row selection for `OWNER`, showing a Vietnamese note instead.
 * **Default secrets in production (Issue #42):** Outside the `Development` and `Testing` environments the API refuses to start (critical log naming the variables, never their values) while `JWT_SECRET` is missing, shorter than 32 bytes or a published placeholder, or while `SEED_ADMIN_PASSWORD`, the effective `POSTGRES_PASSWORD` or `MINIO_SECRET_KEY` is a placeholder (`change_me…`, `ChangeMe@123`, `minioadmin`, …). The initial `ADMIN` is never seeded with the fallback `ChangeMe@123` there: `SEED_ADMIN_PASSWORD` must be set to a strong value while no admin exists. `Development`/`Testing` keep the sample values and only log warnings.
 * `audit_logs` records `UPLOAD`, `VERIFY`, `SOFT_DELETE`, `DOWNLOAD`, `RECONCILE`, `CONFIG_UPDATE`, `LOGIN` with no update/delete endpoints.
+
+---
+
+### Module VI — Tax Risk Radar (Phase 2)
+
+#### UC-19: Tax Rules 2025–2026 (Issue #94)
+* **Actor:** System, on request. Read-only: nothing is stored, no audit is re-run, `audit_status` never changes, and the upload flow does not call it.
+* **Legal basis by issue date** (checked against the Official Gazette text on 2026-12-20, kept in `LegalBasisCatalog`):
+
+| Rule | Issued before 2026-07-01 | Issued from 2026-07-01 |
+| :--- | :--- | :--- |
+| `TAX_CASHLESS_SINGLE` (from 2025-07-01) | Article 26, Decree 181/2025 | Same; instalment purchases also follow Article 4, Decree 144/2026 (from 2026-06-20) |
+| `TAX_SPLIT_INVOICE_DAY` (from 2025-07-01) | Clause 3 Article 26, Decree 181/2025 | Same |
+| `TAX_LATE_SIGNING` (from 2025-06-01) | Clause 9 Article 10, Decree 123/2020, amended by point c clause 7 Article 1, Decree 70/2025 | Point 7 of the Appendix, Decree 254/2026 |
+| `TAX_POST_2025_CANCELLED` (from 2025-06-01) | Article 19, Decree 123/2020, amended by clause 13 Article 1, Decree 70/2025 | Clause 1 Article 10, Circular 91/2026 |
+
+* **Rules:**
+  * `TAX_CASHLESS_SINGLE`: `INPUT` invoice of at least `cashlessThresholdVnd`, VAT included. `CASH` → `HIGH`; `MIXED` or `UNKNOWN` → `INFO` ("check the bank document"); `NON_CASH` → nothing.
+  * `TAX_SPLIT_INVOICE_DAY`: two or more `INPUT` invoices of one seller on one day, each below the threshold, adding up to at least the threshold. Any `CASH` → `HIGH`; any `MIXED`/`UNKNOWN` → `MEDIUM`; all `NON_CASH` → `INFO`.
+  * `TAX_LATE_SIGNING`: the Vietnam date of the trusted signing time is later than the next working day after the issue date (`workingWeek`, `publicHolidays`) → `MEDIUM`. Data sent in a summary table is exempt by law, but the XML does not show it, so the message says so.
+  * `TAX_POST_2025_CANCELLED`: `lifecycle_status = CANCELLED`, or `STATUS_MISMATCH_GDT_CANCELLED` in the latest reconciliation session that found the invoice on the GDT side → `MEDIUM`.
+* **Difference from audit layer 2:** `SIGNING_DELAYED` counts calendar days, so an invoice issued on Friday and signed on Monday is `WARNING` there but on time here. Layer 2 measures abnormal delay; this rule applies the legal deadline.
+* **Exclusions:** soft-deleted, `INVALID`, `REPLACED` and `CANCELLED` invoices are left out, except that the cancellation rule keeps cancelled ones. Invoices that cannot be converted to VND, or have no trusted signing time, are reported as not evaluated instead of being passed silently.
