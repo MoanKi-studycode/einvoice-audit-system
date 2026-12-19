@@ -6,6 +6,8 @@ namespace EInvoiceAudit.Domain.Entities;
 
 public class Invoice : AuditableEntity
 {
+    public const int PaymentMethodMaxLength = 100;
+
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid CompanyId { get; set; }
     public InvoiceDirection Direction { get; set; }
@@ -15,6 +17,7 @@ public class Invoice : AuditableEntity
     public string InvoiceNumber { get; set; } = string.Empty;
     public DateOnly IssueDate { get; set; }
     public DateTimeOffset? SigningTime { get; set; }
+    public string? PaymentMethod { get; set; }
     public string? Mccqt { get; set; }
     public string? LookupCode { get; set; }
     public string SellerTaxCode { get; set; } = string.Empty;

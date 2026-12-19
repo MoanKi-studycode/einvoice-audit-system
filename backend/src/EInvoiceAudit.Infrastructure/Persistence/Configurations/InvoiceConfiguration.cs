@@ -58,6 +58,9 @@ public sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         builder.Property(x => x.SigningTime)
             .HasColumnType("timestamptz");
 
+        builder.Property(x => x.PaymentMethod)
+            .HasMaxLength(Invoice.PaymentMethodMaxLength);
+
         builder.Property(x => x.Mccqt)
             .HasMaxLength(50);
 

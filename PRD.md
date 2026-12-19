@@ -10,6 +10,9 @@
   * 5-layer audit engine: XMLDSig cryptographic verification (`SignedXml`), `SigningTime` + `X509Chain` (Custom Trust Store + offline warning fallback), math/VAT + anti-duplicate rules, VietQR tax code lookup, and `PdfPig` PDF↔XML cross-check.
   * End-of-period reconciliation against GDT exports (`.xlsx` or `.zip` XML).
   * Period analytics, unit-price spike detection, certificate expiry alerts, Excel statement export (`ClosedXML`), RBAC, and immutable Audit Log.
+* **In-Scope (Phase 2 — Tax Risk Radar, approved 2026-12-20):**
+  * Read-only risk review on top of the stored invoices: tax rules 2025–2026, cross-invoice anomalies, a radar screen and per-company thresholds (Issues #93–#96), then a long-term evidence pack (Issue #97).
+  * The radar never changes `audit_status` and never re-runs the 5-layer audit. Its results are items to review, not findings of violation.
 * **Strictly Out-of-Scope (Do NOT Implement in Phase 1):**
   * Issuing/signing outgoing e-invoices (creating XML or calling USB Token/HSM to sign).
   * Email IMAP auto-sync background worker.
@@ -51,8 +54,9 @@
 * **Acceptance Criteria:**
   * Safely parses XML with `DtdProcessing.Prohibit` and `XmlResolver = null`.
   * Locates `<HDon>` node whether it is document root or nested under `<TDiep><DLieu><HDon>`.
-  * Extracts `TTChung` (`PBan`, `THDon`, `KHMSHDon`, `KHHDon`, `SHDon`, `NLap`, `DVTTe`, `TGia`, `TTHDLQuan`), `NBan`, `NMua`, `DSHHDVu`, `TToan`, `MCCQT`, `DLQRCode`.
+  * Extracts `TTChung` (`PBan`, `THDon`, `KHMSHDon`, `KHHDon`, `SHDon`, `NLap`, `DVTTe`, `TGia`, `HTTToan`, `TTHDLQuan`), `NBan`, `NMua`, `DSHHDVu`, `TToan`, `MCCQT`, `DLQRCode`.
   * Parses all monetary numbers as `decimal` (`CultureInfo.InvariantCulture`).
+  * **Declared payment method (Issue #93):** `<HTTToan>` is stored as written (first 100 characters) and grouped as `CASH`, `NON_CASH`, `MIXED` (e.g. `TM/CK`) or `UNKNOWN`. `TM/CK` does not say how the buyer actually paid, so it is never treated as cash. Invoices stored before this change stay empty ("Chưa có dữ liệu"); they are not re-read or re-audited.
   * **Numeric range (Issue #62):** every parsed number must fit its database column: amounts `numeric(18,2)`, quantities `numeric(18,6)`, `TGia` `numeric(18,4)`, VAT rate at most `1000%`; so must totals derived from line items and totals converted to VND. Anything larger is rejected with `400 INVOICE_AMOUNT_OUT_OF_RANGE` before it is stored.
 
 #### UC-04: XML Digital Signature Verification (`SignedXml`)
@@ -130,7 +134,7 @@
 
 #### UC-14 to UC-16: Period Analytics, Price Spike Detection, Excel Export & Cert Expiry Alerts
 * Every effective total (invoice list, dashboard, trend, top partners, price baseline, Excel `TỔNG CỘNG`) excludes `deleted = true`, `lifecycle_status IN ('REPLACED', 'CANCELLED')` and `audit_status = 'INVALID'`. `INVALID` invoices stay visible: they keep their own row in the status breakdown and in the Excel statement, with a note that they are not summed.
-* Flags `priceAnomalies` when an item's `unit_price` exceeds the previous period average from the same `seller_tax_code` by more than `priceSpikeThresholdPct` (default `15%`).
+* Flags `priceAnomalies` when an item's `unit_price` exceeds the previous period average from the same `seller_tax_code` by more than `priceSpikeThresholdPct` (default `30%` for new companies; a saved value is kept).
 * Scans `X509Certificate2.NotAfter` of the company's own outgoing invoice certificates and displays warnings at `30 / 14 / 7` days before expiry.
 * Exports standard accounting Excel statement (`.xlsx`) via `ClosedXML` with option `onlyVerified=true`.
 

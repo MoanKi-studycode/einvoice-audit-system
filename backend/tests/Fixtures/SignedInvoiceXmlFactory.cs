@@ -50,7 +50,8 @@ public static class SignedInvoiceXmlFactory
         string? hdonId = null,
         bool referenceHdonInsteadOfDlhdon = false,
         string? xpathFilterTransform = null,
-        string? relatedInvoiceXml = null)
+        string? relatedInvoiceXml = null,
+        string? paymentMethod = null)
     {
         var ownsIssuer = issuer is null;
         var rootCertWithKey = issuer ?? TestPki.CreateRoot("CN=Test VN Root CA, O=Test CA, C=VN");
@@ -75,6 +76,7 @@ public static class SignedInvoiceXmlFactory
                 $"<NLap>{issueDate}</NLap>" +
                 $"<DVTTe>VND</DVTTe>" +
                 $"<TGia>1.00</TGia>" +
+                (paymentMethod is null ? string.Empty : $"<HTTToan>{paymentMethod}</HTTToan>") +
                 $"{relatedInvoiceXml}" +
                 $"</TTChung>" +
                 $"<NDHDon>" +

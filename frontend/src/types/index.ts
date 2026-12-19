@@ -1,5 +1,7 @@
 export type UserRole = 'ADMIN' | 'ACCOUNTANT' | 'OWNER';
 
+export type PaymentMethodKind = 'UNKNOWN' | 'CASH' | 'NON_CASH' | 'MIXED';
+
 export type InvoiceDirection = 'INPUT' | 'OUTPUT';
 
 export type LifecycleStatus = 'ORIGINAL' | 'REPLACED' | 'ADJUSTED' | 'CANCELLED';
@@ -227,6 +229,8 @@ export interface InvoiceDetailDto {
   buyerAddress: string | null;
   currencyCode: string;
   exchangeRate: number | null;
+  paymentMethod: string | null;
+  paymentMethodKind: PaymentMethodKind;
   totalBeforeTax: number;
   totalDiscount: number;
   totalVat: number;

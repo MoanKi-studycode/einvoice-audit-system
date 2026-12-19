@@ -50,7 +50,14 @@ import {
 import { TableToolbar, filteredEmptyText } from '../../components/TableToolbar';
 import { useAuth } from '../../context/AuthContext';
 import { AuditHistoryCard } from './AuditHistoryCard';
-import type { AuditCheckDto, InvoiceFileDto, InvoiceFileType, InvoiceItemDto, ManualKeyRequest } from '../../types';
+import type {
+  AuditCheckDto,
+  InvoiceFileDto,
+  InvoiceFileType,
+  InvoiceItemDto,
+  ManualKeyRequest,
+  PaymentMethodKind,
+} from '../../types';
 import { matchesOption, matchesSearch } from '../../utils/tableSearch';
 import {
   formatAuditDetailEntries,
@@ -93,6 +100,26 @@ function getCardBorderColor(status: AuditCheckDto['status']): string {
     case 'UNVERIFIED_EXTERNAL':
       return '#ffd591';
   }
+}
+
+const PAYMENT_METHOD_TAGS: Record<Exclude<PaymentMethodKind, 'UNKNOWN'>, { color: string; label: string }> = {
+  CASH: { color: 'orange', label: 'Tiền mặt' },
+  NON_CASH: { color: 'green', label: 'Không dùng tiền mặt' },
+  MIXED: { color: 'default', label: 'Chưa rõ cách trả thực tế' },
+};
+
+function renderPaymentMethod(value: string | null, kind: PaymentMethodKind) {
+  if (!value) {
+    return 'Chưa có dữ liệu';
+  }
+
+  const tag = kind === 'UNKNOWN' ? null : PAYMENT_METHOD_TAGS[kind];
+  return (
+    <Space size={8} wrap>
+      {value}
+      {tag && <Tag color={tag.color}>{tag.label}</Tag>}
+    </Space>
+  );
 }
 
 export function InvoiceDetailPage() {
@@ -833,6 +860,9 @@ export function InvoiceDetailPage() {
             {isForeignCurrency
               ? 'Nguyên tệ × Tỷ giá, làm tròn đến đồng'
               : 'Không cần quy đổi'}
+          </Descriptions.Item>
+          <Descriptions.Item label="Hình thức thanh toán" span={3}>
+            {renderPaymentMethod(invoice.paymentMethod, invoice.paymentMethodKind)}
           </Descriptions.Item>
 
           <Descriptions.Item label="Tiền chưa thuế">

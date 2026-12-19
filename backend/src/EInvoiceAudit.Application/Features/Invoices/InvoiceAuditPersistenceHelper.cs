@@ -236,6 +236,7 @@ internal static class InvoiceAuditPersistenceHelper
         invoice.InvoiceNumber = Truncate(parsed.InvoiceNumber.Trim(), 20) ?? string.Empty;
         invoice.IssueDate = parsed.IssueDate;
         invoice.SigningTime = auditResult.SigningTimeUtc;
+        invoice.PaymentMethod = Truncate(parsed.PaymentMethod, Invoice.PaymentMethodMaxLength);
         invoice.Mccqt = Truncate(parsed.Mccqt, 50);
         invoice.LookupCode = Truncate(parsed.LookupCode, 100) ?? invoice.LookupCode;
         invoice.SellerTaxCode = Truncate(TaxCodeNormalizer.Normalize(parsed.Seller.TaxCode) ?? parsed.Seller.TaxCode?.Trim() ?? string.Empty, 14) ?? string.Empty;
@@ -436,6 +437,8 @@ internal static class InvoiceAuditPersistenceHelper
             BuyerAddress: invoice.BuyerAddress,
             CurrencyCode: invoice.CurrencyCode,
             ExchangeRate: invoice.ExchangeRate,
+            PaymentMethod: invoice.PaymentMethod,
+            PaymentMethodKind: PaymentMethodClassifier.Classify(invoice.PaymentMethod).ToString(),
             TotalBeforeTax: invoice.TotalBeforeTax,
             TotalDiscount: invoice.TotalDiscount,
             TotalVat: invoice.TotalVat,

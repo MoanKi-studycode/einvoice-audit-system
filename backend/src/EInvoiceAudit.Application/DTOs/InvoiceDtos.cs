@@ -151,6 +151,8 @@ public sealed record InvoiceDetailDto(
     string? BuyerAddress,
     string CurrencyCode,
     decimal? ExchangeRate,
+    string? PaymentMethod,
+    string PaymentMethodKind,
     decimal TotalBeforeTax,
     decimal TotalDiscount,
     decimal TotalVat,
