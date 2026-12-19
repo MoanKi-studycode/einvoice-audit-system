@@ -73,7 +73,10 @@ public sealed class AdminService : IAdminService
             RoundingTolerance: request.Settings.RoundingTolerance,
             PriceSpikeThresholdPct: request.Settings.PriceSpikeThresholdPct,
             CertExpiryAlertDays: request.Settings.CertExpiryAlertDays,
-            MaskSensitiveFieldsForOwner: request.Settings.MaskSensitiveFieldsForOwner);
+            MaskSensitiveFieldsForOwner: request.Settings.MaskSensitiveFieldsForOwner)
+        {
+            Risk = CompanySettings.Parse(company.SettingsJson).Risk
+        };
 
         company.Name = request.Name.Trim();
         company.TaxCode = TaxCodeNormalizer.Normalize(request.TaxCode)!;

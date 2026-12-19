@@ -70,7 +70,8 @@ public sealed record ParsedInvoice(
     bool HasSellerSignature,
     bool HasTaxAuthoritySignature,
     bool IsWrappedInTDiep,
-    IReadOnlyList<string> ParseWarnings)
+    IReadOnlyList<string> ParseWarnings,
+    string? PaymentMethod = null)
 {
     public bool IsCashRegisterInvoice =>
         CashRegisterInvoiceClassifier.IsCashRegister(SerialCode, Mccqt);

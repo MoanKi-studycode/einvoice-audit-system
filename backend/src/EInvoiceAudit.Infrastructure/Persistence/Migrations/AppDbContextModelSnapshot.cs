@@ -215,7 +215,7 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("jsonb")
                         .HasColumnName("settings_json")
-                        .HasDefaultValueSql("'{\"roundingTolerance\": 1, \"priceSpikeThresholdPct\": 15, \"certExpiryAlertDays\": [30, 14, 7]}'::jsonb");
+                        .HasDefaultValueSql("'{\"roundingTolerance\": 1, \"priceSpikeThresholdPct\": 30, \"certExpiryAlertDays\": [30, 14, 7]}'::jsonb");
 
                     b.Property<string>("TaxCode")
                         .IsRequired()
@@ -347,6 +347,11 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("mccqt");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("payment_method");
 
                     b.Property<string>("RelatedInvoiceRef")
                         .HasColumnType("jsonb")

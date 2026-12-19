@@ -5,7 +5,7 @@ namespace EInvoiceAudit.Domain.Entities;
 public class Company : AuditableEntity
 {
     public const string DefaultSettingsJson =
-        """{"roundingTolerance": 1, "priceSpikeThresholdPct": 15, "certExpiryAlertDays": [30, 14, 7]}""";
+        """{"roundingTolerance": 1, "priceSpikeThresholdPct": 30, "certExpiryAlertDays": [30, 14, 7]}""";
 
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;

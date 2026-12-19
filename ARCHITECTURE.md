@@ -109,7 +109,7 @@ CREATE TABLE companies (
     tax_code VARCHAR(14) NOT NULL,
     legacy_tax_code VARCHAR(14),
     address TEXT,
-    settings_json JSONB NOT NULL DEFAULT '{"roundingTolerance": 1, "priceSpikeThresholdPct": 15, "certExpiryAlertDays": [30, 14, 7]}'::jsonb,
+    settings_json JSONB NOT NULL DEFAULT '{"roundingTolerance": 1, "priceSpikeThresholdPct": 30, "certExpiryAlertDays": [30, 14, 7]}'::jsonb,
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_user UUID,
@@ -147,6 +147,7 @@ CREATE TABLE invoices (
     invoice_number VARCHAR(20) NOT NULL,        -- SHDon (e.g., "00000913")
     issue_date DATE NOT NULL,                   -- NLap
     signing_time TIMESTAMPTZ,                   -- SigningTime (UTC)
+    payment_method VARCHAR(100),                -- HTTToan as declared; NULL = not recorded (no tag, or stored before Phase 2)
     mccqt VARCHAR(50),                          -- Mã CQT
     lookup_code VARCHAR(100),                   -- DLHDon/@Id or TransactionID
     seller_tax_code VARCHAR(14) NOT NULL,
@@ -340,6 +341,21 @@ CREATE TABLE audit_logs (                       -- exception: append-only, never
 
 CREATE INDEX ix_audit_logs_company_time ON audit_logs (company_id, created_at DESC);
 ```
+
+**`companies.settings_json` keys.** A missing or unusable key falls back to its default, so rows written by older versions stay readable. `PUT /admin/company` changes only the first four keys and keeps the risk keys.
+
+| Key | Default | Meaning |
+| :--- | :--- | :--- |
+| `roundingTolerance` | `1` | VND tolerance of the math rules |
+| `priceSpikeThresholdPct` | `30` (companies saved earlier keep their value, e.g. `15`) | Unit-price deviation that raises an alert |
+| `certExpiryAlertDays` | `[30, 14, 7]` | Certificate expiry milestones |
+| `maskSensitiveFieldsForOwner` | `true` | Mask CCCD/bank accounts for `OWNER` |
+| `cashlessThresholdVnd` | `5000000` | Amount (VAT included) from which non-cash payment is expected |
+| `workingWeek` | `MON_FRI` | `MON_FRI` or `MON_SAT`, used to find the next working day |
+| `publicHolidays` | `[]` | `yyyy-MM-dd` dates treated as non-working |
+| `replacedAdjustedRatioThresholdPct` | `25` | Share of replaced/adjusted invoices per vendor |
+| `officeHoursStart` / `officeHoursEnd` | `08:00` / `17:30` | Office hours, Vietnam time |
+| `offHoursRatioThresholdPct` | `50` | Share of invoices signed outside office hours |
 
 ## 3. Environment Configuration (`.env.example`)
 

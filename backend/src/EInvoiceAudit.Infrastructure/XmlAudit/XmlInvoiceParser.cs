@@ -94,7 +94,8 @@ public sealed partial class XmlInvoiceParser : IXmlInvoiceParser
             HasSellerSignature: FindSignature(Child(dscks, "NBan")) is not null,
             HasTaxAuthoritySignature: FindSignature(Child(dscks, "CQT")) is not null,
             IsWrappedInTDiep: isWrapped,
-            ParseWarnings: warnings);
+            ParseWarnings: warnings,
+            PaymentMethod: Text(ttchung, "HTTToan"));
     }
 
     public static decimal? ParseDecimal(string? raw)
