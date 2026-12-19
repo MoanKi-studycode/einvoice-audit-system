@@ -5,7 +5,7 @@ using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Invoices;
-using EInvoiceAudit.Domain.Common;
+using EInvoiceAudit.Application.Features.PriceHistory;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.Exceptions;
@@ -110,6 +110,7 @@ public sealed class ReportService : IReportService
             companyId,
             query.Direction,
             fromDate,
+            toDate,
             periodInvoices,
             settings.PriceSpikeThresholdPct,
             shouldMask,
@@ -239,132 +240,32 @@ public sealed class ReportService : IReportService
         Guid companyId,
         InvoiceDirection? direction,
         DateOnly fromDate,
-        List<Invoice> periodInvoices,
+        DateOnly toDate,
+        IReadOnlyList<Invoice> periodInvoices,
         decimal thresholdPct,
         bool shouldMask,
         CancellationToken cancellationToken)
     {
-        if (periodInvoices.Count == 0)
-        {
-            return Array.Empty<PriceAnomalyDto>();
-        }
-
-        var sellerTaxCodes = periodInvoices
-            .Select(i => i.SellerTaxCode)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        var historyQuery = _dbContext.InvoiceItems
-            .AsNoTracking()
-            .Where(item => item.Invoice.CompanyId == companyId &&
-                           !item.Invoice.Deleted &&
-                           item.Invoice.LifecycleStatus != LifecycleStatus.REPLACED &&
-                           item.Invoice.LifecycleStatus != LifecycleStatus.CANCELLED &&
-                           item.Invoice.AuditStatus != AuditStatus.INVALID &&
-                           item.Invoice.IssueDate < fromDate &&
-                           sellerTaxCodes.Contains(item.Invoice.SellerTaxCode) &&
-                           item.UnitPrice > 0m);
-
-        if (direction.HasValue)
-        {
-            historyQuery = historyQuery.Where(item => item.Invoice.Direction == direction.Value);
-        }
-
-        var historicalItems = await historyQuery
-            .Select(item => new
-            {
-                item.Invoice.SellerTaxCode,
-                item.Invoice.CurrencyCode,
-                item.Invoice.ExchangeRate,
-                item.ItemName,
-                item.UnitPrice
-            })
-            .ToListAsync(cancellationToken);
-
-        var priorBaseline = historicalItems
-            .Select(x => new
-            {
-                x.SellerTaxCode,
-                x.ItemName,
-                UnitPriceVnd = ToVndUnitPrice(x.UnitPrice, x.CurrencyCode, x.ExchangeRate)
-            })
-            .Where(x => x.UnitPriceVnd.HasValue)
-            .GroupBy(x => BuildPriceKey(x.SellerTaxCode, x.ItemName), StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Average(x => x.UnitPriceVnd!.Value), StringComparer.Ordinal);
-
-        var inPeriodEntries = periodInvoices
-            .SelectMany(inv => inv.Items
-                .Where(item => item.UnitPrice > 0m && !string.IsNullOrWhiteSpace(item.ItemName))
-                .Select(item => new
-                {
-                    Invoice = inv,
-                    Item = item,
-                    UnitPriceVnd = ToVndUnitPrice(item.UnitPrice, inv.CurrencyCode, inv.ExchangeRate),
-                    Key = BuildPriceKey(inv.SellerTaxCode, item.ItemName)
-                }))
-            .Where(e => e.UnitPriceVnd.HasValue)
-            .OrderBy(e => e.Invoice.IssueDate)
-            .ThenBy(e => e.Invoice.CreatedDate)
-            .ToList();
-
-        var anomalies = new List<PriceAnomalyDto>();
-        foreach (var entry in inPeriodEntries)
-        {
-            decimal? baselineAvg = null;
-            if (priorBaseline.TryGetValue(entry.Key, out var priorAvg) && priorAvg > 0m)
-            {
-                baselineAvg = priorAvg;
-            }
-            else
-            {
-                var earlierPrices = inPeriodEntries
-                    .Where(other => other.Key == entry.Key && other.Invoice.IssueDate < entry.Invoice.IssueDate)
-                    .Select(other => other.UnitPriceVnd!.Value)
-                    .ToList();
-
-                if (earlierPrices.Count > 0)
-                {
-                    baselineAvg = earlierPrices.Average();
-                }
-            }
-
-            if (!baselineAvg.HasValue || baselineAvg.Value <= 0m)
-            {
-                continue;
-            }
-
-            var spikePct = Math.Round(
-                (entry.UnitPriceVnd!.Value - baselineAvg.Value) / baselineAvg.Value * 100m,
-                2,
-                MidpointRounding.AwayFromZero);
-
-            if (spikePct > thresholdPct)
-            {
-                anomalies.Add(new PriceAnomalyDto(
-                    InvoiceId: entry.Invoice.Id,
-                    InvoiceNumber: entry.Invoice.InvoiceNumber,
-                    SerialCode: entry.Invoice.SerialCode,
-                    IssueDate: entry.Invoice.IssueDate,
-                    SellerTaxCode: _dataMaskingService.MaskTaxCode(entry.Invoice.SellerTaxCode, shouldMask) ?? entry.Invoice.SellerTaxCode,
-                    SellerName: entry.Invoice.SellerName,
-                    ItemName: entry.Item.ItemName,
-                    CurrentUnitPrice: entry.UnitPriceVnd!.Value,
-                    BaselineAveragePrice: Math.Round(baselineAvg.Value, 2, MidpointRounding.AwayFromZero),
-                    SpikePercent: spikePct));
-            }
-        }
-
-        return anomalies
-            .OrderByDescending(a => a.SpikePercent)
-            .ThenByDescending(a => a.IssueDate)
+        var points = await PriceHistoryReader.LoadAsync(_dbContext, companyId, direction, fromDate, toDate, cancellationToken);
+        return PriceSpikeDetector.Detect(points, fromDate, thresholdPct)
+            .Join(
+                periodInvoices,
+                spike => spike.Point.InvoiceId,
+                invoice => invoice.Id,
+                (spike, invoice) => new PriceAnomalyDto(
+                    InvoiceId: invoice.Id,
+                    InvoiceNumber: invoice.InvoiceNumber,
+                    SerialCode: invoice.SerialCode,
+                    IssueDate: invoice.IssueDate,
+                    SellerTaxCode: _dataMaskingService.MaskTaxCode(invoice.SellerTaxCode, shouldMask) ?? invoice.SellerTaxCode,
+                    SellerName: invoice.SellerName,
+                    ItemName: spike.Point.ItemName,
+                    CurrentUnitPrice: spike.Point.UnitPriceVnd,
+                    BaselineMedianPrice: Math.Round(spike.MedianPriceVnd, 2, MidpointRounding.AwayFromZero),
+                    SpikePercent: spike.ChangePercent))
             .Take(50)
             .ToList();
     }
-
-    private static decimal? ToVndUnitPrice(decimal unitPrice, string currencyCode, decimal? exchangeRate) =>
-        VndCurrencyConverter.ResolveEffectiveRate(currencyCode, exchangeRate) is { } rate
-            ? Math.Round(unitPrice * rate, 2, MidpointRounding.AwayFromZero)
-            : null;
 
     private async Task<IReadOnlyList<ExpiringCertAlertDto>> DetectExpiringCertificatesAsync(
         Company company,
@@ -544,13 +445,6 @@ public sealed class ReportService : IReportService
         }
 
         return VietnameseTextNormalizer.NormalizeName(raw);
-    }
-
-    private static string BuildPriceKey(string sellerTaxCode, string itemName)
-    {
-        var normTax = TaxCodeNormalizer.Normalize(sellerTaxCode) ?? sellerTaxCode.Trim();
-        var normName = VietnameseTextNormalizer.NormalizeName(itemName);
-        return $"{normTax}|{normName}";
     }
 
     private static string? TryGetString(JsonElement root, string propertyName)

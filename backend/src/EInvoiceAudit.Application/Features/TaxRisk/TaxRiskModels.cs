@@ -15,7 +15,10 @@ public enum RiskRule
     TAX_CASHLESS_SINGLE,
     TAX_SPLIT_INVOICE_DAY,
     TAX_LATE_SIGNING,
-    TAX_POST_2025_CANCELLED
+    TAX_POST_2025_CANCELLED,
+    ANOMALY_PRICE_SPIKE,
+    ANOMALY_VENDOR_BEHAVIOR,
+    ANOMALY_NUMBER_GAP
 }
 
 public enum CancelledSource
@@ -28,6 +31,14 @@ public enum UnevaluatedReason
 {
     AMOUNT_NOT_CONVERTED,
     SIGNING_TIME_UNAVAILABLE
+}
+
+public enum NumberState
+{
+    PRESENT,
+    INVALID,
+    SOFT_DELETED,
+    MISSING
 }
 
 public sealed record LegalBasis(
@@ -65,7 +76,23 @@ public sealed record RiskFinding(
     IReadOnlyDictionary<string, string> Metrics,
     IReadOnlyList<LegalBasis> LegalBases)
 {
-    public string Key => $"{Rule}:{Invoices[0].Id:N}";
+    public string? Variant { get; init; }
+
+    public IReadOnlyList<NumberRange> NumberRanges { get; init; } = Array.Empty<NumberRange>();
+
+    public string Key => Variant is null ? $"{Rule}:{Invoices[0].Id:N}" : $"{Rule}:{Variant}:{Invoices[0].Id:N}";
+}
+
+public sealed record NumberRange(int From, int To)
+{
+    public int Count => To - From + 1;
+}
+
+public sealed record NumberedInvoice(RiskInvoice Invoice, bool Deleted)
+{
+    public NumberState State => Deleted
+        ? NumberState.SOFT_DELETED
+        : Invoice.AuditStatus == AuditStatus.INVALID ? NumberState.INVALID : NumberState.PRESENT;
 }
 
 public sealed record UnevaluatedInvoices(UnevaluatedReason Reason, IReadOnlyList<Guid> InvoiceIds);
@@ -75,7 +102,8 @@ public sealed record TaxRiskScanRequest(
     CompanySettings Settings,
     DateOnly FromDate,
     DateOnly ToDate,
-    InvoiceDirection? Direction);
+    InvoiceDirection? Direction,
+    bool IncludeInputNumberGaps = false);
 
 public sealed record TaxRiskScanResult(
     IReadOnlyList<RiskFinding> Findings,

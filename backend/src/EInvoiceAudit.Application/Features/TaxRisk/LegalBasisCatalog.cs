@@ -5,9 +5,11 @@ public static class LegalBasisCatalog
     public static readonly DateOnly Decree70EffectiveFrom = new(2025, 6, 1);
     public static readonly DateOnly Decree181EffectiveFrom = new(2025, 7, 1);
 
+    private static readonly DateOnly Decree123EffectiveFrom = new(2022, 7, 1);
     private static readonly DateOnly Decree254EffectiveFrom = new(2026, 7, 1);
     private static readonly DateOnly Decree144EffectiveFrom = new(2026, 6, 20);
 
+    private const string Decree123Url = "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-123-2020-nd-cp-32290.htm";
     private const string Decree70Document = "Nghị định 123/2020/NĐ-CP (sửa đổi bởi Nghị định 70/2025/NĐ-CP)";
     private const string Decree70Url = "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-70-2025-nd-cp-44623.htm";
     private const string Decree181Url = "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-181-2025-nd-cp-45379.htm";
@@ -36,6 +38,11 @@ public static class LegalBasisCatalog
             {
                 new LegalBasis(Decree70Document, "Điều 19, sửa đổi bởi khoản 13 Điều 1", Decree70EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree70Url),
                 new LegalBasis("Thông tư 91/2026/TT-BTC", "Khoản 1 Điều 10", Decree254EffectiveFrom, null, Circular91Url)
+            },
+            [RiskRule.ANOMALY_NUMBER_GAP] = new[]
+            {
+                new LegalBasis("Nghị định 123/2020/NĐ-CP", "Khoản 3 Điều 10", Decree123EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree123Url),
+                new LegalBasis("Nghị định 254/2026/NĐ-CP", "Điểm 2 Phụ lục", Decree254EffectiveFrom, null, Decree254Url)
             }
         };
 

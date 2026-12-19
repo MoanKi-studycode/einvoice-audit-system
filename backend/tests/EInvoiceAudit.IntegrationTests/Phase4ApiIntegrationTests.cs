@@ -724,14 +724,14 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
                 var companyId = (await db.Users.FirstAsync(u => u.Email.ToLower() == "admin@local.test")).CompanyId;
 
-                var baselineInv = new Invoice
+                var baselineInvs = Enumerable.Range(1, 3).Select(day => new Invoice
                 {
                     CompanyId = companyId,
                     Direction = InvoiceDirection.INPUT,
                     TemplateCode = "1",
                     SerialCode = "C26RPT",
-                    InvoiceNumber = $"B{tag}1",
-                    IssueDate = new DateOnly(2026, 7, 15),
+                    InvoiceNumber = $"B{tag}1{day}",
+                    IssueDate = new DateOnly(2026, 7, 14 + day),
                     SellerTaxCode = "0399998888",
                     SellerName = "Price Spike Vendor",
                     TotalBeforeTax = 100000m,
@@ -751,7 +751,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                             LineTotal = 100000m
                         }
                     }
-                };
+                }).ToList();
 
                 var spikedInv = new Invoice
                 {
@@ -852,9 +852,11 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     }
                 };
 
-                db.Invoices.AddRange(baselineInv, spikedInv, replacedInv, warningInv, outgoingCertInv);
+                db.Invoices.AddRange(baselineInvs);
+                db.Invoices.AddRange(spikedInv, replacedInv, warningInv, outgoingCertInv);
                 await db.SaveChangesAsync();
-                createdInvoiceIds.AddRange(new[] { baselineInv.Id, spikedInv.Id, replacedInv.Id, warningInv.Id, outgoingCertInv.Id });
+                createdInvoiceIds.AddRange(baselineInvs.Select(invoice => invoice.Id));
+                createdInvoiceIds.AddRange(new[] { spikedInv.Id, replacedInv.Id, warningInv.Id, outgoingCertInv.Id });
             }
 
             var summaryResp = await SendWithBearerAsync(
@@ -873,7 +875,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             summary.PriceAnomalies.Should().Contain(a =>
                 a.ItemName == $"Giấy in A4 {tag}" &&
                 a.CurrentUnitPrice == 150000m &&
-                a.BaselineAveragePrice == 100000m &&
+                a.BaselineMedianPrice == 100000m &&
                 a.SpikePercent == 50m);
 
             summary.ExpiringCertAlerts.Should().Contain(c =>

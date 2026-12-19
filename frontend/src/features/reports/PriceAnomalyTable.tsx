@@ -10,15 +10,19 @@ import type { PriceAnomalyDto } from '../../types';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { matchesOption, matchesSearch } from '../../utils/tableSearch';
 
-type SpikeLevel = 'UNDER_50' | 'FROM_50_TO_100' | 'OVER_100';
+type SpikeLevel = 'DECREASE' | 'UNDER_50' | 'FROM_50_TO_100' | 'OVER_100';
 
 const SPIKE_LEVEL_OPTIONS: { value: SpikeLevel; label: string }[] = [
   { value: 'UNDER_50', label: 'Tăng dưới 50%' },
   { value: 'FROM_50_TO_100', label: 'Tăng từ 50% đến 100%' },
   { value: 'OVER_100', label: 'Tăng trên 100% (gấp đôi trở lên)' },
+  { value: 'DECREASE', label: 'Giảm giá' },
 ];
 
 function getSpikeLevel(percent: number): SpikeLevel {
+  if (percent < 0) {
+    return 'DECREASE';
+  }
   if (percent > 100) {
     return 'OVER_100';
   }
@@ -33,6 +37,8 @@ function spikeColor(level: SpikeLevel): string {
       return 'volcano';
     case 'UNDER_50':
       return 'warning';
+    case 'DECREASE':
+      return 'blue';
   }
 }
 
@@ -63,9 +69,9 @@ const anomalyColumns: ColumnsType<PriceAnomalyDto> = [
   },
   { title: 'Mặt hàng / Dịch vụ', dataIndex: 'itemName', key: 'itemName' },
   {
-    title: 'Giá TB kỳ trước',
-    dataIndex: 'baselineAveragePrice',
-    key: 'baselineAveragePrice',
+    title: 'Giá trung vị trước đó',
+    dataIndex: 'baselineMedianPrice',
+    key: 'baselineMedianPrice',
     align: 'right',
     render: (v: number) => formatCurrency(v),
   },
@@ -85,7 +91,8 @@ const anomalyColumns: ColumnsType<PriceAnomalyDto> = [
     defaultSortOrder: 'descend',
     render: (pct: number) => (
       <Tag color={spikeColor(getSpikeLevel(pct))} icon={<WarningOutlined />}>
-        +{pct.toFixed(1)}%
+        {pct > 0 ? '+' : ''}
+        {pct.toFixed(1)}%
       </Tag>
     ),
   },
@@ -162,7 +169,7 @@ export function PriceAnomalyTable({ rows }: { rows: PriceAnomalyDto[] }) {
         size="small"
         pagination={{ pageSize: 10, showTotal: (total) => `Tổng ${total} cảnh báo` }}
         locale={{
-          emptyText: filteredEmptyText(isFiltering, 'Không phát hiện mặt hàng nào có đơn giá tăng vượt ngưỡng cảnh báo.'),
+          emptyText: filteredEmptyText(isFiltering, 'Không có mặt hàng nào biến động đơn giá vượt ngưỡng. Mỗi mặt hàng cần ít nhất 3 hóa đơn trước đó của cùng người bán để so.'),
         }}
       />
     </>

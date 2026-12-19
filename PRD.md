@@ -134,7 +134,7 @@
 
 #### UC-14 to UC-16: Period Analytics, Price Spike Detection, Excel Export & Cert Expiry Alerts
 * Every effective total (invoice list, dashboard, trend, top partners, price baseline, Excel `TỔNG CỘNG`) excludes `deleted = true`, `lifecycle_status IN ('REPLACED', 'CANCELLED')` and `audit_status = 'INVALID'`. `INVALID` invoices stay visible: they keep their own row in the status breakdown and in the Excel statement, with a note that they are not summed.
-* Flags `priceAnomalies` when an item's `unit_price` exceeds the previous period average from the same `seller_tax_code` by more than `priceSpikeThresholdPct` (default `30%` for new companies; a saved value is kept).
+* Flags `priceAnomalies` when an item's unit price in VND rises or falls by more than `priceSpikeThresholdPct` (default `30%` for new companies; a saved value is kept) against the **median** of earlier invoices from the same seller, for the same item name and unit. At least 3 earlier invoices are required. The dashboard and the tax risk radar share one detector (Issue #95); the dashboard lists the 50 largest changes, increases first.
 * Scans `X509Certificate2.NotAfter` of the company's own outgoing invoice certificates and displays warnings at `30 / 14 / 7` days before expiry.
 * Exports standard accounting Excel statement (`.xlsx`) via `ClosedXML` with option `onlyVerified=true`.
 
@@ -166,3 +166,15 @@
   * `TAX_POST_2025_CANCELLED`: `lifecycle_status = CANCELLED`, or `STATUS_MISMATCH_GDT_CANCELLED` in the latest reconciliation session that found the invoice on the GDT side → `MEDIUM`.
 * **Difference from audit layer 2:** `SIGNING_DELAYED` counts calendar days, so an invoice issued on Friday and signed on Monday is `WARNING` there but on time here. Layer 2 measures abnormal delay; this rule applies the legal deadline.
 * **Exclusions:** soft-deleted, `INVALID`, `REPLACED` and `CANCELLED` invoices are left out, except that the cancellation rule keeps cancelled ones. Invoices that cannot be converted to VND, or have no trusted signing time, are reported as not evaluated instead of being passed silently.
+
+#### UC-20: Anomaly Detectors (Issue #95)
+* Same read-only contract as UC-19. Percentages and minimum sample sizes are product choices, not legal limits.
+
+| Detector | Condition | Severity | Invoices considered |
+| :--- | :--- | :--- | :--- |
+| `ANOMALY_PRICE_SPIKE` | Unit price differs from the median of at least 3 earlier invoices by more than `priceSpikeThresholdPct` | Rise `MEDIUM`, fall `INFO` | Excludes soft-deleted, `INVALID`, `REPLACED`, `CANCELLED`, adjustment invoices (they carry only the difference) and amounts that cannot be converted to VND |
+| `ANOMALY_VENDOR_BEHAVIOR` (`INPUT`) | Seller with at least 5 invoices in the period and more than `replacedAdjustedRatioThresholdPct` of them `REPLACED` or `ADJUSTED` | `MEDIUM` | Excludes soft-deleted and `INVALID`; keeps `REPLACED` and `CANCELLED` |
+| `ANOMALY_VENDOR_BEHAVIOR` (`INPUT`) | Seller with at least 5 invoices with a trusted signing time and more than `offHoursRatioThresholdPct` of them signed outside office hours, at weekends or on holidays (Vietnam time) | `INFO` | Same as above |
+| `ANOMALY_NUMBER_GAP` (`OUTPUT`; `INPUT` only when asked) | Numbers between the lowest and highest stored number of one seller, template, serial and year are not stored | `INFO` | Keeps `REPLACED` and `CANCELLED`; soft-deleted and `INVALID` numbers are listed separately |
+
+* A number gap is never called a missing or lost invoice: the file may simply not have been uploaded, and clause 3 Article 10 of Decree 123/2020 (before 2026-07-01) and point 2 of the Appendix of Decree 254/2026 both allow non-consecutive numbering under conditions. Gaps are computed over the whole calendar year, not the filtered dates, and returned as ranges.

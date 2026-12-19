@@ -399,7 +399,7 @@ export interface PriceAnomalyDto {
   sellerName: string;
   itemName: string;
   currentUnitPrice: number;
-  baselineAveragePrice: number;
+  baselineMedianPrice: number;
   spikePercent: number;
 }
 
