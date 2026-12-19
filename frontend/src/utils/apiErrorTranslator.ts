@@ -31,6 +31,8 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   DUPLICATE_INVOICE_FILE: 'Tệp này đã được đính kèm vào hóa đơn.',
   EMPTY_FILE: 'Tệp tải lên rỗng (0 byte). Vui lòng kiểm tra lại tệp.',
   EMPTY_GDT_ZIP: 'Gói ZIP tải từ cổng Thuế không chứa tệp XML hóa đơn hợp lệ nào.',
+  EVIDENCE_PACK_XML_REQUIRED:
+    'Hóa đơn chưa có tệp XML gốc nên chưa xuất được hồ sơ chứng cứ. Vui lòng đính kèm tệp XML rồi thử lại.',
   FILE_NOT_FOUND: 'Không tìm thấy tệp gốc của hóa đơn trong kho lưu trữ.',
   FILE_TOO_LARGE: 'Tệp vượt quá dung lượng tối đa cho phép của một tệp. Vui lòng kiểm tra lại tệp.',
   FILE_PROCESSING_FAILED:
@@ -79,6 +81,8 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   SESSION_NOT_FOUND: 'Không tìm thấy phiên đối chiếu hoặc phiên đã bị xóa.',
   SESSION_REVOKED:
     'Phiên đăng nhập đã bị thu hồi do tài khoản bị khóa, bị xóa hoặc thay đổi quyền. Vui lòng đăng nhập lại.',
+  STORED_FILE_HASH_MISMATCH:
+    'Tệp gốc trong kho lưu trữ không còn khớp mã băm ghi lúc tải lên, nên hệ thống không xuất hồ sơ chứng cứ. Vui lòng báo quản trị viên kiểm tra.',
   UNAUTHORIZED: 'Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
   UNIQUE_CONSTRAINT_VIOLATION: 'Dữ liệu bị trùng với một bản ghi đã có trong hệ thống.',
   UNSUPPORTED_MEDIA_TYPE: 'Dữ liệu gửi lên không đúng định dạng máy chủ hỗ trợ. Vui lòng tải lại trang và thử lại.',

@@ -10,6 +10,7 @@ import {
   EditOutlined,
   EyeOutlined,
   FilePdfOutlined,
+  FileZipOutlined,
   FileTextOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
@@ -248,6 +249,14 @@ export function InvoiceDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['invoices'] });
       void queryClient.invalidateQueries({ queryKey: ['reports-summary'] });
       navigate('/invoices', { replace: true });
+    },
+  });
+
+  const evidencePackMutation = useMutation({
+    mutationFn: () => invoicesApi.exportEvidencePack(id!),
+    onSuccess: (file) => {
+      triggerBlobDownload(file.blob, file.filename);
+      message.success('Đã xuất hồ sơ chứng cứ.');
     },
   });
 
@@ -503,6 +512,15 @@ export function InvoiceDetailPage() {
               }
             >
               {pdfPreviewOpen ? 'Đóng xem trước PDF' : 'Xem trước PDF'}
+            </Button>
+          )}
+          {canAccessRawFiles && hasXml && (
+            <Button
+              icon={<FileZipOutlined />}
+              loading={evidencePackMutation.isPending}
+              onClick={() => evidencePackMutation.mutate()}
+            >
+              Xuất hồ sơ chứng cứ
             </Button>
           )}
           {canWrite && hasXml && (

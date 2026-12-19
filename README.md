@@ -66,6 +66,13 @@ Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập k�
   - Quản trị viên chỉnh ngưỡng, giờ làm việc và **ngày nghỉ lễ** ở "Thông tin doanh nghiệp". Danh sách ngày nghỉ ban đầu để trống, cần khai báo để thời hạn ký quanh dịp lễ được tính đúng.
   - Đây là công cụ hỗ trợ rà soát, không phải kết luận vi phạm và không thay thế tư vấn pháp lý hoặc tư vấn thuế.
 
+- **Hồ sơ chứng cứ hậu kiểm (`.zip`):** nút "Xuất hồ sơ chứng cứ" ở trang chi tiết hóa đơn, dành cho Quản trị viên và Kế toán.
+  - *Trong gói:* "Biên bản Kết quả Hậu kiểm" dạng PDF, tệp XML/PDF gốc, CRL trong kho lưu trữ và `manifest.json` ghi SHA-256 của từng tệp.
+  - *Không chạy lại hậu kiểm:* biên bản chỉ ghi lại kết quả đã lưu. Tệp gốc lệch mã băm lúc tải lên thì hệ thống không xuất gói.
+  - *Nêu rõ phần thiếu:* chỉ ghi "đã dùng" với CRL được hậu kiểm ghi lại mã băm. Hóa đơn hậu kiểm trước bản này chỉ có CRL cùng nơi cấp.
+  - *Giới hạn:* đây là hồ sơ kỹ thuật nội bộ, chưa có dấu thời gian độc lập, không phải văn bản công chứng hoặc chứng thực.
+  - *Tự kiểm tra:* giải nén, tính SHA-256 của từng tệp (ví dụ `sha256sum`) rồi so với `manifest.json`. Mã băm của chính `manifest.json` nằm trong nhật ký hệ thống, mục `DOWNLOAD`.
+
 ### 4. Cơ sở dữ liệu, Xóa mềm & Nhật ký
 - **Không có khóa ngoại vật lý:** cơ sở dữ liệu có **0** ràng buộc `FOREIGN KEY` và không có `ON DELETE CASCADE`. Quan hệ vẫn được mô hình hóa trong EF Core; toàn vẹn tham chiếu được kiểm tra ở tầng ứng dụng (`ApplicationReferentialIntegrityInterceptor`, lỗi `409 REFERENCED_RECORD_NOT_FOUND`) và các luồng ghi nhiều bước chạy trong một giao dịch.
 - **Bộ 5 cột log thao tác** trên mọi bảng nghiệp vụ (`companies`, `users`, `invoices`, `invoice_items`, `invoice_files`, `audit_checks`, `partner_tax_cache`, `reconciliation_sessions`): `deleted`, `created_date`, `created_user`, `updated_date`, `updated_user`. Giá trị chỉ do `AuditableEntitySaveChangesInterceptor` gán từ JWT và đồng hồ máy chủ; giá trị client gửi lên bị ghi đè.

@@ -156,7 +156,8 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("revocationSource", historical?.RevokedEvidence?.Source),
                     ("revocationDateUtc", FormatTime(historical?.RevokedEvidence?.RevocationTimeUtc)),
                     ("revocationReason", historical?.RevokedEvidence?.RevocationReason?.ToString()),
-                    ("revocationEvidence", historical?.Summary))));
+                    ("revocationEvidence", historical?.Summary),
+                    ("crlSha256", historical?.CrlSha256))));
         }
 
         if (analysis.ForgedLink is { } forgedLink)
@@ -212,7 +213,8 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                         ("revocationSource", revokedAfterSigning.Source),
                         ("revocationDateUtc", FormatTime(revokedAfterSigning.RevocationTimeUtc)),
                         ("revocationReason", revokedAfterSigning.RevocationReason?.ToString()),
-                        ("revocationEvidence", historical.Summary))));
+                        ("revocationEvidence", historical.Summary),
+                        ("crlSha256", historical.CrlSha256))));
             }
 
             return AuditCheckResult.Pass(
@@ -223,7 +225,8 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("verificationTimeUtc", verificationTime),
                     ("revocationMode", revocationMode),
                     ("revocationCheck", RevocationCheckVerified),
-                    ("revocationEvidence", historical?.Summary))));
+                    ("revocationEvidence", historical?.Summary),
+                    ("crlSha256", historical?.CrlSha256))));
         }
 
         if (flags != X509ChainStatusFlags.NoError &&
@@ -246,7 +249,8 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
                     ("verificationTimeUtc", verificationTime),
                     ("revocationMode", revocationMode),
                     ("revocationCheck", gap == RevocationGap.Unreachable ? RevocationCheckUnavailable : RevocationCheckInconclusive),
-                    ("revocationEvidence", historical?.Summary))));
+                    ("revocationEvidence", historical?.Summary),
+                    ("crlSha256", historical?.CrlSha256))));
         }
 
         if (analysis.Top is { } top && !endsAtTrustedRoot)
@@ -368,6 +372,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
         RevocationEvidence? revokedEvidence = null;
         RevocationEvidence? revokedAfterSigning = null;
         var summary = new List<string>();
+        var crls = new List<string>();
         var unknownReasons = new List<string>();
 
         for (var i = 0; i < elements.Count; i++)
@@ -387,6 +392,7 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
 
             var evidence = _historicalRevocationChecker.Check(certificate, elements[i + 1].Certificate, signingTime);
             summary.Add(Describe(certificate, evidence));
+            crls.AddRange(evidence.CrlSha256);
             var revokedAfter = evidence is { Status: RevocationStatus.Revoked, RevocationTimeUtc: { } revokedAt } && revokedAt > signingTime;
 
             if ((elementFlags & X509ChainStatusFlags.Revoked) != 0)
@@ -432,7 +438,8 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
             revokedEvidence,
             revokedAfterSigning,
             ClassifyGap(unknownReasons),
-            summary.Count == 0 ? null : string.Join(" | ", summary));
+            summary.Count == 0 ? null : string.Join(" | ", summary),
+            crls.Count == 0 ? null : string.Join(';', crls.Distinct(StringComparer.Ordinal)));
     }
 
     private static RevocationGap ClassifyGap(IReadOnlyCollection<string> reasons)
@@ -480,7 +487,8 @@ public sealed class CertificateChainValidator : ICertificateChainValidator
         RevocationEvidence? RevokedEvidence,
         RevocationEvidence? RevokedAfterSigning,
         RevocationGap Gap,
-        string? Summary);
+        string? Summary,
+        string? CrlSha256);
 
     private enum RevocationGap
     {

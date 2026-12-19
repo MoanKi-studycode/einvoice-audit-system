@@ -67,6 +67,7 @@ public sealed class HistoricalRevocationChecker : IHistoricalRevocationChecker
 
         RevocationEvidence? good = null;
         var failures = new List<string>();
+        var inconclusiveCrls = new List<string>();
         foreach (var uri in crlUris)
         {
             var evidence = CheckCrl(uri, certificate, issuer, signingTimeUtc, now);
@@ -82,6 +83,7 @@ public sealed class HistoricalRevocationChecker : IHistoricalRevocationChecker
             else
             {
                 failures.Add(evidence.Reason);
+                inconclusiveCrls.AddRange(evidence.CrlSha256);
             }
         }
 
@@ -101,7 +103,7 @@ public sealed class HistoricalRevocationChecker : IHistoricalRevocationChecker
             failures.Add(evidence.Reason);
         }
 
-        return RevocationEvidence.Unknown(string.Join(';', failures.Distinct(StringComparer.Ordinal)));
+        return RevocationEvidence.Unknown(string.Join(';', failures.Distinct(StringComparer.Ordinal))).WithCrls(inconclusiveCrls);
     }
 
     private RevocationEvidence CheckCrl(
@@ -136,45 +138,10 @@ public sealed class HistoricalRevocationChecker : IHistoricalRevocationChecker
                 return RevocationEvidence.Unknown(CrlSignatureInvalidReason, RevocationSources.Crl);
             }
 
-            var isCa = IsCertificateAuthority(certificate);
-            if (!CoversScope(crl, isCa))
-            {
-                return RevocationEvidence.Unknown(CrlUnsupportedReason, RevocationSources.Crl);
-            }
-
-            if (crl.ThisUpdate > now + ClockSkew)
-            {
-                return RevocationEvidence.Unknown(CrlFromFutureReason, RevocationSources.Crl);
-            }
-
-            if (isCa && crl.CrlNumber is { } crlNumber)
-            {
-                _archive.Store(issuer.SubjectName, crlNumber, data);
-            }
-
-            var entry = crl.FindEntry(certificate.SerialNumberBytes.Span);
-            if (entry is not null && entry.Reason != X509RevocationReason.RemoveFromCrl)
-            {
-                if (entry.HasCriticalUnsupportedExtension || entry.NamesOtherIssuer)
-                {
-                    return RevocationEvidence.Unknown(CrlUnsupportedReason, RevocationSources.Crl);
-                }
-
-                return RevocationEvidence.Revoked(RevocationSources.Crl, entry.RevocationTimeUtc, entry.Reason, crl.ThisUpdate);
-            }
-
-            if (!CoversSigningTime(crl.ThisUpdate, crl.NextUpdate, signingTime, now))
-            {
-                return RevocationEvidence.Unknown(CrlNotAuthoritativeReason, RevocationSources.Crl);
-            }
-
-            var notAfter = certificate.NotAfter.ToUniversalTime();
-            if (crl.ThisUpdate > notAfter && !(crl.ExpiredCertsOnCrl is { } expiredCutoff && expiredCutoff <= notAfter))
-            {
-                return CheckArchivedCrls(crl, certificate, issuer, signingTime, notAfter, isCa);
-            }
-
-            return RevocationEvidence.Good(RevocationSources.Crl, crl.ThisUpdate);
+            var evidence = EvaluateCrl(crl, data, certificate, issuer, signingTime, now);
+            return evidence.Reason is CrlUnsupportedReason or CrlFromFutureReason
+                ? evidence
+                : evidence.WithCrls(new[] { Hash(data) });
         }
         catch (Exception ex) when (ex is AsnContentException or CryptographicException or ArgumentException)
         {
@@ -182,8 +149,58 @@ public sealed class HistoricalRevocationChecker : IHistoricalRevocationChecker
         }
     }
 
+    private RevocationEvidence EvaluateCrl(
+        CrlDocument crl,
+        byte[] data,
+        X509Certificate2 certificate,
+        X509Certificate2 issuer,
+        DateTimeOffset signingTime,
+        DateTimeOffset now)
+    {
+        var isCa = IsCertificateAuthority(certificate);
+        if (!CoversScope(crl, isCa))
+        {
+            return RevocationEvidence.Unknown(CrlUnsupportedReason, RevocationSources.Crl);
+        }
+
+        if (crl.ThisUpdate > now + ClockSkew)
+        {
+            return RevocationEvidence.Unknown(CrlFromFutureReason, RevocationSources.Crl);
+        }
+
+        if (isCa && crl.CrlNumber is { } crlNumber)
+        {
+            _archive.Store(issuer.SubjectName, crlNumber, data);
+        }
+
+        var entry = crl.FindEntry(certificate.SerialNumberBytes.Span);
+        if (entry is not null && entry.Reason != X509RevocationReason.RemoveFromCrl)
+        {
+            if (entry.HasCriticalUnsupportedExtension || entry.NamesOtherIssuer)
+            {
+                return RevocationEvidence.Unknown(CrlUnsupportedReason, RevocationSources.Crl);
+            }
+
+            return RevocationEvidence.Revoked(RevocationSources.Crl, entry.RevocationTimeUtc, entry.Reason, crl.ThisUpdate);
+        }
+
+        if (!CoversSigningTime(crl.ThisUpdate, crl.NextUpdate, signingTime, now))
+        {
+            return RevocationEvidence.Unknown(CrlNotAuthoritativeReason, RevocationSources.Crl);
+        }
+
+        var notAfter = certificate.NotAfter.ToUniversalTime();
+        if (crl.ThisUpdate > notAfter && !(crl.ExpiredCertsOnCrl is { } expiredCutoff && expiredCutoff <= notAfter))
+        {
+            return CheckArchivedCrls(crl, data, certificate, issuer, signingTime, notAfter, isCa);
+        }
+
+        return RevocationEvidence.Good(RevocationSources.Crl, crl.ThisUpdate);
+    }
+
     private RevocationEvidence CheckArchivedCrls(
         CrlDocument current,
+        byte[] currentData,
         X509Certificate2 certificate,
         X509Certificate2 issuer,
         DateTimeOffset signingTime,
@@ -191,14 +208,14 @@ public sealed class HistoricalRevocationChecker : IHistoricalRevocationChecker
         bool isCa)
     {
         var crls = _archive.Find(issuer.SubjectName)
-            .Select(data => CrlDocument.TryParse(data, out var crl) ? crl : null)
-            .OfType<CrlDocument>()
-            .Where(crl => crl.ThisUpdate <= current.ThisUpdate && CoversScope(crl, isCa) && crl.IsSignedBy(issuer))
-            .Append(current)
-            .OrderBy(crl => crl.ThisUpdate)
+            .Select(data => (Data: data, Crl: CrlDocument.TryParse(data, out var crl) ? crl : null))
+            .Where(item => item.Crl is { } crl && crl.ThisUpdate <= current.ThisUpdate && CoversScope(crl, isCa) && crl.IsSignedBy(issuer))
+            .Select(item => (item.Data, Crl: item.Crl!))
+            .Append((Data: currentData, Crl: current))
+            .OrderBy(item => item.Crl.ThisUpdate)
             .ToList();
 
-        foreach (var crl in crls)
+        foreach (var (data, crl) in crls)
         {
             var entry = crl.FindEntry(certificate.SerialNumberBytes.Span);
             if (entry is null)
@@ -208,18 +225,33 @@ public sealed class HistoricalRevocationChecker : IHistoricalRevocationChecker
 
             return entry.HasCriticalUnsupportedExtension || entry.NamesOtherIssuer
                 ? RevocationEvidence.Unknown(CrlUnsupportedReason, RevocationSources.Crl)
-                : RevocationEvidence.Revoked(RevocationSources.Crl, entry.RevocationTimeUtc, entry.Reason, crl.ThisUpdate);
+                : RevocationEvidence.Revoked(RevocationSources.Crl, entry.RevocationTimeUtc, entry.Reason, crl.ThisUpdate)
+                    .WithCrls(new[] { Hash(data) });
         }
 
-        var proof = crls.FirstOrDefault(crl =>
-            crl.ThisUpdate <= notAfter
-                ? crl.ThisUpdate >= signingTime
-                : crls.Any(previous => previous.ThisUpdate <= notAfter && previous.CrlNumber + 1 == crl.CrlNumber));
+        foreach (var (data, crl) in crls)
+        {
+            if (crl.ThisUpdate <= notAfter)
+            {
+                if (crl.ThisUpdate >= signingTime)
+                {
+                    return RevocationEvidence.Good(RevocationSources.Crl, crl.ThisUpdate).WithCrls(new[] { Hash(data) });
+                }
 
-        return proof is null
-            ? RevocationEvidence.Unknown(CrlExpiredCertificateRemovedReason, RevocationSources.Crl)
-            : RevocationEvidence.Good(RevocationSources.Crl, proof.ThisUpdate);
+                continue;
+            }
+
+            var previous = crls.FirstOrDefault(p => p.Crl.ThisUpdate <= notAfter && p.Crl.CrlNumber + 1 == crl.CrlNumber);
+            if (previous.Crl is not null)
+            {
+                return RevocationEvidence.Good(RevocationSources.Crl, crl.ThisUpdate).WithCrls(new[] { Hash(previous.Data), Hash(data) });
+            }
+        }
+
+        return RevocationEvidence.Unknown(CrlExpiredCertificateRemovedReason, RevocationSources.Crl);
     }
+
+    private static string Hash(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
 
     private static bool CoversScope(CrlDocument crl, bool isCa) =>
         !crl.IsDelta &&

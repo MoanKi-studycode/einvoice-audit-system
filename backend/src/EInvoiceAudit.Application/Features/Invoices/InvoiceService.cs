@@ -852,7 +852,7 @@ public sealed class InvoiceService : IInvoiceService
                 foreach (var file in invoice.ActiveFiles.OrderBy(f => f.FileType))
                 {
                     var bytes = await DownloadAllBytesAsync(file.ObjectKey, cancellationToken);
-                    var baseName = SanitizeFileName(file.OriginalFilename);
+                    var baseName = SafeFileName.From(file.OriginalFilename);
                     var entryPath = BuildUniqueEntryPath(usedPaths, folderPrefix, baseName);
 
                     var entry = archive.CreateEntry(entryPath, CompressionLevel.Optimal);
@@ -929,15 +929,6 @@ public sealed class InvoiceService : IInvoiceService
             .Where(c => char.IsLetterOrDigit(c) || c is '-' or '_')
             .ToArray());
         return string.IsNullOrWhiteSpace(cleaned) ? "UNKNOWN" : cleaned;
-    }
-
-    private static string SanitizeFileName(string? fileName)
-    {
-        var name = Path.GetFileName((fileName ?? "file").Replace('\\', '/'));
-        var cleaned = new string(name
-            .Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)
-            .ToArray());
-        return string.IsNullOrWhiteSpace(cleaned) ? "file" : cleaned;
     }
 
     private static string BuildUniqueEntryPath(HashSet<string> usedPaths, string folderPrefix, string fileName)

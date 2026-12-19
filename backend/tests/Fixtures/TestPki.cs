@@ -35,7 +35,7 @@ public static class TestPki
         return Persist(created);
     }
 
-    public static X509Certificate2 IssueIntermediate(X509Certificate2 issuer, string subject)
+    public static X509Certificate2 IssueIntermediate(X509Certificate2 issuer, string subject, string? crlUrl = null)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -43,6 +43,11 @@ public static class TestPki
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
         request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(issuer, true, false));
+        if (crlUrl is not null)
+        {
+            request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension(new[] { crlUrl }));
+        }
+
         using var publicOnly = request.Create(issuer, ValidFrom, ValidTo, NewSerial());
         using var withKey = publicOnly.CopyWithPrivateKey(key);
         return Persist(withKey);
