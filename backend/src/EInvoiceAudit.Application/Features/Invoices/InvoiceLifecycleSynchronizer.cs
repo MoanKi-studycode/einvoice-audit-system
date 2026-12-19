@@ -26,6 +26,8 @@ internal static class InvoiceLifecycleSynchronizer
         }
     }
 
+    public static bool IsAdjustment(string? relatedInvoiceRef) => ParseReference(relatedInvoiceRef)?.Kind == AdjustmentKind;
+
     private static async Task SynchronizeReferencedInvoiceAsync(
         IAppDbContext dbContext,
         Invoice referencingInvoice,

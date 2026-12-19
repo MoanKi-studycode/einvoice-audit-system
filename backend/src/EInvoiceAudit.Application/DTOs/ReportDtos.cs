@@ -40,7 +40,7 @@ public sealed record PriceAnomalyDto(
     string SellerName,
     string ItemName,
     decimal CurrentUnitPrice,
-    decimal BaselineAveragePrice,
+    decimal BaselineMedianPrice,
     decimal SpikePercent);
 
 public sealed record ExpiringCertAlertDto(

@@ -9,7 +9,6 @@ namespace EInvoiceAudit.Application.Features.TaxRisk;
 public static class TaxRiskRules
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
-    private static readonly NumberFormatInfo VietnameseNumbers = new() { NumberGroupSeparator = ".", NumberDecimalSeparator = "," };
 
     public static IReadOnlyList<RiskFinding> FindCashlessRisks(IEnumerable<RiskInvoice> invoices, RiskSettings settings) =>
         invoices
@@ -69,11 +68,11 @@ public static class TaxRiskRules
             RiskRule.TAX_CASHLESS_SINGLE,
             isCash ? RiskSeverity.HIGH : RiskSeverity.INFO,
             isCash
-                ? $"Hóa đơn {Money(amount)} ghi thanh toán bằng tiền mặt, trong khi từ {Money(threshold)} cần chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào."
-                : $"Hóa đơn {Money(amount)}, từ ngưỡng {Money(threshold)}. Chưa xác định được hình thức thanh toán thực tế, cần kiểm tra chứng từ ngân hàng.",
+                ? $"Hóa đơn {RiskFormat.Money(amount)} ghi thanh toán bằng tiền mặt, trong khi từ {RiskFormat.Money(threshold)} cần chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào."
+                : $"Hóa đơn {RiskFormat.Money(amount)}, từ ngưỡng {RiskFormat.Money(threshold)}. Chưa xác định được hình thức thanh toán thực tế, cần kiểm tra chứng từ ngân hàng.",
             new[] { invoice },
-            ("totalAmountVnd", Number(amount)),
-            ("thresholdVnd", Number(threshold)),
+            ("totalAmountVnd", RiskFormat.Number(amount)),
+            ("thresholdVnd", RiskFormat.Number(threshold)),
             ("paymentMethodKind", invoice.PaymentMethodKind.ToString()));
     }
 
@@ -90,22 +89,22 @@ public static class TaxRiskRules
         return CreateFinding(
             RiskRule.TAX_SPLIT_INVOICE_DAY,
             severity,
-            $"{group.Count} hóa đơn của cùng người bán trong ngày {Date(group[0].IssueDate)}, mỗi tờ dưới {Money(threshold)} nhưng tổng {Money(total)}. Cần có chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào.",
+            $"{group.Count} hóa đơn của cùng người bán trong ngày {RiskFormat.Date(group[0].IssueDate)}, mỗi tờ dưới {RiskFormat.Money(threshold)} nhưng tổng {RiskFormat.Money(total)}. Cần có chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào.",
             group,
             ("invoiceCount", group.Count.ToString(CultureInfo.InvariantCulture)),
-            ("totalAmountVnd", Number(total)),
-            ("thresholdVnd", Number(threshold)));
+            ("totalAmountVnd", RiskFormat.Number(total)),
+            ("thresholdVnd", RiskFormat.Number(threshold)));
     }
 
     private static RiskFinding BuildLateSigningFinding(RiskInvoice invoice, DateOnly signedDate, DateOnly deadline) =>
         CreateFinding(
             RiskRule.TAX_LATE_SIGNING,
             RiskSeverity.MEDIUM,
-            $"Lập ngày {Date(invoice.IssueDate)} nhưng ký số ngày {Date(signedDate)}, sau ngày làm việc tiếp theo là {Date(deadline)}. Không áp dụng nếu dữ liệu được gửi theo bảng tổng hợp; tệp XML không cho biết điều này.",
+            $"Lập ngày {RiskFormat.Date(invoice.IssueDate)} nhưng ký số ngày {RiskFormat.Date(signedDate)}, sau ngày làm việc tiếp theo là {RiskFormat.Date(deadline)}. Không áp dụng nếu dữ liệu được gửi theo bảng tổng hợp; tệp XML không cho biết điều này.",
             new[] { invoice },
-            ("issueDate", IsoDate(invoice.IssueDate)),
-            ("signedDate", IsoDate(signedDate)),
-            ("signingDeadline", IsoDate(deadline)));
+            ("issueDate", RiskFormat.IsoDate(invoice.IssueDate)),
+            ("signedDate", RiskFormat.IsoDate(signedDate)),
+            ("signingDeadline", RiskFormat.IsoDate(deadline)));
 
     private static RiskFinding BuildCancelledFinding(RiskInvoice invoice) =>
         CreateFinding(
@@ -131,12 +130,4 @@ public static class TaxRiskRules
             invoices,
             metrics.ToDictionary(metric => metric.Name, metric => metric.Value, StringComparer.Ordinal),
             LegalBasisCatalog.Resolve(rule, invoices[0].IssueDate));
-
-    private static string Money(decimal value) => value.ToString("#,##0.##", VietnameseNumbers) + " đồng";
-
-    private static string Number(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
-
-    private static string Date(DateOnly value) => value.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
-
-    private static string IsoDate(DateOnly value) => value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

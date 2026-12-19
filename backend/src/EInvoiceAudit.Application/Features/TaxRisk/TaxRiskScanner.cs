@@ -1,5 +1,6 @@
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Features.Invoices;
+using EInvoiceAudit.Application.Features.PriceHistory;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -20,15 +21,24 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
         CancellationToken cancellationToken = default)
     {
         var period = InvoicesInScope(request);
-        var counted = await ResolveSigningTimesAsync(
-            await Project(period.WhereCountedInTotals()).ToListAsync(cancellationToken),
+        var valid = await ResolveSigningTimesAsync(
+            await Project(period.WhereNotInvalid()).ToListAsync(cancellationToken),
             cancellationToken);
+        var counted = valid
+            .Where(invoice => invoice.LifecycleStatus is not (LifecycleStatus.REPLACED or LifecycleStatus.CANCELLED))
+            .ToList();
         var cancelled = await LoadCancelledAsync(request, period, cancellationToken);
+        var priceSpikes = await DetectPriceSpikesAsync(request, cancellationToken);
+        var numbered = await LoadNumberedAsync(request, cancellationToken);
 
         var findings = TaxRiskRules.FindCashlessRisks(counted, request.Settings.Risk)
             .Concat(TaxRiskRules.FindSameDaySplits(counted, request.Settings.Risk))
             .Concat(TaxRiskRules.FindLateSignings(counted, request.Settings.Risk))
             .Concat(TaxRiskRules.FindCancelled(cancelled))
+            .Concat(AnomalyRules.DescribePriceSpikes(priceSpikes, counted.ToDictionary(invoice => invoice.Id), request.Settings.PriceSpikeThresholdPct))
+            .Concat(AnomalyRules.FindFrequentCorrections(valid, request.Settings.Risk))
+            .Concat(AnomalyRules.FindOffHoursSigning(valid, request.Settings.Risk))
+            .Concat(AnomalyRules.FindNumberGaps(numbered))
             .ToList();
 
         return new TaxRiskScanResult(findings, CollectUnevaluated(counted));
@@ -46,6 +56,49 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
         return request.Direction is { } direction
             ? query.Where(invoice => invoice.Direction == direction)
             : query;
+    }
+
+    private async Task<IReadOnlyList<PriceSpike>> DetectPriceSpikesAsync(
+        TaxRiskScanRequest request,
+        CancellationToken cancellationToken)
+    {
+        var points = await PriceHistoryReader.LoadAsync(
+            _dbContext,
+            request.CompanyId,
+            request.Direction,
+            request.FromDate,
+            request.ToDate,
+            cancellationToken);
+        return PriceSpikeDetector.Detect(points, request.FromDate, request.Settings.PriceSpikeThresholdPct);
+    }
+
+    private async Task<IReadOnlyList<NumberedInvoice>> LoadNumberedAsync(
+        TaxRiskScanRequest request,
+        CancellationToken cancellationToken)
+    {
+        var includeOutput = request.Direction != InvoiceDirection.INPUT;
+        var includeInput = request.IncludeInputNumberGaps && request.Direction != InvoiceDirection.OUTPUT;
+        if (!includeOutput && !includeInput)
+        {
+            return Array.Empty<NumberedInvoice>();
+        }
+
+        var yearStart = new DateOnly(request.FromDate.Year, 1, 1);
+        var yearEnd = new DateOnly(request.ToDate.Year, 12, 31);
+        var invoices = _dbContext.Invoices
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(invoice => invoice.CompanyId == request.CompanyId &&
+                              invoice.IssueDate >= yearStart &&
+                              invoice.IssueDate <= yearEnd &&
+                              ((includeOutput && invoice.Direction == InvoiceDirection.OUTPUT) ||
+                               (includeInput && invoice.Direction == InvoiceDirection.INPUT)));
+
+        var active = await Project(invoices.Where(invoice => !invoice.Deleted)).ToListAsync(cancellationToken);
+        var deleted = await Project(invoices.Where(invoice => invoice.Deleted)).ToListAsync(cancellationToken);
+        return active.Select(invoice => new NumberedInvoice(invoice, Deleted: false))
+            .Concat(deleted.Select(invoice => new NumberedInvoice(invoice, Deleted: true)))
+            .ToList();
     }
 
     private async Task<IReadOnlyList<RiskInvoice>> LoadCancelledAsync(
@@ -87,7 +140,7 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
             {
                 new UnevaluatedInvoices(
                     UnevaluatedReason.AMOUNT_NOT_CONVERTED,
-                    invoices.Where(invoice => TaxRiskRules.IsCashlessScope(invoice) && invoice.TotalAmountVnd is null)
+                    invoices.Where(invoice => invoice.TotalAmountVnd is null)
                         .Select(invoice => invoice.Id).ToList()),
                 new UnevaluatedInvoices(
                     UnevaluatedReason.SIGNING_TIME_UNAVAILABLE,
