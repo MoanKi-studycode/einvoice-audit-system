@@ -23,6 +23,11 @@ public sealed record RevocationEvidence(
     X509RevocationReason? RevocationReason = null,
     DateTimeOffset? EvidenceTimeUtc = null)
 {
+    public IReadOnlyList<string> CrlSha256 { get; init; } = Array.Empty<string>();
+
+    public RevocationEvidence WithCrls(IEnumerable<string> crlSha256) =>
+        this with { CrlSha256 = CrlSha256.Concat(crlSha256).Distinct(StringComparer.Ordinal).ToList() };
+
     public static RevocationEvidence Unknown(string reason, string? source = null) =>
         new(RevocationStatus.Unknown, source, reason);
 

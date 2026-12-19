@@ -500,6 +500,52 @@ public sealed class HistoricalRevocationTests
     }
 
     [Fact]
+    public void Every_Verified_Crl_Used_For_The_Conclusion_Should_Be_Recorded_By_Hash()
+    {
+        using var pki = HistoricalPki.Create();
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-60), nextUpdate: Now.AddDays(30));
+
+        var result = Validate(pki, source);
+
+        result.Status.Should().Be(AuditCheckStatus.PASS);
+        RecordedCrls(result).Should().BeEquivalentTo(
+            Sha256(source.Crls[pki.IntermediateCrlUrl]), Sha256(source.Crls[pki.RootCrlUrl]));
+    }
+
+    [Fact]
+    public void Archived_Crl_That_Proves_The_Status_Should_Be_Recorded_By_Hash()
+    {
+        using var pki = HistoricalPki.CreateWithExpiredIntermediate();
+        var unrelated = pki.BuildRootCrl(thisUpdate: SigningTime.AddDays(-200), nextUpdate: SigningTime.AddDays(-20), number: 3);
+        var proof = pki.BuildRootCrl(thisUpdate: SigningTime.AddDays(5), nextUpdate: Now.AddDays(-1), number: 20);
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.IntermediateCrlUrl] = pki.BuildIntermediateCrl(thisUpdate: Now.AddDays(-12), nextUpdate: Now.AddDays(-11));
+        source.Crls[pki.RootCrlUrl] = pki.BuildRootCrl(thisUpdate: Now.AddDays(-1), nextUpdate: Now.AddDays(180), number: 29);
+
+        var result = Validate(pki, source, archive: new InMemoryCrlArchive(unrelated, proof));
+
+        result.Status.Should().Be(AuditCheckStatus.PASS);
+        RecordedCrls(result).Should().Contain(Sha256(proof)).And.Contain(Sha256(source.Crls[pki.RootCrlUrl]))
+            .And.NotContain(Sha256(unrelated));
+    }
+
+    [Fact]
+    public void Rejected_Or_Unavailable_Crl_Should_Not_Be_Recorded_As_Used()
+    {
+        using var pki = HistoricalPki.Create();
+        using var impostor = HistoricalPki.CreateImpostorCa(pki.Root.SubjectName);
+        var source = new FakeRevocationDataSource();
+        source.Crls[pki.RootCrlUrl] = CrlSignedBy(impostor);
+
+        var result = Validate(pki, source);
+
+        result.Status.Should().Be(AuditCheckStatus.WARNING);
+        result.Details.Should().NotContainKey("crlSha256");
+    }
+
+    [Fact]
     public void Unwritable_Archive_Should_Not_Break_The_Check()
     {
         using var pki = HistoricalPki.Create();
@@ -593,6 +639,14 @@ public sealed class HistoricalRevocationTests
         var result = validator.Validate(leaf ?? pki.Leaf, new[] { pki.Intermediate }, SigningTime);
         return new AuditCheckResultView(result.Status, result.Message, result.Details ?? new Dictionary<string, string?>());
     }
+
+    private static string[] RecordedCrls(AuditCheckResultView result) => result.Details["crlSha256"]!.Split(';');
+
+    private static string Sha256(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+
+    private static byte[] CrlSignedBy(X509Certificate2 issuer) =>
+        new CertificateRevocationListBuilder().Build(
+            issuer, 7, Now.AddDays(30), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1, Now.AddDays(-1));
 
     private static byte[] ToPem(byte[] der) => Encoding.ASCII.GetBytes(PemEncoding.WriteString("X509 CRL", der));
 

@@ -99,6 +99,18 @@ export const invoicesApi = {
     return { blob: response.data, filename };
   },
 
+  async exportEvidencePack(invoiceId: string): Promise<DownloadedBlobFile> {
+    const response = await apiClient.get<Blob>(`/invoices/${invoiceId}/evidence-pack`, {
+      responseType: 'blob',
+      timeout: 120_000,
+    });
+    const filename = extractFilenameFromContentDisposition(
+      response.headers['content-disposition'] as string | undefined,
+      'ho-so-chung-cu.zip',
+    );
+    return { blob: response.data, filename };
+  },
+
   async exportZip(request: ExportZipRequest): Promise<DownloadedBlobFile> {
     const response = await apiClient.post<Blob>('/invoices/export-zip', request, {
       responseType: 'blob',

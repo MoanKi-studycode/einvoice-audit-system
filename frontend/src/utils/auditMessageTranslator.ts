@@ -88,6 +88,7 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   revocationDateUtc: 'Thời điểm thu hồi chứng thư',
   revocationReason: 'Lý do thu hồi',
   revocationEvidence: 'Kết quả tra cứu thu hồi theo từng chứng thư',
+  crlSha256: 'SHA-256 của CRL đã dùng',
   chainStatus: 'Trạng thái chuỗi CA',
   reason: 'Nguyên nhân',
   issuer: 'Đơn vị cấp chứng thư',
@@ -164,6 +165,7 @@ const DATETIME_DETAIL_KEYS = new Set([
 ]);
 
 const CODE_VALUE_KEYS = new Set([
+  'crlSha256',
   'errorCode',
   'certThumbprint',
   'trustedCaThumbprint',

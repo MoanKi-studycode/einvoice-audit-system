@@ -3,3 +3,4 @@ certs/**/*.p7c binary
 certs/**/*.cer binary
 certs/**/*.crt binary
 certs/**/*.der binary
+*.ttf binary

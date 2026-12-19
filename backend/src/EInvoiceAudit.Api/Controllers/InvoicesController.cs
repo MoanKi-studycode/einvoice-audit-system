@@ -2,6 +2,7 @@ using EInvoiceAudit.Api.Filters;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Application.Features.Evidence;
 using EInvoiceAudit.Application.Features.Invoices;
 using EInvoiceAudit.Application.Features.Upload;
 using EInvoiceAudit.Domain.Enums;
@@ -18,11 +19,16 @@ public sealed class InvoicesController : ControllerBase
 {
     private readonly IInvoiceUploadService _uploadService;
     private readonly IInvoiceService _invoiceService;
+    private readonly IEvidencePackService _evidencePackService;
 
-    public InvoicesController(IInvoiceUploadService uploadService, IInvoiceService invoiceService)
+    public InvoicesController(
+        IInvoiceUploadService uploadService,
+        IInvoiceService invoiceService,
+        IEvidencePackService evidencePackService)
     {
         _uploadService = uploadService;
         _invoiceService = invoiceService;
+        _evidencePackService = evidencePackService;
     }
 
     [HttpGet("upload-limits")]
@@ -198,6 +204,18 @@ public sealed class InvoicesController : ControllerBase
     public async Task<IActionResult> DownloadFile(Guid id, Guid fileId, CancellationToken cancellationToken)
     {
         var result = await _invoiceService.DownloadFileAsync(id, fileId, cancellationToken);
+        return File(result.Content, result.ContentType, result.FileName);
+    }
+
+    [HttpGet("{id:guid}/evidence-pack")]
+    [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ExportEvidencePack(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await _evidencePackService.ExportAsync(id, cancellationToken);
         return File(result.Content, result.ContentType, result.FileName);
     }
 
