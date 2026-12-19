@@ -403,6 +403,7 @@ public sealed class AuthSessionSecurityTests
         Hasher,
         _auditLog,
         new UpdateCompanyRequestValidator(),
+        new UpdateRiskThresholdsRequestValidator(),
         new CreateUserRequestValidator(),
         new UpdateUserRequestValidator(),
         new DeleteUserRequestValidator(),

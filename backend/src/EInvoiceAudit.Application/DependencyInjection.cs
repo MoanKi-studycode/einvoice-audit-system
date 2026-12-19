@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IAdminService, AdminService>();
         services.AddScoped<ITaxRiskScanner, TaxRiskScanner>();
+        services.AddScoped<ITaxRiskRadarService, TaxRiskRadarService>();
         return services;
     }
 }

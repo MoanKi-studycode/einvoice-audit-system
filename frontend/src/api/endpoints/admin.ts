@@ -5,6 +5,7 @@ import type {
   CompanyProfileDto,
   CreateUserRequest,
   DeleteUserRequest,
+  RiskThresholdsDto,
   UpdateCompanyRequest,
   UpdateUserRequest,
   UserDto,
@@ -18,6 +19,16 @@ export const adminApi = {
 
   async updateCompany(payload: UpdateCompanyRequest): Promise<CompanyProfileDto> {
     const { data } = await apiClient.put<CompanyProfileDto>('/admin/company', payload);
+    return data;
+  },
+
+  async getRiskThresholds(): Promise<RiskThresholdsDto> {
+    const { data } = await apiClient.get<RiskThresholdsDto>('/admin/risk-thresholds');
+    return data;
+  },
+
+  async updateRiskThresholds(payload: RiskThresholdsDto): Promise<RiskThresholdsDto> {
+    const { data } = await apiClient.put<RiskThresholdsDto>('/admin/risk-thresholds', payload);
     return data;
   },
 

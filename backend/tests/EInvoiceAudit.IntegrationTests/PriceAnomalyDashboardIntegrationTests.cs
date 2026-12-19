@@ -44,6 +44,14 @@ public class PriceAnomalyDashboardIntegrationTests : IClassFixture<ApiWebApplica
     }
 
     [IntegrationFact]
+    public async Task Items_Without_A_Stable_Price_Should_Not_Raise_Alerts()
+    {
+        var anomalies = await GetAnomaliesAsync("kg", 20_000m, 50_000m, 100_000m, 250_000m, 900_000m);
+
+        anomalies.Should().BeEmpty();
+    }
+
+    [IntegrationFact]
     public async Task Price_Drops_Should_Be_Reported_With_A_Negative_Change()
     {
         var anomalies = await GetAnomaliesAsync("kg", 300_000m, 300_000m, 300_000m);

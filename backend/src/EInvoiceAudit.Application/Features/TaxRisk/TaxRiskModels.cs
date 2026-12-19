@@ -30,7 +30,8 @@ public enum CancelledSource
 public enum UnevaluatedReason
 {
     AMOUNT_NOT_CONVERTED,
-    SIGNING_TIME_UNAVAILABLE
+    SIGNING_TIME_UNAVAILABLE,
+    PRICE_NOT_STABLE
 }
 
 public enum NumberState

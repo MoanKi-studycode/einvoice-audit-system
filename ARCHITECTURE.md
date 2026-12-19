@@ -501,8 +501,10 @@ FRONTEND_HOST_PORT=3000
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/v1/reconciliation/run` | `multipart/form-data`: `file` (GDT `.xlsx` or `.zip`, at most `60 MB`), `direction`, `periodFrom`, `periodTo` | `200 OK` `{ "sessionId", "matched": [...], "missingInInternal": [...], "missingOrMismatchInGdt": [...] }`; `413 PAYLOAD_TOO_LARGE` above the limit |
 | `GET` | `/api/v1/reports/summary` | Query: `direction`, `fromDate`, `toDate` | `200 OK` Totals by status, monthly trend, top partners, `priceAnomalies[]`, `expiringCertAlerts[]` |
+| `GET` | `/api/v1/reports/tax-risk-radar` | Query: `direction`, `fromDate`, `toDate`, `severity`, `ruleCode`, `includeInputNumberGaps`, `page`, `pageSize` (1–100) | `200 OK` `kpis`, paged `items[]` with `legalBases[]`, `unevaluated[]`, active thresholds; read-only. `400 INVALID_DATE_RANGE`, `VALIDATION_ERROR`, `INVALID_REQUEST_FORMAT` |
 | `GET` | `/api/v1/reports/export-excel` | Query: `direction`, `fromDate`, `toDate`, `onlyVerified=true` | `200 OK` `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
 | `GET/PUT` | `/api/v1/admin/company` | Company profile + `settingsJson` | `200 OK` (`ADMIN` only) |
+| `GET/PUT` | `/api/v1/admin/risk-thresholds` | Radar thresholds, working week, public holidays, office hours (`HH:mm:ss`) | `200 OK` (`ADMIN` only); `400 VALIDATION_ERROR` |
 | `GET/POST/PATCH` | `/api/v1/admin/users` | User CRUD + Role assignment | `200 OK` (`ADMIN` only) |
 | `DELETE` | `/api/v1/admin/users/{id}` | `{ "reason": "..." }` soft-deletes the user (`deleted = true`, `is_active = false`) and revokes all sessions | `204 No Content` (`ADMIN` only) |
 | `GET` | `/api/v1/admin/audit-logs` | Query: `action`, `userId`, `fromDate`, `toDate`, `page` | `200 OK` Paginated immutable logs (`ADMIN` only) |

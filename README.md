@@ -60,6 +60,12 @@ Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập k�
 - **Dashboard phân tích & Cảnh báo sớm:** Biểu đồ xu hướng giá trị hóa đơn theo tháng (loại trừ hóa đơn đã xóa, bị thay thế, đã hủy), top đối tác, cảnh báo **biến động đơn giá bất thường** vượt ngưỡng cấu hình (mặc định `30%` cho công ty mới; công ty đã lưu ngưỡng thì giữ nguyên), và cảnh báo **chứng thư số đầu ra sắp hết hạn** (`30 / 14 / 7` ngày).
 - **Xuất bảng kê & Lưu trữ:** Xuất bảng kê kế toán chuẩn Excel (`.xlsx`) có tùy chọn lọc chỉ các hóa đơn đã xác thực (`onlyVerified`), và xuất gói `.zip` hóa đơn được phân thư mục tự động theo `YYYY/MM/{SellerTaxCode}/`.
 
+- **Radar rủi ro thuế (`/risk-radar`):** rà soát hóa đơn đã lưu theo quy định 2025–2026, chỉ đọc, không chạy lại hậu kiểm và không đổi trạng thái hóa đơn.
+  - *Theo luật:* hóa đơn từ 5 triệu đồng ghi tiền mặt, nhiều hóa đơn cùng người bán trong ngày cộng lại vượt ngưỡng, ký số sau ngày làm việc tiếp theo, hóa đơn ghi nhận đã hủy. Mỗi cảnh báo kèm điều khoản áp dụng theo ngày lập và đường dẫn Công báo.
+  - *Bất thường:* đơn giá lệch trung vị, nhà cung cấp thay thế/điều chỉnh nhiều hoặc hay ký ngoài giờ, dải số chưa liên tục.
+  - Quản trị viên chỉnh ngưỡng, giờ làm việc và **ngày nghỉ lễ** ở "Thông tin doanh nghiệp". Danh sách ngày nghỉ ban đầu để trống, cần khai báo để thời hạn ký quanh dịp lễ được tính đúng.
+  - Đây là công cụ hỗ trợ rà soát, không phải kết luận vi phạm và không thay thế tư vấn pháp lý hoặc tư vấn thuế.
+
 ### 4. Cơ sở dữ liệu, Xóa mềm & Nhật ký
 - **Không có khóa ngoại vật lý:** cơ sở dữ liệu có **0** ràng buộc `FOREIGN KEY` và không có `ON DELETE CASCADE`. Quan hệ vẫn được mô hình hóa trong EF Core; toàn vẹn tham chiếu được kiểm tra ở tầng ứng dụng (`ApplicationReferentialIntegrityInterceptor`, lỗi `409 REFERENCED_RECORD_NOT_FOUND`) và các luồng ghi nhiều bước chạy trong một giao dịch.
 - **Bộ 5 cột log thao tác** trên mọi bảng nghiệp vụ (`companies`, `users`, `invoices`, `invoice_items`, `invoice_files`, `audit_checks`, `partner_tax_cache`, `reconciliation_sessions`): `deleted`, `created_date`, `created_user`, `updated_date`, `updated_user`. Giá trị chỉ do `AuditableEntitySaveChangesInterceptor` gán từ JWT và đồng hồ máy chủ; giá trị client gửi lên bị ghi đè.

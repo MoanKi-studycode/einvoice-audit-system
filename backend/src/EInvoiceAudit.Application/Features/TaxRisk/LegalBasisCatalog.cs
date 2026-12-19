@@ -10,7 +10,7 @@ public static class LegalBasisCatalog
     private static readonly DateOnly Decree144EffectiveFrom = new(2026, 6, 20);
 
     private const string Decree123Url = "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-123-2020-nd-cp-32290.htm";
-    private const string Decree70Document = "Nghị định 123/2020/NĐ-CP (sửa đổi bởi Nghị định 70/2025/NĐ-CP)";
+    private const string Decree123Document = "Nghị định 123/2020/NĐ-CP";
     private const string Decree70Url = "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-70-2025-nd-cp-44623.htm";
     private const string Decree181Url = "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-181-2025-nd-cp-45379.htm";
     private const string Decree144Url = "https://congbao.chinhphu.vn/van-ban/nghi-dinh-so-144-2026-nd-cp-469482.htm";
@@ -31,17 +31,17 @@ public static class LegalBasisCatalog
             },
             [RiskRule.TAX_LATE_SIGNING] = new[]
             {
-                new LegalBasis(Decree70Document, "Khoản 9 Điều 10, sửa đổi bởi điểm c khoản 7 Điều 1", Decree70EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree70Url),
+                new LegalBasis(Decree123Document, "Khoản 9 Điều 10 (sửa đổi bởi điểm c khoản 7 Điều 1 Nghị định 70/2025/NĐ-CP)", Decree70EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree70Url),
                 new LegalBasis("Nghị định 254/2026/NĐ-CP", "Điểm 7 Phụ lục", Decree254EffectiveFrom, null, Decree254Url)
             },
             [RiskRule.TAX_POST_2025_CANCELLED] = new[]
             {
-                new LegalBasis(Decree70Document, "Điều 19, sửa đổi bởi khoản 13 Điều 1", Decree70EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree70Url),
+                new LegalBasis(Decree123Document, "Điều 19 (sửa đổi bởi khoản 13 Điều 1 Nghị định 70/2025/NĐ-CP)", Decree70EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree70Url),
                 new LegalBasis("Thông tư 91/2026/TT-BTC", "Khoản 1 Điều 10", Decree254EffectiveFrom, null, Circular91Url)
             },
             [RiskRule.ANOMALY_NUMBER_GAP] = new[]
             {
-                new LegalBasis("Nghị định 123/2020/NĐ-CP", "Khoản 3 Điều 10", Decree123EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree123Url),
+                new LegalBasis(Decree123Document, "Khoản 3 Điều 10", Decree123EffectiveFrom, Decree254EffectiveFrom.AddDays(-1), Decree123Url),
                 new LegalBasis("Nghị định 254/2026/NĐ-CP", "Điểm 2 Phụ lục", Decree254EffectiveFrom, null, Decree254Url)
             }
         };

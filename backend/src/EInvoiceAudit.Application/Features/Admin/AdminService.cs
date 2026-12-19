@@ -18,6 +18,7 @@ public sealed class AdminService : IAdminService
     private readonly IPasswordHasher _passwordHasher;
     private readonly IAuditLogService _auditLogService;
     private readonly IValidator<UpdateCompanyRequest> _updateCompanyValidator;
+    private readonly IValidator<UpdateRiskThresholdsRequest> _updateRiskThresholdsValidator;
     private readonly IValidator<CreateUserRequest> _createUserValidator;
     private readonly IValidator<UpdateUserRequest> _updateUserValidator;
     private readonly IValidator<DeleteUserRequest> _deleteUserValidator;
@@ -29,6 +30,7 @@ public sealed class AdminService : IAdminService
         IPasswordHasher passwordHasher,
         IAuditLogService auditLogService,
         IValidator<UpdateCompanyRequest> updateCompanyValidator,
+        IValidator<UpdateRiskThresholdsRequest> updateRiskThresholdsValidator,
         IValidator<CreateUserRequest> createUserValidator,
         IValidator<UpdateUserRequest> updateUserValidator,
         IValidator<DeleteUserRequest> deleteUserValidator,
@@ -39,6 +41,7 @@ public sealed class AdminService : IAdminService
         _passwordHasher = passwordHasher;
         _auditLogService = auditLogService;
         _updateCompanyValidator = updateCompanyValidator;
+        _updateRiskThresholdsValidator = updateRiskThresholdsValidator;
         _createUserValidator = createUserValidator;
         _updateUserValidator = updateUserValidator;
         _deleteUserValidator = deleteUserValidator;
@@ -105,6 +108,57 @@ public sealed class AdminService : IAdminService
             cancellationToken);
 
         return MapCompany(company);
+    }
+
+    public async Task<RiskThresholdsDto> GetRiskThresholdsAsync(CancellationToken cancellationToken = default)
+    {
+        var (companyId, _) = RequireAuthenticatedContext();
+        var company = await _dbContext.Companies
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == companyId, cancellationToken)
+            ?? throw new NotFoundException("Company profile was not found.", "COMPANY_NOT_FOUND");
+
+        return RiskThresholdsDto.From(CompanySettings.Parse(company.SettingsJson).Risk);
+    }
+
+    public async Task<RiskThresholdsDto> UpdateRiskThresholdsAsync(
+        UpdateRiskThresholdsRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await ValidationHelper.ValidateAndThrowDomainAsync(_updateRiskThresholdsValidator, request, cancellationToken);
+
+        var (companyId, actorId) = RequireAuthenticatedContext();
+        var company = await _dbContext.Companies
+            .FirstOrDefaultAsync(c => c.Id == companyId, cancellationToken)
+            ?? throw new NotFoundException("Company profile was not found.", "COMPANY_NOT_FOUND");
+
+        var settings = CompanySettings.Parse(company.SettingsJson);
+        var before = RiskThresholdsDto.From(settings.Risk);
+        var risk = new RiskSettings
+        {
+            CashlessThresholdVnd = request.CashlessThresholdVnd!.Value,
+            WorkingWeek = request.WorkingWeek!.Value,
+            PublicHolidays = request.PublicHolidays!.Distinct().Order().ToArray(),
+            ReplacedAdjustedRatioThresholdPct = request.ReplacedAdjustedRatioThresholdPct!.Value,
+            OfficeHoursStart = request.OfficeHoursStart!.Value,
+            OfficeHoursEnd = request.OfficeHoursEnd!.Value,
+            OffHoursRatioThresholdPct = request.OffHoursRatioThresholdPct!.Value
+        };
+        var after = RiskThresholdsDto.From(risk);
+        company.SettingsJson = (settings with { Risk = risk }).ToJson();
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.WriteAsync(
+            companyId,
+            actorId,
+            "CONFIG_UPDATE",
+            "Company",
+            company.Id.ToString(),
+            new { setting = "riskThresholds", before, after },
+            _currentUser.IpAddress,
+            cancellationToken);
+
+        return after;
     }
 
     public async Task<IReadOnlyList<UserDto>> ListUsersAsync(CancellationToken cancellationToken = default)

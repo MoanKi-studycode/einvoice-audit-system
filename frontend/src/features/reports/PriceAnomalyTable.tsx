@@ -169,7 +169,7 @@ export function PriceAnomalyTable({ rows }: { rows: PriceAnomalyDto[] }) {
         size="small"
         pagination={{ pageSize: 10, showTotal: (total) => `Tổng ${total} cảnh báo` }}
         locale={{
-          emptyText: filteredEmptyText(isFiltering, 'Không có mặt hàng nào biến động đơn giá vượt ngưỡng. Mỗi mặt hàng cần ít nhất 3 hóa đơn trước đó của cùng người bán để so.'),
+          emptyText: filteredEmptyText(isFiltering, 'Không có mặt hàng nào biến động đơn giá vượt ngưỡng. Mỗi mặt hàng cần ít nhất 3 hóa đơn trước đó của cùng người bán và giá trước đó phải tương đối ổn định để so.'),
         }}
       />
     </>
