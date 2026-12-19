@@ -24,9 +24,24 @@ public class AnomalyRulesTests
     {
         var points = history.Select((price, index) => Point(price, new DateOnly(2026, 1, index + 1))).Append(Point(current, PeriodDay));
 
-        var spikes = PriceSpikeDetector.Detect(points, PeriodStart, 30m);
+        var spikes = PriceSpikeDetector.Detect(points, PeriodStart, 30m).Spikes;
 
         spikes.Select(spike => spike.ChangePercent).Should().Equal(expected is null ? Array.Empty<decimal>() : new[] { (decimal)expected });
+    }
+
+    [Theory]
+    [InlineData(new[] { 100, 100, 200 }, true)]
+    [InlineData(new[] { 100, 100, 100, 200, 200 }, false)]
+    [InlineData(new[] { 20, 50, 100, 250, 900 }, false)]
+    public void Price_Spike_Should_Skip_And_Report_Items_Without_A_Stable_Price(int[] history, bool compared)
+    {
+        var current = Point(1000, PeriodDay);
+        var points = history.Select((price, index) => Point(price, new DateOnly(2026, 1, index + 1))).Append(current);
+
+        var result = PriceSpikeDetector.Detect(points, PeriodStart, 30m);
+
+        result.Spikes.Should().HaveCount(compared ? 1 : 0);
+        result.UnstableItemInvoiceIds.Should().Equal(compared ? Array.Empty<Guid>() : new[] { current.InvoiceId });
     }
 
     [Fact]
@@ -37,7 +52,7 @@ public class AnomalyRulesTests
             .Select(line => Point(100, new DateOnly(2026, 1, 1)) with { InvoiceId = invoiceId, LineNo = line })
             .Append(Point(500, PeriodDay));
 
-        PriceSpikeDetector.Detect(points, PeriodStart, 30m).Should().BeEmpty();
+        PriceSpikeDetector.Detect(points, PeriodStart, 30m).Spikes.Should().BeEmpty();
     }
 
     [Fact]
@@ -47,9 +62,9 @@ public class AnomalyRulesTests
             .Select((name, index) => Point(100, new DateOnly(2026, 1, index + 1)) with { ItemName = name })
             .ToList();
 
-        PriceSpikeDetector.Detect(history.Append(Point(200, PeriodDay)), PeriodStart, 30m).Should().ContainSingle();
-        PriceSpikeDetector.Detect(history.Append(Point(200, PeriodDay) with { Unit = "Thùng" }), PeriodStart, 30m).Should().BeEmpty();
-        PriceSpikeDetector.Detect(history.Append(Point(200, PeriodDay) with { SellerTaxCode = "0100000009" }), PeriodStart, 30m).Should().BeEmpty();
+        PriceSpikeDetector.Detect(history.Append(Point(200, PeriodDay)), PeriodStart, 30m).Spikes.Should().ContainSingle();
+        PriceSpikeDetector.Detect(history.Append(Point(200, PeriodDay) with { Unit = "Thùng" }), PeriodStart, 30m).Spikes.Should().BeEmpty();
+        PriceSpikeDetector.Detect(history.Append(Point(200, PeriodDay) with { SellerTaxCode = "0100000009" }), PeriodStart, 30m).Spikes.Should().BeEmpty();
     }
 
     [Fact]
@@ -58,8 +73,8 @@ public class AnomalyRulesTests
         var sameDay = new[] { 100, 100, 100, 500 }.Select(price => Point(price, PeriodDay));
         var beforePeriod = new[] { 100, 100, 100, 500 }.Select((price, index) => Point(price, new DateOnly(2026, 1, index + 1)));
 
-        PriceSpikeDetector.Detect(sameDay, PeriodStart, 30m).Should().BeEmpty();
-        PriceSpikeDetector.Detect(beforePeriod, PeriodStart, 30m).Should().BeEmpty();
+        PriceSpikeDetector.Detect(sameDay, PeriodStart, 30m).Spikes.Should().BeEmpty();
+        PriceSpikeDetector.Detect(beforePeriod, PeriodStart, 30m).Spikes.Should().BeEmpty();
     }
 
     [Theory]

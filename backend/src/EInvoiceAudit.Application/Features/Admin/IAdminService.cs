@@ -8,6 +8,10 @@ public interface IAdminService
 
     Task<CompanyProfileDto> UpdateCompanyAsync(UpdateCompanyRequest request, CancellationToken cancellationToken = default);
 
+    Task<RiskThresholdsDto> GetRiskThresholdsAsync(CancellationToken cancellationToken = default);
+
+    Task<RiskThresholdsDto> UpdateRiskThresholdsAsync(UpdateRiskThresholdsRequest request, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<UserDto>> ListUsersAsync(CancellationToken cancellationToken = default);
 
     Task<UserDto> CreateUserAsync(CreateUserRequest request, CancellationToken cancellationToken = default);

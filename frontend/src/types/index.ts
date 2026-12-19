@@ -362,6 +362,106 @@ export interface ReportSummaryQuery {
   toDate?: string;
 }
 
+export type RiskSeverity = 'HIGH' | 'MEDIUM' | 'INFO';
+
+export type RiskRuleCode =
+  | 'TAX_CASHLESS_SINGLE'
+  | 'TAX_SPLIT_INVOICE_DAY'
+  | 'TAX_LATE_SIGNING'
+  | 'TAX_POST_2025_CANCELLED'
+  | 'ANOMALY_PRICE_SPIKE'
+  | 'ANOMALY_VENDOR_BEHAVIOR'
+  | 'ANOMALY_NUMBER_GAP';
+
+export type UnevaluatedReason = 'AMOUNT_NOT_CONVERTED' | 'SIGNING_TIME_UNAVAILABLE' | 'PRICE_NOT_STABLE';
+
+export type WorkingWeek = 'MON_FRI' | 'MON_SAT';
+
+export interface TaxRiskRadarQuery {
+  direction?: InvoiceDirection;
+  fromDate?: string;
+  toDate?: string;
+  severity?: RiskSeverity;
+  ruleCode?: RiskRuleCode;
+  includeInputNumberGaps?: boolean;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface RiskInvoiceDto {
+  id: string;
+  direction: InvoiceDirection;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string;
+  sellerTaxCode: string;
+  sellerName: string;
+  totalAmountVnd: number | null;
+  lifecycleStatus: LifecycleStatus;
+  auditStatus: AuditStatus;
+}
+
+export interface NumberRangeDto {
+  from: number;
+  to: number;
+  count: number;
+}
+
+export interface LegalBasisDto {
+  document: string;
+  provision: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  sourceUrl: string;
+}
+
+export interface RiskFindingDto {
+  key: string;
+  ruleCode: RiskRuleCode;
+  severity: RiskSeverity;
+  message: string;
+  invoices: RiskInvoiceDto[];
+  metrics: Record<string, string>;
+  numberRanges: NumberRangeDto[];
+  legalBases: LegalBasisDto[];
+}
+
+export interface TaxRiskKpiDto {
+  totalFindings: number;
+  reviewAmountVnd: number;
+  signingAndCashlessCount: number;
+  splitGroupCount: number;
+}
+
+export interface UnevaluatedInvoicesDto {
+  reason: UnevaluatedReason;
+  invoiceCount: number;
+}
+
+export interface RiskThresholdsDto {
+  cashlessThresholdVnd: number;
+  workingWeek: WorkingWeek;
+  publicHolidays: string[];
+  replacedAdjustedRatioThresholdPct: number;
+  officeHoursStart: string;
+  officeHoursEnd: string;
+  offHoursRatioThresholdPct: number;
+}
+
+export interface TaxRiskRadarResponse {
+  fromDate: string;
+  toDate: string;
+  kpis: TaxRiskKpiDto;
+  items: RiskFindingDto[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  unevaluated: UnevaluatedInvoicesDto[];
+  priceSpikeThresholdPct: number;
+  thresholds: RiskThresholdsDto;
+}
+
 export interface ReportExportQuery {
   direction?: InvoiceDirection;
   fromDate?: string;

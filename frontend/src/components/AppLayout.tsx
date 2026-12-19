@@ -7,6 +7,7 @@ import {
   FileTextOutlined,
   HistoryOutlined,
   LogoutOutlined,
+  RadarChartOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
   TeamOutlined,
@@ -32,6 +33,11 @@ export function AppLayout() {
         key: '/reports',
         icon: <BarChartOutlined />,
         label: 'Tổng quan & Báo cáo',
+      },
+      {
+        key: '/risk-radar',
+        icon: <RadarChartOutlined />,
+        label: 'Radar rủi ro thuế',
       },
       {
         key: '/invoices',
@@ -84,6 +90,9 @@ export function AppLayout() {
 
   const selectedKey = useMemo(() => {
     const path = location.pathname;
+    if (path.startsWith('/risk-radar')) {
+      return '/risk-radar';
+    }
     if (path.startsWith('/invoices')) {
       return '/invoices';
     }

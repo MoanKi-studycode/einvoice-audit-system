@@ -1,6 +1,7 @@
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Reports;
+using EInvoiceAudit.Application.Features.TaxRisk;
 using EInvoiceAudit.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -13,10 +14,12 @@ namespace EInvoiceAudit.Api.Controllers;
 public sealed class ReportsController : ControllerBase
 {
     private readonly IReportService _reportService;
+    private readonly ITaxRiskRadarService _taxRiskRadarService;
 
-    public ReportsController(IReportService reportService)
+    public ReportsController(IReportService reportService, ITaxRiskRadarService taxRiskRadarService)
     {
         _reportService = reportService;
+        _taxRiskRadarService = taxRiskRadarService;
     }
 
     [HttpGet("summary")]
@@ -29,6 +32,26 @@ public sealed class ReportsController : ControllerBase
     {
         var response = await _reportService.GetSummaryAsync(
             new ReportSummaryQuery(direction, fromDate, toDate),
+            cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpGet("tax-risk-radar")]
+    [ProducesResponseType(typeof(TaxRiskRadarResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<TaxRiskRadarResponse>> GetTaxRiskRadar(
+        [FromQuery] InvoiceDirection? direction,
+        [FromQuery] DateOnly? fromDate,
+        [FromQuery] DateOnly? toDate,
+        [FromQuery] RiskSeverity? severity,
+        [FromQuery] RiskRule? ruleCode,
+        [FromQuery] bool includeInputNumberGaps = false,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await _taxRiskRadarService.GetRadarAsync(
+            new TaxRiskRadarQuery(direction, fromDate, toDate, severity, ruleCode, includeInputNumberGaps, page, pageSize),
             cancellationToken);
         return Ok(response);
     }

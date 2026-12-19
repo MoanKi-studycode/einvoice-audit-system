@@ -43,7 +43,7 @@ public sealed class ReportService : IReportService
         var (company, settings) = await GetCompanyAndSettingsAsync(companyId, cancellationToken);
         var shouldMask = _dataMaskingService.ShouldMask(_currentUser.Role, settings);
 
-        var (fromDate, toDate) = ResolveDateRange(query.FromDate, query.ToDate);
+        var (fromDate, toDate) = ReportPeriod.Resolve(query.FromDate, query.ToDate);
 
         var periodQuery = _dbContext.Invoices
             .AsNoTracking()
@@ -146,7 +146,7 @@ public sealed class ReportService : IReportService
         var (company, settings) = await GetCompanyAndSettingsAsync(companyId, cancellationToken);
         var shouldMask = _dataMaskingService.ShouldMask(_currentUser.Role, settings);
 
-        var (fromDate, toDate) = ResolveDateRange(query.FromDate, query.ToDate);
+        var (fromDate, toDate) = ReportPeriod.Resolve(query.FromDate, query.ToDate);
 
         var invoiceQuery = _dbContext.Invoices
             .AsNoTracking()
@@ -247,7 +247,7 @@ public sealed class ReportService : IReportService
         CancellationToken cancellationToken)
     {
         var points = await PriceHistoryReader.LoadAsync(_dbContext, companyId, direction, fromDate, toDate, cancellationToken);
-        return PriceSpikeDetector.Detect(points, fromDate, thresholdPct)
+        return PriceSpikeDetector.Detect(points, fromDate, thresholdPct).Spikes
             .Join(
                 periodInvoices,
                 spike => spike.Point.InvoiceId,
@@ -461,19 +461,6 @@ public sealed class ReportService : IReportService
         }
 
         return null;
-    }
-
-    private static (DateOnly FromDate, DateOnly ToDate) ResolveDateRange(DateOnly? fromDate, DateOnly? toDate)
-    {
-        var resolvedTo = toDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        var resolvedFrom = fromDate ?? new DateOnly(resolvedTo.Year, resolvedTo.Month, 1).AddMonths(-11);
-
-        if (resolvedFrom > resolvedTo)
-        {
-            throw new DomainException("INVALID_DATE_RANGE", "fromDate must be earlier than or equal to toDate.", 400);
-        }
-
-        return (resolvedFrom, resolvedTo);
     }
 
     private async Task<(Company Company, CompanySettings Settings)> GetCompanyAndSettingsAsync(

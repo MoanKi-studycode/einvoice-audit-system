@@ -134,7 +134,7 @@
 
 #### UC-14 to UC-16: Period Analytics, Price Spike Detection, Excel Export & Cert Expiry Alerts
 * Every effective total (invoice list, dashboard, trend, top partners, price baseline, Excel `TỔNG CỘNG`) excludes `deleted = true`, `lifecycle_status IN ('REPLACED', 'CANCELLED')` and `audit_status = 'INVALID'`. `INVALID` invoices stay visible: they keep their own row in the status breakdown and in the Excel statement, with a note that they are not summed.
-* Flags `priceAnomalies` when an item's unit price in VND rises or falls by more than `priceSpikeThresholdPct` (default `30%` for new companies; a saved value is kept) against the **median** of earlier invoices from the same seller, for the same item name and unit. At least 3 earlier invoices are required. The dashboard and the tax risk radar share one detector (Issue #95); the dashboard lists the 50 largest changes, increases first.
+* Flags `priceAnomalies` when an item's unit price in VND rises or falls by more than `priceSpikeThresholdPct` (default `30%` for new companies; a saved value is kept) against the **median** of earlier invoices from the same seller, for the same item name and unit. At least 3 earlier invoices are required, and the item is skipped when more than a third of its earlier prices already differ from the median by more than the threshold (a generic name such as "fresh flowers" has no stable price to compare). The dashboard and the tax risk radar share one detector (Issue #95); the dashboard lists the 50 largest changes, increases first.
 * Scans `X509Certificate2.NotAfter` of the company's own outgoing invoice certificates and displays warnings at `30 / 14 / 7` days before expiry.
 * Exports standard accounting Excel statement (`.xlsx`) via `ClosedXML` with option `onlyVerified=true`.
 
@@ -172,9 +172,18 @@
 
 | Detector | Condition | Severity | Invoices considered |
 | :--- | :--- | :--- | :--- |
-| `ANOMALY_PRICE_SPIKE` | Unit price differs from the median of at least 3 earlier invoices by more than `priceSpikeThresholdPct` | Rise `MEDIUM`, fall `INFO` | Excludes soft-deleted, `INVALID`, `REPLACED`, `CANCELLED`, adjustment invoices (they carry only the difference) and amounts that cannot be converted to VND |
+| `ANOMALY_PRICE_SPIKE` | Unit price differs from the median of at least 3 earlier invoices by more than `priceSpikeThresholdPct`; items without a stable earlier price are reported as not evaluated (`PRICE_NOT_STABLE`) | Rise `MEDIUM`, fall `INFO` | Excludes soft-deleted, `INVALID`, `REPLACED`, `CANCELLED`, adjustment invoices (they carry only the difference) and amounts that cannot be converted to VND |
 | `ANOMALY_VENDOR_BEHAVIOR` (`INPUT`) | Seller with at least 5 invoices in the period and more than `replacedAdjustedRatioThresholdPct` of them `REPLACED` or `ADJUSTED` | `MEDIUM` | Excludes soft-deleted and `INVALID`; keeps `REPLACED` and `CANCELLED` |
 | `ANOMALY_VENDOR_BEHAVIOR` (`INPUT`) | Seller with at least 5 invoices with a trusted signing time and more than `offHoursRatioThresholdPct` of them signed outside office hours, at weekends or on holidays (Vietnam time) | `INFO` | Same as above |
 | `ANOMALY_NUMBER_GAP` (`OUTPUT`; `INPUT` only when asked) | Numbers between the lowest and highest stored number of one seller, template, serial and year are not stored | `INFO` | Keeps `REPLACED` and `CANCELLED`; soft-deleted and `INVALID` numbers are listed separately |
 
 * A number gap is never called a missing or lost invoice: the file may simply not have been uploaded, and clause 3 Article 10 of Decree 123/2020 (before 2026-07-01) and point 2 of the Appendix of Decree 254/2026 both allow non-consecutive numbering under conditions. Gaps are computed over the whole calendar year, not the filtered dates, and returned as ranges.
+
+#### UC-21: Radar Screen & Risk Thresholds (Issue #96)
+* **Actor:** `ADMIN`, `ACCOUNTANT` and `OWNER` view the radar; only `ADMIN` reads or changes thresholds.
+* `GET /reports/tax-risk-radar` filters by date range, direction, severity and rule, sorts by severity, and pages the result. Default dates match the dashboard (last 12 months).
+* **KPIs** cover every filtered finding, not the current page: total findings, review amount, signing-time plus cash-threshold findings, and split groups. The review amount adds each invoice once, skips amounts without a VND conversion, and ignores `ANOMALY_NUMBER_GAP`, whose invoices only mark the ends of a range.
+* Invoices that could not be evaluated are counted by reason (`AMOUNT_NOT_CONVERTED`, `SIGNING_TIME_UNAVAILABLE`, `PRICE_NOT_STABLE`).
+* Masking for `OWNER` follows `maskSensitiveFieldsForOwner` for seller tax codes, seller names, messages and metrics.
+* Thresholds (`GET/PUT /admin/risk-thresholds`): cash threshold, working week, public holidays, replaced/adjusted ratio, office hours, off-hours ratio. Saving changes only these keys and writes `CONFIG_UPDATE` with the values before and after. The list of public holidays starts empty: until it is filled in, a signing deadline that falls on a holiday is computed too early.
+* The screen always shows: "Công cụ hỗ trợ rà soát, đối chiếu. Kết quả không phải kết luận vi phạm và không thay thế tư vấn pháp lý hoặc tư vấn thuế." Filters are kept in the URL.

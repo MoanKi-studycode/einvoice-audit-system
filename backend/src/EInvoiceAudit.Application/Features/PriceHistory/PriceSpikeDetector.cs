@@ -17,13 +17,20 @@ public sealed record PriceSpike(
     int PriorInvoiceCount,
     decimal ChangePercent);
 
+public sealed record PriceSpikeResult(
+    IReadOnlyList<PriceSpike> Spikes,
+    IReadOnlyCollection<Guid> UnstableItemInvoiceIds);
+
 public static class PriceSpikeDetector
 {
     public const int MinimumPriorInvoices = 3;
 
-    public static IReadOnlyList<PriceSpike> Detect(IEnumerable<PricePoint> points, DateOnly fromDate, decimal thresholdPct)
+    private const int UnstableShareDivisor = 3;
+
+    public static PriceSpikeResult Detect(IEnumerable<PricePoint> points, DateOnly fromDate, decimal thresholdPct)
     {
         var spikes = new List<PriceSpike>();
+        var unstable = new HashSet<Guid>();
         foreach (var series in points.Where(point => point.UnitPriceVnd > 0m).GroupBy(BuildKey).Where(group => group.Key.Item.Length > 0))
         {
             var earlierPrices = new List<decimal>();
@@ -33,9 +40,16 @@ public static class PriceSpikeDetector
                 if (day.Key >= fromDate && earlierInvoices.Count >= MinimumPriorInvoices)
                 {
                     var median = Median(earlierPrices);
-                    spikes.AddRange(day
-                        .Select(point => new PriceSpike(point, median, earlierInvoices.Count, ChangePercent(point.UnitPriceVnd, median)))
-                        .Where(spike => Math.Abs(spike.ChangePercent) > thresholdPct));
+                    if (HasStablePrice(earlierPrices, median, thresholdPct))
+                    {
+                        spikes.AddRange(day
+                            .Select(point => new PriceSpike(point, median, earlierInvoices.Count, ChangePercent(point.UnitPriceVnd, median)))
+                            .Where(spike => Math.Abs(spike.ChangePercent) > thresholdPct));
+                    }
+                    else
+                    {
+                        unstable.UnionWith(day.Select(point => point.InvoiceId));
+                    }
                 }
 
                 foreach (var point in day)
@@ -46,12 +60,13 @@ public static class PriceSpikeDetector
             }
         }
 
-        return spikes
+        var ordered = spikes
             .OrderByDescending(spike => spike.ChangePercent)
             .ThenByDescending(spike => spike.Point.IssueDate)
             .ThenBy(spike => spike.Point.InvoiceId)
             .ThenBy(spike => spike.Point.LineNo)
             .ToList();
+        return new PriceSpikeResult(ordered, unstable);
     }
 
     private static (string Seller, string Item, string Unit) BuildKey(PricePoint point) =>
@@ -66,6 +81,9 @@ public static class PriceSpikeDetector
             ? sortedPrices[middle]
             : (sortedPrices[middle - 1] + sortedPrices[middle]) / 2m;
     }
+
+    private static bool HasStablePrice(List<decimal> prices, decimal median, decimal thresholdPct) =>
+        prices.Count(price => Math.Abs(ChangePercent(price, median)) > thresholdPct) * UnstableShareDivisor <= prices.Count;
 
     private static decimal ChangePercent(decimal price, decimal median) =>
         Math.Round((price - median) / median * 100m, 2, MidpointRounding.AwayFromZero);

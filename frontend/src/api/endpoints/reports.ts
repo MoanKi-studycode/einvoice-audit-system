@@ -3,12 +3,17 @@ import {
   buildExcelExportFallbackFilename,
   extractFilenameFromContentDisposition,
 } from '../../utils/format';
-import type { ReportExportQuery, ReportSummaryQuery, ReportSummaryResponse } from '../../types';
+import type { ReportExportQuery, ReportSummaryQuery, ReportSummaryResponse, TaxRiskRadarQuery, TaxRiskRadarResponse } from '../../types';
 import type { DownloadedBlobFile } from './invoices';
 
 export const reportsApi = {
   async getSummary(query: ReportSummaryQuery): Promise<ReportSummaryResponse> {
     const { data } = await apiClient.get<ReportSummaryResponse>('/reports/summary', { params: query });
+    return data;
+  },
+
+  async getTaxRiskRadar(query: TaxRiskRadarQuery): Promise<TaxRiskRadarResponse> {
+    const { data } = await apiClient.get<TaxRiskRadarResponse>('/reports/tax-risk-radar', { params: query });
     return data;
   },
 

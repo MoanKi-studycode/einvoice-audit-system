@@ -37,6 +37,25 @@ public sealed class AdminController : ControllerBase
         return Ok(updated);
     }
 
+    [HttpGet("risk-thresholds")]
+    [ProducesResponseType(typeof(RiskThresholdsDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<RiskThresholdsDto>> GetRiskThresholds(CancellationToken cancellationToken)
+    {
+        var thresholds = await _adminService.GetRiskThresholdsAsync(cancellationToken);
+        return Ok(thresholds);
+    }
+
+    [HttpPut("risk-thresholds")]
+    [ProducesResponseType(typeof(RiskThresholdsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<RiskThresholdsDto>> UpdateRiskThresholds(
+        [FromBody] UpdateRiskThresholdsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var updated = await _adminService.UpdateRiskThresholdsAsync(request, cancellationToken);
+        return Ok(updated);
+    }
+
     [HttpGet("users")]
     [ProducesResponseType(typeof(IReadOnlyList<UserDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<UserDto>>> ListUsers(CancellationToken cancellationToken)

@@ -35,13 +35,13 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
             .Concat(TaxRiskRules.FindSameDaySplits(counted, request.Settings.Risk))
             .Concat(TaxRiskRules.FindLateSignings(counted, request.Settings.Risk))
             .Concat(TaxRiskRules.FindCancelled(cancelled))
-            .Concat(AnomalyRules.DescribePriceSpikes(priceSpikes, counted.ToDictionary(invoice => invoice.Id), request.Settings.PriceSpikeThresholdPct))
+            .Concat(AnomalyRules.DescribePriceSpikes(priceSpikes.Spikes, counted.ToDictionary(invoice => invoice.Id), request.Settings.PriceSpikeThresholdPct))
             .Concat(AnomalyRules.FindFrequentCorrections(valid, request.Settings.Risk))
             .Concat(AnomalyRules.FindOffHoursSigning(valid, request.Settings.Risk))
             .Concat(AnomalyRules.FindNumberGaps(numbered))
             .ToList();
 
-        return new TaxRiskScanResult(findings, CollectUnevaluated(counted));
+        return new TaxRiskScanResult(findings, CollectUnevaluated(counted, priceSpikes.UnstableItemInvoiceIds));
     }
 
     private IQueryable<Invoice> InvoicesInScope(TaxRiskScanRequest request)
@@ -58,7 +58,7 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
             : query;
     }
 
-    private async Task<IReadOnlyList<PriceSpike>> DetectPriceSpikesAsync(
+    private async Task<PriceSpikeResult> DetectPriceSpikesAsync(
         TaxRiskScanRequest request,
         CancellationToken cancellationToken)
     {
@@ -135,7 +135,9 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
                 .ToList();
     }
 
-    private static IReadOnlyList<UnevaluatedInvoices> CollectUnevaluated(IReadOnlyList<RiskInvoice> invoices) =>
+    private static IReadOnlyList<UnevaluatedInvoices> CollectUnevaluated(
+        IReadOnlyList<RiskInvoice> invoices,
+        IReadOnlyCollection<Guid> unstablePriceInvoiceIds) =>
         new[]
             {
                 new UnevaluatedInvoices(
@@ -145,7 +147,8 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
                 new UnevaluatedInvoices(
                     UnevaluatedReason.SIGNING_TIME_UNAVAILABLE,
                     invoices.Where(invoice => TaxRiskRules.IsSigningDeadlineScope(invoice) && invoice.SigningTime is null)
-                        .Select(invoice => invoice.Id).ToList())
+                        .Select(invoice => invoice.Id).ToList()),
+                new UnevaluatedInvoices(UnevaluatedReason.PRICE_NOT_STABLE, unstablePriceInvoiceIds.ToList())
             }
             .Where(group => group.InvoiceIds.Count > 0)
             .ToList();
