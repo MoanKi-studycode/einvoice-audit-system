@@ -17,8 +17,8 @@ public class VietQrTaxCodeClientTests
     {
         var cache = new InMemoryPartnerTaxCache();
         await cache.UpsertAsync(new PartnerTaxCacheEntry(
-            "0100109106",
-            "TẬP ĐOÀN CÔNG NGHIỆP - VIỄN THÔNG QUÂN ĐỘI",
+            "9900000909",
+            "TẬP ĐOÀN GIẢ LẬP - DỊCH VỤ THỬ NGHIỆM",
             "Hà Nội",
             "{}",
             DateTimeOffset.UtcNow.AddDays(-5)));
@@ -26,7 +26,7 @@ public class VietQrTaxCodeClientTests
         var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("HTTP should not be called on fresh cache hit."));
         var client = CreateClient(handler, cache);
 
-        var check = await client.VerifySellerAsync("0100109106", "Tập đoàn Công nghiệp - Viễn thông Quân đội");
+        var check = await client.VerifySellerAsync("9900000909", "Tập đoàn Giả lập - Dịch vụ Thử nghiệm");
 
         check.Status.Should().Be(AuditCheckStatus.PASS);
         check.Details.Should().ContainKey("fromCache").WhoseValue.Should().Be("true");
@@ -44,8 +44,8 @@ public class VietQrTaxCodeClientTests
                   "code": "00",
                   "desc": "Success",
                   "data": {
-                    "id": "0100109106",
-                    "name": "TẬP ĐOÀN CÔNG NGHIỆP - VIỄN THÔNG QUÂN ĐỘI",
+                    "id": "9900000909",
+                    "name": "TẬP ĐOÀN GIẢ LẬP - DỊCH VỤ THỬ NGHIỆM",
                     "address": "Hà Nội"
                   }
                 }
@@ -57,15 +57,15 @@ public class VietQrTaxCodeClientTests
         });
 
         var client = CreateClient(handler, cache);
-        var check = await client.VerifySellerAsync("0100109106", "TẬP ĐOÀN CÔNG NGHIỆP - VIỄN THÔNG QUÂN ĐỘI");
+        var check = await client.VerifySellerAsync("9900000909", "TẬP ĐOÀN GIẢ LẬP - DỊCH VỤ THỬ NGHIỆM");
 
         check.Status.Should().Be(AuditCheckStatus.PASS);
         handler.Requests.Should().ContainSingle();
         handler.Requests[0].Method.Should().Be(HttpMethod.Get);
-        handler.Requests[0].RequestUri!.ToString().Should().Be("https://api.vietqr.io/v2/business/0100109106");
+        handler.Requests[0].RequestUri!.ToString().Should().Be("https://api.vietqr.io/v2/business/9900000909");
         handler.Requests[0].Content.Should().BeNull();
 
-        var mismatch = await client.VerifySellerAsync("0100109106", "CÔNG TY MA KHÔNG TỒN TẠI");
+        var mismatch = await client.VerifySellerAsync("9900000909", "CÔNG TY MA KHÔNG TỒN TẠI");
         mismatch.Status.Should().Be(AuditCheckStatus.WARNING);
         mismatch.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be("SELLER_NAME_MISMATCH");
         handler.Requests.Should().HaveCount(1);

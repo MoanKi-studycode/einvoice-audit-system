@@ -4,19 +4,19 @@ namespace EInvoiceAudit.TestFixtures;
 
 public sealed class SyntheticCashRegisterInvoice
 {
-    public const string SellerTaxCodeValue = "056169000243";
-    public const string SellerNameValue = "HỘ KINH DOANH LẠI THỊ NGỌC LAN";
-    public const string CertTaxCodeValue = "4201400541";
-    public const string CertCommonNameValue = "LẠI THỊ NGỌC LAN";
+    public const string SellerTaxCodeValue = "099000000243";
+    public const string SellerNameValue = "HỘ KINH DOANH MẪU THỊ GIẢ LẬP";
+    public const string CertTaxCodeValue = "9900000101";
+    public const string CertCommonNameValue = "MẪU THỊ GIẢ LẬP";
 
     public static readonly SyntheticCashRegisterInvoice Invoice913 = new(
-        "00000913", 300000m, "M2-26-76AH1-00003000992", "DQFVHEAR9WAJ", "2026-11-25T14:46:03", "4200433424", "Trường Đại Học Nha Trang");
+        "00090913", 300000m, "M2-26-99ZZ9-00009000992", "TESTLOOKUP13", "2026-11-25T14:30:00", "9900000202", "Trường Đại Học Thử Nghiệm");
 
     public static readonly SyntheticCashRegisterInvoice Invoice914 = new(
-        "00000914", 1300000m, "M2-26-76AH1-00003000993", "FAHMWJ031M50", "2026-11-25T15:32:31", "4200237109", "Công ty TNHH Khách Hàng 914");
+        "00090914", 1300000m, "M2-26-99ZZ9-00009000993", "TESTAB031M50", "2026-11-25T15:30:00", "9900000303", "Công ty TNHH Khách Hàng 914");
 
     public static readonly SyntheticCashRegisterInvoice Invoice915 = new(
-        "00000915", 2750000m, "M2-26-76AH1-00003000994", "R7KQ2M8XWB1T", "2026-11-25T18:59:45", "4200750952", "Công ty TNHH Khách Hàng 915");
+        "00090915", 2750000m, "M2-26-99ZZ9-00009000994", "R7KQ2M8XWB1T", "2026-11-25T19:00:00", "9900000404", "Công ty TNHH Khách Hàng 915");
 
     private readonly Lazy<byte[]> _xml;
     private readonly Lazy<byte[]> _pdf;
@@ -45,7 +45,7 @@ public sealed class SyntheticCashRegisterInvoice
     public string SellerTaxCode => SellerTaxCodeValue;
     public string SellerName => SellerNameValue;
     public string TemplateCode => "2";
-    public string SerialCode => "C26MYY";
+    public string SerialCode => "C26MGL";
     public string InvoiceNumber { get; }
     public decimal TotalAmount { get; }
     public string Mccqt { get; }

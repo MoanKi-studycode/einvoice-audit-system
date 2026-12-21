@@ -1,4 +1,5 @@
 using EInvoiceAudit.Application.Common.Models;
+using System.Globalization;
 using System.Text;
 using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Infrastructure.XmlAudit;
@@ -14,52 +15,78 @@ public class XmlInvoiceParserTests
     [Fact]
     public void Parse_Generated_Misa_CashRegister_Xml_Should_Extract_All_Fields_As_Decimal()
     {
-        AssertMisaCashRegister913(_parser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes));
-    }
+        var xml = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes;
+        var invoice = _parser.Parse(xml);
 
-    [SampleDataFact("2C26MYY_00000913.xml")]
-    public void Parse_Real_Misa_CashRegister_Xml_Should_Extract_All_Fields_As_Decimal()
-    {
-        AssertMisaCashRegister913(_parser.Parse(SampleData.Read("2C26MYY_00000913.xml")));
-    }
-
-    private static void AssertMisaCashRegister913(ParsedInvoice invoice)
-    {
-        invoice.TemplateCode.Should().Be("2");
-        invoice.SerialCode.Should().Be("C26MYY");
-        invoice.InvoiceNumber.Should().Be("00000913");
+        AssertMisaCashRegister(invoice, xml);
+        invoice.SerialCode.Should().Be("C26MGL");
+        invoice.InvoiceNumber.Should().Be("00090913");
         invoice.IssueDate.Should().Be(new DateOnly(2026, 11, 25));
-        invoice.IsCashRegisterInvoice.Should().BeTrue();
-        invoice.Mccqt.Should().Be("M2-26-76AH1-00003000992");
-        invoice.Seller.TaxCode.Should().Be("056169000243");
-        invoice.Seller.Name.Should().Contain("LẠI THỊ NGỌC LAN");
-        invoice.Buyer.TaxCode.Should().Be("4200433424");
+        invoice.Mccqt.Should().Be("M2-26-99ZZ9-00009000992");
+        invoice.Seller.TaxCode.Should().Be("099000000243");
+        invoice.Seller.Name.Should().Contain("MẪU THỊ GIẢ LẬP");
+        invoice.Buyer.TaxCode.Should().Be("9900000202");
         invoice.Totals.TotalAmount.Should().Be(300000m);
-        invoice.Items.Should().HaveCount(1);
-        invoice.Items[0].Quantity.Should().Be(1m);
         invoice.Items[0].UnitPrice.Should().Be(300000m);
         invoice.Items[0].LineTotal.Should().Be(300000m);
+    }
+
+    [SampleDataFact(SampleData.CashRegisterXml)]
+    public void Parse_Real_Misa_CashRegister_Xml_Should_Extract_All_Fields_As_Decimal()
+    {
+        var xml = SampleData.Read(SampleData.CashRegisterXml);
+
+        AssertMisaCashRegister(_parser.Parse(xml), xml);
+    }
+
+    private static void AssertMisaCashRegister(ParsedInvoice invoice, byte[] xml)
+    {
+        invoice.TemplateCode.Should().Be("2");
+        invoice.SerialCode.Should().Be(Text(xml, "KHHDon"));
+        invoice.InvoiceNumber.Should().Be(Text(xml, "SHDon"));
+        invoice.IssueDate.Should().Be(DateOnly.Parse(Text(xml, "NLap"), CultureInfo.InvariantCulture));
+        invoice.IsCashRegisterInvoice.Should().BeTrue();
+        invoice.Mccqt.Should().Be(Text(xml, "MCCQT"));
+        invoice.Seller.TaxCode.Should().Be(Text(xml, "NDHDon", "NBan", "MST"));
+        invoice.Seller.Name.Should().Be(Text(xml, "NDHDon", "NBan", "Ten"));
+        invoice.Buyer.TaxCode.Should().Be(Text(xml, "NDHDon", "NMua", "MST"));
+        invoice.Totals.TotalAmount.Should().Be(Amount(xml, "TToan", "TgTTTBSo"));
+        invoice.Items.Should().HaveCount(1);
+        invoice.Items[0].Quantity.Should().Be(1m);
+        invoice.Items[0].UnitPrice.Should().Be(Amount(xml, "HHDVu", "DGia"));
+        invoice.Items[0].LineTotal.Should().Be(Amount(xml, "HHDVu", "ThTien"));
         invoice.HasSellerSignature.Should().BeTrue();
         invoice.HasTaxAuthoritySignature.Should().BeFalse();
     }
 
-    [SampleDataFact("k058_gmts_lanltn-1026-K26DAB66606012.xml")]
+    [SampleDataFact(SampleData.VatXml)]
     public void Parse_Real_Viettel_Xml_Should_Extract_Vat_And_Totals()
     {
-        var invoice = _parser.Parse(SampleData.Read("k058_gmts_lanltn-1026-K26DAB66606012.xml"));
+        var xml = SampleData.Read(SampleData.VatXml);
+        var invoice = _parser.Parse(xml);
 
         invoice.TemplateCode.Should().Be("1");
-        invoice.SerialCode.Should().Be("K26DAB");
-        invoice.InvoiceNumber.Should().Be("66606012");
+        invoice.SerialCode.Should().Be(Text(xml, "KHHDon"));
+        invoice.InvoiceNumber.Should().Be(Text(xml, "SHDon"));
         invoice.IsCashRegisterInvoice.Should().BeFalse();
-        invoice.Seller.TaxCode.Should().Be("0100109106");
-        invoice.Totals.TotalBeforeTax.Should().Be(190000m);
-        invoice.Totals.TotalVat.Should().Be(19000m);
-        invoice.Totals.TotalAmount.Should().Be(209000m);
+        invoice.Seller.TaxCode.Should().Be(Text(xml, "NDHDon", "NBan", "MST"));
+        invoice.Totals.TotalBeforeTax.Should().Be(Amount(xml, "TToan", "TgTCThue"));
+        invoice.Totals.TotalVat.Should().Be(Amount(xml, "TToan", "TgTThue")).And.BePositive();
+        invoice.Totals.TotalAmount.Should().Be(Amount(xml, "TToan", "TgTTTBSo"));
         invoice.Items.Should().HaveCount(1);
         invoice.Items[0].VatRate.Should().Be("10%");
-        invoice.Items[0].VatAmount.Should().Be(19000m);
+        invoice.Items[0].VatAmount.Should().Be(Amount(xml, "TToan", "TgTThue"));
     }
+
+    private static string Text(byte[] xml, params string[] path)
+    {
+        var value = SampleData.XmlValue(xml, path);
+        value.Should().NotBeNullOrEmpty();
+        return value!;
+    }
+
+    private static decimal Amount(byte[] xml, params string[] path) =>
+        decimal.Parse(Text(xml, path), CultureInfo.InvariantCulture);
 
     [Fact]
     public void Parse_TDiep_Wrapped_Xml_Should_Locate_Nested_HDon_And_TTHDLQuan()

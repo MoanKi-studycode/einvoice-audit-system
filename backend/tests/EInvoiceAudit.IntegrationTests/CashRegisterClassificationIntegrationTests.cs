@@ -49,7 +49,7 @@ public class CashRegisterClassificationIntegrationTests : IClassFixture<ApiWebAp
         using var client = _factory.CreateClient();
         var token = await tenant.LoginAsync(client);
 
-        var xml = CreateInvoiceXml("1", "C26MAA", "00000202", mccqt: "M1-26-76AH1-00003000202");
+        var xml = CreateInvoiceXml("1", "C26MAA", "00000202", mccqt: "M1-26-99ZZ9-00009000202");
         var response = await UploadTestTenant.UploadXmlAsync(client, token, "1C26MAA_00000202.xml", xml);
 
         response.Processed.Should().ContainSingle();

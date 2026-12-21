@@ -19,27 +19,33 @@ public class PdfPigAndCrossCheckTests
     {
         var invoice = SyntheticCashRegisterInvoice.Invoice913;
 
-        AssertMisaPdfMatchesXml(_extractor.Extract(invoice.Pdf), _xmlParser.Parse(invoice.Xml));
+        var pdfResult = _extractor.Extract(invoice.Pdf);
+        AssertMisaPdfMatchesXml(pdfResult, _xmlParser.Parse(invoice.Xml));
+        pdfResult.SellerTaxCode.Should().Be("099000000243");
+        pdfResult.SerialCode.Should().Be("C26MGL");
+        pdfResult.InvoiceNumber.Should().Be("00090913");
+        pdfResult.TotalAmount.Should().Be(300000m);
+        pdfResult.LookupCode.Should().Be("TESTLOOKUP13");
     }
 
-    [SampleDataFact("2C26MYY_00000913.pdf", "2C26MYY_00000913.xml")]
+    [SampleDataFact(SampleData.CashRegisterPdf, SampleData.CashRegisterXml)]
     public void Extract_And_CrossCheck_Real_Misa_Pdf_With_Xml_Should_Pass()
     {
         AssertMisaPdfMatchesXml(
-            _extractor.Extract(SampleData.Read("2C26MYY_00000913.pdf")),
-            _xmlParser.Parse(SampleData.Read("2C26MYY_00000913.xml")));
+            _extractor.Extract(SampleData.Read(SampleData.CashRegisterPdf)),
+            _xmlParser.Parse(SampleData.Read(SampleData.CashRegisterXml)));
     }
 
     private void AssertMisaPdfMatchesXml(PdfExtractionResult pdfResult, ParsedInvoice xmlInvoice)
     {
         pdfResult.HasExtractableText.Should().BeTrue();
         pdfResult.HasPairingKey.Should().BeTrue();
-        pdfResult.SellerTaxCode.Should().Be("056169000243");
+        pdfResult.SellerTaxCode.Should().Be(xmlInvoice.Seller.TaxCode);
         pdfResult.TemplateCode.Should().Be("2");
-        pdfResult.SerialCode.Should().Be("C26MYY");
-        pdfResult.InvoiceNumber.Should().Be("00000913");
-        pdfResult.TotalAmount.Should().Be(300000m);
-        pdfResult.LookupCode.Should().Be("DQFVHEAR9WAJ");
+        pdfResult.SerialCode.Should().Be(xmlInvoice.SerialCode);
+        pdfResult.InvoiceNumber.Should().Be(xmlInvoice.InvoiceNumber);
+        pdfResult.TotalAmount.Should().Be(xmlInvoice.Totals.TotalAmount);
+        pdfResult.LookupCode.Should().NotBeNullOrEmpty().And.Be(xmlInvoice.LookupCode);
 
         _crossChecker.DetermineStandaloneStatus(pdfResult).Should().Be(AuditStatus.PENDING_XML);
 
@@ -53,9 +59,9 @@ public class PdfPigAndCrossCheckTests
     {
         var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(totalAmount: 300000m).XmlBytes);
         var tamperedPdf = PdfPigInvoiceExtractor.ParseFromText("""
-            Mã số thuế: 056169000243
-            Ký hiệu: 2C26MYY
-            Số: 00000913
+            Mã số thuế: 099000000243
+            Ký hiệu: 2C26MGL
+            Số: 00090913
             Cộng tiền bán hàng hóa, dịch vụ: 3.000.000
             """);
 
@@ -69,10 +75,10 @@ public class PdfPigAndCrossCheckTests
     [Fact]
     public void CrossCheck_Should_Fail_When_Pdf_InvoiceNumber_Differs_From_Xml()
     {
-        var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(invoiceNumber: "00000913").XmlBytes);
+        var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(invoiceNumber: "00090913").XmlBytes);
         var mismatchedPdf = PdfPigInvoiceExtractor.ParseFromText("""
-            Mã số thuế: 056169000243
-            Ký hiệu: 2C26MYY
+            Mã số thuế: 099000000243
+            Ký hiệu: 2C26MGL
             Số: 00000999
             Cộng tiền bán hàng hóa, dịch vụ: 300.000
             """);
@@ -84,8 +90,8 @@ public class PdfPigAndCrossCheckTests
     }
 
     [Theory]
-    [InlineData("M2-26-76AH1-00003000999", "M2-26-76AH1-00003000992")]
-    [InlineData("M2-26-76AH1-00003000992", null)]
+    [InlineData("M2-26-99ZZ9-00009000999", "M2-26-99ZZ9-00009000992")]
+    [InlineData("M2-26-99ZZ9-00009000992", null)]
     public void CrossCheck_Should_Warn_When_The_Tax_Authority_Code_Differs(string pdfMccqt, string? xmlMccqt)
     {
         var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(mccqt: xmlMccqt).XmlBytes);
@@ -99,7 +105,7 @@ public class PdfPigAndCrossCheckTests
     }
 
     [Theory]
-    [InlineData("Mã CQT: m2-26-76ah1-00003000992")]
+    [InlineData("Mã CQT: m2-26-99zz9-00009000992")]
     [InlineData("")]
     public void CrossCheck_Should_Pass_When_The_Tax_Authority_Code_Matches_Or_Is_Not_Printed(string mccqtLine)
     {
@@ -115,7 +121,7 @@ public class PdfPigAndCrossCheckTests
     {
         var xmlInvoice = _xmlParser.Parse(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(totalAmount: 500000m).XmlBytes);
 
-        var outcome = _crossChecker.CrossCheck(PdfWithMccqt("M2-26-76AH1-00003000999"), xmlInvoice, roundingTolerance: 1m);
+        var outcome = _crossChecker.CrossCheck(PdfWithMccqt("M2-26-99ZZ9-00009000999"), xmlInvoice, roundingTolerance: 1m);
 
         outcome.Check.Status.Should().Be(AuditCheckStatus.FAIL);
         outcome.Check.Details!["mismatches"].Should().Contain("TOTAL_AMOUNT_MISMATCH").And.Contain("MCCQT_MISMATCH");
@@ -124,10 +130,10 @@ public class PdfPigAndCrossCheckTests
     private static PdfExtractionResult PdfWithMccqt(string mccqt) => PdfWithLine($"Mã CQT: {mccqt}");
 
     private static PdfExtractionResult PdfWithLine(string line) => PdfPigInvoiceExtractor.ParseFromText($"""
-        Mã số thuế: 056169000243
+        Mã số thuế: 099000000243
         {line}
-        Ký hiệu: 2C26MYY
-        Số: 00000913
+        Ký hiệu: 2C26MGL
+        Số: 00090913
         Cộng tiền bán hàng hóa, dịch vụ: 300.000
         """);
 
@@ -148,10 +154,10 @@ public class PdfPigAndCrossCheckTests
     }
 
     [Theory]
-    [InlineData("Mã số thuế: 4200433424", "Mã số thuế: 0100109106", "BUYER_TAX_CODE_MISMATCH: PDF=0100109106 vs XML=4200433424")]
-    [InlineData("Mã số thuế: 4200433424", "Mã số thuế:", "BUYER_TAX_CODE_MISMATCH: PDF=- vs XML=4200433424")]
-    [InlineData("Trường Đại Học Nha Trang", "Người Giả Mạo", "BUYER_NAME_MISMATCH: PDF=Người Giả Mạo vs XML=Trường Đại Học Nha Trang")]
-    [InlineData("người mua hàng:", "người mua hàng: Người Thêm Vào", "BUYER_NAME_MISMATCH: PDF=Trường Đại Học Nha Trang / Người Thêm Vào vs XML=Trường Đại Học Nha Trang")]
+    [InlineData("Mã số thuế: 9900000202", "Mã số thuế: 9900000909", "BUYER_TAX_CODE_MISMATCH: PDF=9900000909 vs XML=9900000202")]
+    [InlineData("Mã số thuế: 9900000202", "Mã số thuế:", "BUYER_TAX_CODE_MISMATCH: PDF=- vs XML=9900000202")]
+    [InlineData("Trường Đại Học Thử Nghiệm", "Người Giả Mạo", "BUYER_NAME_MISMATCH: PDF=Người Giả Mạo vs XML=Trường Đại Học Thử Nghiệm")]
+    [InlineData("người mua hàng:", "người mua hàng: Người Thêm Vào", "BUYER_NAME_MISMATCH: PDF=Trường Đại Học Thử Nghiệm / Người Thêm Vào vs XML=Trường Đại Học Thử Nghiệm")]
     [InlineData("1,00 300.000 300.000", "3,00 100.000 300.000", "LINE_ITEMS_MISMATCH: LINES=1")]
     [InlineData("1,00 300.000 300.000", "300.000", "LINE_ITEMS_MISMATCH: LINES=1")]
     [InlineData("1,00 300.000 300.000", "1,00 300.000 300.000\n2 Quà Cái 1,00 50.000 50.000", "LINE_ITEMS_EXTRA: COUNT=1")]
@@ -168,7 +174,7 @@ public class PdfPigAndCrossCheckTests
 
     [Theory]
     [InlineData("", "")]
-    [InlineData("Trường Đại Học Nha Trang", "TRƯỜNG ĐẠI HỌC\nNHA TRANG")]
+    [InlineData("Trường Đại Học Thử Nghiệm", "TRƯỜNG ĐẠI HỌC\nTHỬ NGHIỆM")]
     [InlineData("1 Hoa tươi Bó 1,00", "1 Hoa tươi\nnhập khẩu Bó 1,000")]
     [InlineData("Thành tiền\n", "Thành tiền\n1 2 3 4 5 6\n")]
     public void CrossCheck_Should_Pass_And_List_Every_Compared_Field_When_The_Pdf_Is_Untouched(string original, string variant)
@@ -184,9 +190,9 @@ public class PdfPigAndCrossCheckTests
     public void CrossCheck_Should_Not_Claim_Fields_It_Could_Not_Locate_On_The_Pdf()
     {
         var check = CrossCheckText("""
-            Mã số thuế: 056169000243
-            Ký hiệu: 2C26MYY
-            Số: 00000913
+            Mã số thuế: 099000000243
+            Ký hiệu: 2C26MGL
+            Số: 00090913
             Cộng tiền bán hàng hóa, dịch vụ: 300.000
             """);
 
@@ -195,9 +201,9 @@ public class PdfPigAndCrossCheckTests
     }
 
     private const string MisaLayoutText =
-        "HỘ KINH DOANH LẠI THỊ NGỌC LAN\nMã số thuế: 056169000243\nTên đơn vị: Trường Đại Học Nha Trang\n" +
-        "Họ và tên người mua hàng:\nMã số thuế: 4200433424\nĐịa chỉ: Khánh Hòa\nHình thức thanh toán: TM/CK\n" +
-        "Ký hiệu: 2C26MYY\nSố: 00000913\nSTT Tên hàng hóa, dịch vụ Đơn vị tính Số lượng Đơn giá Thành tiền\n" +
+        "HỘ KINH DOANH MẪU THỊ GIẢ LẬP\nMã số thuế: 099000000243\nTên đơn vị: Trường Đại Học Thử Nghiệm\n" +
+        "Họ và tên người mua hàng:\nMã số thuế: 9900000202\nĐịa chỉ: Tỉnh Thử Nghiệm\nHình thức thanh toán: TM/CK\n" +
+        "Ký hiệu: 2C26MGL\nSố: 00090913\nSTT Tên hàng hóa, dịch vụ Đơn vị tính Số lượng Đơn giá Thành tiền\n" +
         "1 Hoa tươi Bó 1,00 300.000 300.000\nCộng tiền bán hàng hóa, dịch vụ: 300.000\n";
 
     private AuditCheckResult CrossCheckText(string text)

@@ -11,7 +11,7 @@ namespace EInvoiceAudit.UnitTests;
 
 public sealed class SigningTimeCoverageTests
 {
-    private static readonly DateTimeOffset GenuineSigningTimeUtc = new(2026, 11, 25, 7, 46, 3, TimeSpan.Zero);
+    private static readonly DateTimeOffset GenuineSigningTimeUtc = new(2026, 11, 25, 7, 30, 0, TimeSpan.Zero);
     private const string BackdatedForgedSigningTimeLocal = "2026-06-01T09:00:00";
 
     private readonly XmlInvoiceParser _parser = new();
@@ -36,10 +36,10 @@ public sealed class SigningTimeCoverageTests
         AssertSigningTimeInsideReferencedObject(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes);
     }
 
-    [SampleDataFact("2C26MYY_00000913.xml")]
+    [SampleDataFact(SampleData.CashRegisterXml)]
     public void Real_Misa_Invoice_Should_Locate_SigningTime_Inside_Referenced_Object()
     {
-        AssertSigningTimeInsideReferencedObject(SampleData.Read("2C26MYY_00000913.xml"));
+        AssertSigningTimeInsideReferencedObject(SampleData.Read(SampleData.CashRegisterXml));
     }
 
     private static void AssertSigningTimeInsideReferencedObject(byte[] xmlBytes)
@@ -51,7 +51,7 @@ public sealed class SigningTimeCoverageTests
         var location = SignedSigningTimeLocator.Locate(document, sellerSignature);
 
         location.Coverage.Should().Be(SigningTimeCoverage.Signed);
-        location.SignedValue.Should().Be("2026-11-25T14:46:03");
+        location.SignedValue.Should().NotBeNullOrEmpty().And.Be(SampleData.XmlValue(xmlBytes, "SigningTime"));
         location.UnsignedCount.Should().Be(0);
     }
 

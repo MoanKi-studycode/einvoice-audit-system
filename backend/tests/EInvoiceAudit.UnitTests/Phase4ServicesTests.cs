@@ -62,11 +62,11 @@ public class Phase4ServicesTests
         service.ShouldMask(UserRole.ADMIN, settings).Should().BeFalse();
         service.ShouldMask(UserRole.ACCOUNTANT, settings).Should().BeFalse();
 
-        service.MaskTaxCode("056169000243", shouldMask: true).Should().Be("056******243");
-        service.MaskTaxCode("056169000243", shouldMask: false).Should().Be("056169000243");
+        service.MaskTaxCode("099000000243", shouldMask: true).Should().Be("099******243");
+        service.MaskTaxCode("099000000243", shouldMask: false).Should().Be("099000000243");
 
-        service.MaskTaxCode("4200433424", shouldMask: true).Should().Be("4200433424");
-        service.MaskTaxCode("0100109106-001", shouldMask: true).Should().Be("0100109106-001");
+        service.MaskTaxCode("9900000202", shouldMask: true).Should().Be("9900000202");
+        service.MaskTaxCode("9900000909-001", shouldMask: true).Should().Be("9900000909-001");
 
         service.MaskBankAccount("19034567890123", shouldMask: true).Should().Be("**********0123");
         service.MaskBankAccount("1234", shouldMask: true).Should().Be("****");
@@ -93,11 +93,11 @@ public class Phase4ServicesTests
         ws.Cell(4, 10).Value = "Trạng thái hóa đơn";
 
         ws.Cell(5, 1).Value = 1;
-        ws.Cell(5, 2).Value = "2C26MYY";
-        ws.Cell(5, 3).Value = "00000913";
+        ws.Cell(5, 2).Value = "2C26MGL";
+        ws.Cell(5, 3).Value = "00090913";
         ws.Cell(5, 4).Value = "25/11/2026";
-        ws.Cell(5, 5).Value = "056169000243";
-        ws.Cell(5, 6).Value = "HỘ KINH DOANH LẠI THỊ NGỌC LAN";
+        ws.Cell(5, 5).Value = "099000000243";
+        ws.Cell(5, 6).Value = "HỘ KINH DOANH MẪU THỊ GIẢ LẬP";
         ws.Cell(5, 7).Value = 300000m;
         ws.Cell(5, 8).Value = 0m;
         ws.Cell(5, 9).Value = "300.000";
@@ -115,10 +115,10 @@ public class Phase4ServicesTests
 
         records.Should().HaveCount(1);
         var rec = records[0];
-        rec.SellerTaxCode.Should().Be("056169000243");
+        rec.SellerTaxCode.Should().Be("099000000243");
         rec.TemplateCode.Should().Be("2");
-        rec.SerialCode.Should().Be("C26MYY");
-        rec.InvoiceNumber.Should().Be("00000913");
+        rec.SerialCode.Should().Be("C26MGL");
+        rec.InvoiceNumber.Should().Be("00090913");
         rec.IssueDate.Should().Be(new DateOnly(2026, 11, 25));
         rec.TotalBeforeTax.Should().Be(300000m);
         rec.TotalVat.Should().Be(0m);
@@ -160,7 +160,7 @@ public class Phase4ServicesTests
         {
             using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create, leaveOpen: true))
             {
-                var entry = archive.CreateEntry("2C26MYY_00000999.xml");
+                var entry = archive.CreateEntry("2C26MGL_00000999.xml");
                 await using var entryStream = entry.Open();
                 await entryStream.WriteAsync(generated.XmlBytes);
             }
@@ -194,7 +194,7 @@ public class Phase4ServicesTests
         var generator = new ClosedXmlReportService();
         var reportData = new ExcelReportData(
             CompanyName: "Hộ kinh doanh Test",
-            CompanyTaxCode: "056169000243",
+            CompanyTaxCode: "099000000243",
             Direction: "OUTPUT",
             FromDate: new DateOnly(2026, 11, 1),
             ToDate: new DateOnly(2026, 11, 30),
@@ -202,17 +202,17 @@ public class Phase4ServicesTests
             GeneratedAtUtc: new DateTimeOffset(2026, 11, 27, 9, 0, 0, TimeSpan.Zero),
             Rows: new[]
             {
-                new ExcelReportRow(1, "OUTPUT", "2", "C26MYY", "00000913", new DateOnly(2026, 11, 25),
-                    "056169000243", "HKD Lan", "4200433424", "ĐH Nha Trang", "M2-26-76AH1-00003000992",
+                new ExcelReportRow(1, "OUTPUT", "2", "C26MGL", "00090913", new DateOnly(2026, 11, 25),
+                    "099000000243", "HKD Giả Lập", "9900000202", "ĐH Thử Nghiệm", "M2-26-99ZZ9-00009000992",
                     "VND", 1m, 300000m, 300000m, 0m, 0m, 300000m, "ORIGINAL", "VERIFIED"),
-                new ExcelReportRow(2, "OUTPUT", "2", "C26MYY", "00000914", new DateOnly(2026, 11, 26),
-                    "056169000243", "HKD Lan", "4200433424", "ĐH Nha Trang", "M2-26-76AH1-00003000993",
+                new ExcelReportRow(2, "OUTPUT", "2", "C26MGL", "00090914", new DateOnly(2026, 11, 26),
+                    "099000000243", "HKD Giả Lập", "9900000202", "ĐH Thử Nghiệm", "M2-26-99ZZ9-00009000993",
                     "VND", 1m, 1300000m, 1300000m, 0m, 0m, 1300000m, "ORIGINAL", "VERIFIED"),
                 new ExcelReportRow(3, "OUTPUT", "1", "C26TUS", "00000001", new DateOnly(2026, 11, 27),
-                    "056169000243", "HKD Lan", "0312345678", "Foreign Buyer", null,
+                    "099000000243", "HKD Giả Lập", "0312345678", "Foreign Buyer", null,
                     "USD", 25400m, 1100m, 25400000m, 0m, 2540000m, 27940000m, "ORIGINAL", "VERIFIED"),
                 new ExcelReportRow(4, "OUTPUT", "1", "C26TUS", "00000002", new DateOnly(2026, 11, 28),
-                    "056169000243", "HKD Lan", "0312345678", "Foreign Buyer", null,
+                    "099000000243", "HKD Giả Lập", "0312345678", "Foreign Buyer", null,
                     "EUR", null, 500m, null, null, null, null, "ORIGINAL", "WARNING")
             });
 
@@ -227,8 +227,8 @@ public class Phase4ServicesTests
         ws.Cell(5, ClosedXmlReportService.ExchangeRateColumn).GetString().Should().Be("Tỷ giá");
         ws.Cell(5, ClosedXmlReportService.OriginalAmountColumn).GetString().Should().Be("Tổng tiền nguyên tệ");
         ws.Cell(5, ClosedXmlReportService.LastVndColumn).GetString().Should().Be("Tổng tiền thanh toán (VND)");
-        ws.Cell(6, 5).GetString().Should().Be("00000913");
-        ws.Cell(7, 5).GetString().Should().Be("00000914");
+        ws.Cell(6, 5).GetString().Should().Be("00090913");
+        ws.Cell(7, 5).GetString().Should().Be("00090914");
 
         ws.Cell(8, ClosedXmlReportService.CurrencyColumn).GetString().Should().Be("USD");
         ws.Cell(8, ClosedXmlReportService.ExchangeRateColumn).GetValue<decimal>().Should().Be(25400m);
@@ -251,12 +251,12 @@ public class Phase4ServicesTests
     {
         var day = new DateOnly(2026, 11, 25);
         ExcelReportRow Row(int index, string number, decimal? amountVnd, string status) => new(
-            index, "INPUT", "1", "C26TAA", number, day, "0100109106", "Seller", null, null, null,
+            index, "INPUT", "1", "C26TAA", number, day, "9900000909", "Seller", null, null, null,
             amountVnd is null ? "USD" : "VND", amountVnd is null ? null : 1m, amountVnd ?? 700m, amountVnd, 0m, 0m, amountVnd, "ORIGINAL", status);
 
         var bytes = new ClosedXmlReportService().GenerateInvoiceStatement(new ExcelReportData(
             CompanyName: "Company",
-            CompanyTaxCode: "0100109106",
+            CompanyTaxCode: "9900000909",
             Direction: "INPUT",
             FromDate: day,
             ToDate: day,
@@ -295,8 +295,8 @@ public class Phase4ServicesTests
             signingTime: nowUtc.AddDays(-90),
             thumbprint: "OLD_EXPIRED_THUMB",
             serial: "SER_OLD",
-            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN, UID=MST:056169000243",
-            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            subject: "CN=HỘ KINH DOANH MẪU THỊ GIẢ LẬP, UID=MST:099000000243",
+            commonName: "HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
             notAfterUtc: nowUtc.AddDays(-15));
 
         AddOutgoingInvoiceWithCert(
@@ -306,8 +306,8 @@ public class Phase4ServicesTests
             signingTime: nowUtc.AddDays(-2),
             thumbprint: "NEW_RENEWED_THUMB",
             serial: "SER_NEW",
-            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN, UID=MST:056169000243",
-            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            subject: "CN=HỘ KINH DOANH MẪU THỊ GIẢ LẬP, UID=MST:099000000243",
+            commonName: "HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
             notAfterUtc: nowUtc.AddDays(365));
 
         var reportService = CreateReportService(db, companyId);
@@ -333,8 +333,8 @@ public class Phase4ServicesTests
             signingTime: nowUtc.AddDays(-120),
             thumbprint: "OLD_VNPT_EXPIRED_THUMB",
             serial: "SER_VNPT",
-            subject: "CN=HKD LAN - VNPT, O=VNPT-CA",
-            commonName: "HKD LAN - VNPT",
+            subject: "CN=HKD GIA LAP - VNPT, O=VNPT-CA",
+            commonName: "HKD GIA LAP - VNPT",
             notAfterUtc: nowUtc.AddDays(-20));
 
         AddOutgoingInvoiceWithCert(
@@ -344,8 +344,8 @@ public class Phase4ServicesTests
             signingTime: nowUtc.AddDays(-1),
             thumbprint: "NEW_MISA_VALID_THUMB",
             serial: "SER_MISA",
-            subject: "CN=HO KINH DOANH LAN - MISA, O=MISA-CA",
-            commonName: "HO KINH DOANH LAN - MISA",
+            subject: "CN=HO KINH DOANH GIA LAP - MISA, O=MISA-CA",
+            commonName: "HO KINH DOANH GIA LAP - MISA",
             notAfterUtc: nowUtc.AddDays(365));
 
         var reportService = CreateReportService(db, companyId);
@@ -401,8 +401,8 @@ public class Phase4ServicesTests
             signingTime: nowUtc.AddDays(-400),
             thumbprint: "ANCIENT_EXPIRED_THUMB",
             serial: "SER_OLD",
-            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN",
-            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            subject: "CN=HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
+            commonName: "HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
             notAfterUtc: nowUtc.AddDays(-200));
 
         AddOutgoingInvoiceWithCert(
@@ -412,8 +412,8 @@ public class Phase4ServicesTests
             signingTime: nowUtc.AddDays(-5),
             thumbprint: "CURRENT_EXPIRING_SOON_THUMB",
             serial: "SER_CUR",
-            subject: "CN=HỘ KINH DOANH LẠI THỊ NGỌC LAN",
-            commonName: "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+            subject: "CN=HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
+            commonName: "HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
             notAfterUtc: nowUtc.AddDays(6));
 
         var reportService = CreateReportService(db, companyId);
@@ -436,7 +436,7 @@ public class Phase4ServicesTests
         {
             Id = companyId,
             Name = "HỘ KINH DOANH TEST",
-            TaxCode = "056169000243",
+            TaxCode = "099000000243",
             SettingsJson = "{\"roundingTolerance\":1,\"priceSpikeThresholdPct\":15,\"certExpiryAlertDays\":[30,14,7],\"maskSensitiveFieldsForOwner\":true}"
         });
         return db;
@@ -459,11 +459,11 @@ public class Phase4ServicesTests
             CompanyId = companyId,
             Direction = InvoiceDirection.OUTPUT,
             TemplateCode = "2",
-            SerialCode = "C26MYY",
+            SerialCode = "C26MGL",
             InvoiceNumber = invoiceNumber,
             IssueDate = DateOnly.FromDateTime(signingTime.UtcDateTime),
             SigningTime = signingTime,
-            SellerTaxCode = "056169000243",
+            SellerTaxCode = "099000000243",
             SellerName = "HỘ KINH DOANH TEST",
             TotalBeforeTax = 100000m,
             TotalVat = 0m,

@@ -18,12 +18,12 @@ namespace EInvoiceAudit.IntegrationTests;
 public class InvoiceAccentInsensitiveSearchIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 {
     private const string Password = "TestPass@123";
-    private const string NgocLanNumber = "00000101";
+    private const string GiaLapNumber = "00000101";
     private const string DienLucNumber = "00000202";
     private const string PlainNameNumber = "00000303";
     private const string WildcardNumber = "00000404";
     private const string DecomposedNumber = "00000505";
-    private const string NgocLanMccqt = "00A7F3C91B2D4E5F60718293A4B5C6D7E8";
+    private const string GiaLapMccqt = "00A7F3C91B2D4E5F60718293A4B5C6D7E8";
     private const string DienLucTaxCode = "0100101114";
 
     private readonly ApiWebApplicationFactory _factory;
@@ -35,11 +35,11 @@ public class InvoiceAccentInsensitiveSearchIntegrationTests : IClassFixture<ApiW
 
     public static TheoryData<string, string[]> SearchCases => new()
     {
-        { "ngoc lan", new[] { NgocLanNumber } },
-        { "NGỌC LAN", new[] { NgocLanNumber } },
-        { "Ngọc Lan", new[] { NgocLanNumber } },
-        { "ngoc   lan", new[] { NgocLanNumber } },
-        { "lai thi", new[] { NgocLanNumber } },
+        { "gia lap", new[] { GiaLapNumber } },
+        { "GIẢ LẬP", new[] { GiaLapNumber } },
+        { "Giả Lập", new[] { GiaLapNumber } },
+        { "gia   lap", new[] { GiaLapNumber } },
+        { "mau thi", new[] { GiaLapNumber } },
         { "dien luc", new[] { DienLucNumber } },
         { "Điện lực", new[] { DienLucNumber } },
         { "ĐIỆN LỰC", new[] { DienLucNumber } },
@@ -53,13 +53,13 @@ public class InvoiceAccentInsensitiveSearchIntegrationTests : IClassFixture<ApiW
         { DienLucTaxCode, new[] { DienLucNumber } },
         { "01001011", new[] { DienLucNumber } },
         { PlainNameNumber, new[] { PlainNameNumber } },
-        { "c26tnl", new[] { NgocLanNumber } },
-        { "1C26TNL", new[] { NgocLanNumber } },
-        { " 1c26tnl ", new[] { NgocLanNumber } },
-        { "1C26TN", new[] { NgocLanNumber, DecomposedNumber } },
-        { "1C26", new[] { NgocLanNumber, DienLucNumber, PlainNameNumber, WildcardNumber, DecomposedNumber } },
+        { "c26tnl", new[] { GiaLapNumber } },
+        { "1C26TNL", new[] { GiaLapNumber } },
+        { " 1c26tnl ", new[] { GiaLapNumber } },
+        { "1C26TN", new[] { GiaLapNumber, DecomposedNumber } },
+        { "1C26", new[] { GiaLapNumber, DienLucNumber, PlainNameNumber, WildcardNumber, DecomposedNumber } },
         { "2C26TNL", Array.Empty<string>() },
-        { "a7f3c91b", new[] { NgocLanNumber } },
+        { "a7f3c91b", new[] { GiaLapNumber } },
         { "abc_123%", new[] { WildcardNumber } },
         { "%", new[] { WildcardNumber } },
         { "_", new[] { WildcardNumber } },
@@ -251,7 +251,7 @@ public class InvoiceAccentInsensitiveSearchIntegrationTests : IClassFixture<ApiW
 
         public static decimal AmountOf(string invoiceNumber) => invoiceNumber switch
         {
-            NgocLanNumber => 110000m,
+            GiaLapNumber => 110000m,
             DienLucNumber => 220000m,
             PlainNameNumber => 330000m,
             WildcardNumber => 440000m,
@@ -285,7 +285,7 @@ public class InvoiceAccentInsensitiveSearchIntegrationTests : IClassFixture<ApiW
             db.Users.Add(user);
 
             db.Invoices.AddRange(
-                NewInvoice(company.Id, NgocLanNumber, "C26TNL", "8012345678", "HỘ KINH DOANH LẠI THỊ NGỌC LAN", mccqt: NgocLanMccqt),
+                NewInvoice(company.Id, GiaLapNumber, "C26TNL", "8012345678", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP", mccqt: GiaLapMccqt),
                 NewInvoice(company.Id, DienLucNumber, "C26TDL", DienLucTaxCode, "TỔNG CÔNG TY ĐIỆN LỰC TP HÀ NỘI", buyerName: "Công ty TNHH Thương mại Đông Á"),
                 NewInvoice(company.Id, PlainNameNumber, "C26TKD", "0109000003", "CONG TY TNHH KHONG DAU"),
                 NewInvoice(company.Id, WildcardNumber, "C26TWC", "0109000004", "CÔNG TY CỔ PHẦN DƯỢC PHẨM", lookupCode: "ABC_123%"),

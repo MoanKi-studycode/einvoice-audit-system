@@ -53,8 +53,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 {
                     Id = Guid.NewGuid(),
                     Name = "Isolated Upload Test Company",
-                    TaxCode = "056169000243",
-                    LegacyTaxCode = "4201400541"
+                    TaxCode = "099000000243",
+                    LegacyTaxCode = "9900000101"
                 };
                 var user = new User
                 {
@@ -75,14 +75,14 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
 
-            await SeedPartnerTaxCacheAsync("056169000243", "HỘ KINH DOANH LẠI THỊ NGỌC LAN");
-            createdCacheTaxCodes.Add("056169000243");
+            await SeedPartnerTaxCacheAsync("099000000243", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP");
+            createdCacheTaxCodes.Add("099000000243");
 
             var pdfOnlyResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000913.pdf", samplePdf913, "application/pdf"));
+                ("2C26MGL_00090913.pdf", samplePdf913, "application/pdf"));
 
             pdfOnlyResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var pdfOnlyResult = await pdfOnlyResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
@@ -97,7 +97,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000913.pdf", samplePdf913, "application/pdf"));
+                ("2C26MGL_00090913.pdf", samplePdf913, "application/pdf"));
 
             dupPdfResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var dupPdfResult = await dupPdfResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
@@ -110,7 +110,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000913.xml", sampleXml913, "application/xml"));
+                ("2C26MGL_00090913.xml", sampleXml913, "application/xml"));
 
             xmlPairResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var xmlPairResult = await xmlPairResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
@@ -121,7 +121,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var detailResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{invoice913Id}", adminToken);
             detailResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var detail = await detailResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
-            detail!.InvoiceNumber.Should().Be("00000913");
+            detail!.InvoiceNumber.Should().Be("00090913");
             detail.Files.Should().HaveCount(2);
             detail.Files.Select(f => f.FileType).Should().BeEquivalentTo(new[] { "PDF", "XML" });
             detail.Items.Should().NotBeEmpty();
@@ -133,8 +133,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             {
                 using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
                 {
-                    await WriteZipEntryAsync(archive, "2C26MYY_00000914.pdf", samplePdf914);
-                    await WriteZipEntryAsync(archive, "2C26MYY_00000914.xml", sampleXml914);
+                    await WriteZipEntryAsync(archive, "2C26MGL_00090914.pdf", samplePdf914);
+                    await WriteZipEntryAsync(archive, "2C26MGL_00090914.xml", sampleXml914);
                     await WriteZipEntryAsync(archive, "logo.png", new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
                 }
 
@@ -216,7 +216,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var listResp = await SendWithBearerAsync(
                 client,
                 HttpMethod.Get,
-                "/api/v1/invoices?direction=OUTPUT&search=00000913",
+                "/api/v1/invoices?direction=OUTPUT&search=00090913",
                 adminToken);
             listResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var listDto = await listResp.Content.ReadFromJsonAsync<InvoiceListResponse>();
@@ -248,7 +248,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             using (var exportedArchive = new ZipArchive(zipMs, ZipArchiveMode.Read))
             {
                 exportedArchive.Entries.Should().HaveCount(4);
-                exportedArchive.Entries.Should().OnlyContain(e => e.FullName.Contains("/056169000243/"));
+                exportedArchive.Entries.Should().OnlyContain(e => e.FullName.Contains("/099000000243/"));
             }
 
             var retryResp = await SendWithBearerAsync(
@@ -264,18 +264,18 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000915.pdf", samplePdf915, "application/pdf"));
+                ("2C26MGL_00090915.pdf", samplePdf915, "application/pdf"));
             pdf915Resp.StatusCode.Should().Be(HttpStatusCode.OK);
             var pdf915Result = await pdf915Resp.Content.ReadFromJsonAsync<BatchUploadResponse>();
             var invoice915Id = pdf915Result!.Processed[0].InvoiceId;
             createdInvoiceIds.Add(invoice915Id);
 
-            var badAttachResp = await PostAttachXmlAsync(client, adminToken, invoice915Id, "2C26MYY_00000913.xml", sampleXml913);
+            var badAttachResp = await PostAttachXmlAsync(client, adminToken, invoice915Id, "2C26MGL_00090913.xml", sampleXml913);
             badAttachResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             var badAttachDoc = JsonDocument.Parse(await badAttachResp.Content.ReadAsStringAsync());
             badAttachDoc.RootElement.GetProperty("errorCode").GetString().Should().Be("INVOICE_KEY_MISMATCH");
 
-            var goodAttachResp = await PostAttachXmlAsync(client, adminToken, invoice915Id, "2C26MYY_00000915.xml", sampleXml915);
+            var goodAttachResp = await PostAttachXmlAsync(client, adminToken, invoice915Id, "2C26MGL_00090915.xml", sampleXml915);
             goodAttachResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var attached915 = await goodAttachResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
             attached915!.Files.Should().HaveCount(2);
@@ -350,7 +350,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         var samplePdf913 = SyntheticCashRegisterInvoice.Invoice913.Pdf;
 
         var createdInvoiceIds = new List<Guid>();
-        var seededCache = false;
 
         try
         {
@@ -362,9 +361,9 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 var company = new Company
                 {
                     Id = Guid.NewGuid(),
-                    Name = "HỘ KINH DOANH LẠI THỊ NGỌC LAN (Reupload Test)",
-                    TaxCode = "056169000243",
-                    LegacyTaxCode = "4201400541"
+                    Name = "HỘ KINH DOANH MẪU THỊ GIẢ LẬP (Reupload Test)",
+                    TaxCode = "099000000243",
+                    LegacyTaxCode = "9900000101"
                 };
                 var user = new User
                 {
@@ -381,32 +380,9 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 await db.SaveChangesAsync();
                 testCompanyId = company.Id;
                 testUserId = user.Id;
-
-                var cachedPartner = await db.PartnerTaxCaches
-                    .IgnoreQueryFilters()
-                    .FirstOrDefaultAsync(p => p.TaxCode == "056169000243");
-                if (cachedPartner is null || cachedPartner.Deleted)
-                {
-                    if (cachedPartner is null)
-                    {
-                        db.PartnerTaxCaches.Add(new PartnerTaxCache
-                        {
-                            TaxCode = "056169000243",
-                            LegalName = "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
-                            Address = "Nha Trang",
-                            RawResponseJson = "{}",
-                            FetchedAt = DateTimeOffset.UtcNow
-                        });
-                    }
-                    else
-                    {
-                        cachedPartner.Deleted = false;
-                    }
-
-                    await db.SaveChangesAsync();
-                    seededCache = true;
-                }
             }
+
+            await SeedPartnerTaxCacheAsync("099000000243", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP");
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
 
@@ -414,8 +390,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "INPUT",
-                ("2C26MYY_00000913.xml", sampleXml913, "application/xml"),
-                ("2C26MYY_00000913.pdf", samplePdf913, "application/pdf"));
+                ("2C26MGL_00090913.xml", sampleXml913, "application/xml"),
+                ("2C26MGL_00090913.pdf", samplePdf913, "application/pdf"));
 
             firstUploadResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var firstUpload = await firstUploadResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
@@ -442,8 +418,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000913.xml", sampleXml913, "application/xml"),
-                ("2C26MYY_00000913.pdf", samplePdf913, "application/pdf"));
+                ("2C26MGL_00090913.xml", sampleXml913, "application/xml"),
+                ("2C26MGL_00090913.pdf", samplePdf913, "application/pdf"));
 
             reuploadResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var reupload = await reuploadResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
@@ -465,7 +441,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             detail.Should().NotBeNull();
             detail!.Direction.Should().Be("OUTPUT");
             detail.AuditStatus.Should().Be("WARNING");
-            detail.InvoiceNumber.Should().Be("00000913");
+            detail.InvoiceNumber.Should().Be("00090913");
             detail.Files.Should().HaveCount(2);
             detail.Files.Select(f => f.FileType).Should().BeEquivalentTo(new[] { "XML", "PDF" });
             detail.AuditChecks.Should().HaveCount(6);
@@ -497,7 +473,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 createdInvoiceIds,
                 Array.Empty<Guid>(),
                 testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId },
-                seededCache ? new[] { "056169000243" } : Array.Empty<string>());
+                new[] { "099000000243" });
 
             if (testCompanyId != Guid.Empty)
             {
@@ -679,7 +655,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             {
                 using (var archive = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
                 {
-                    await WriteZipEntryAsync(archive, "2C26MYY_00000913.xml", sampleXml913);
+                    await WriteZipEntryAsync(archive, "2C26MGL_00090913.xml", sampleXml913);
                 }
 
                 gdtZipBytes = zipMs.ToArray();
@@ -826,7 +802,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     SerialCode = "C26CRT",
                     InvoiceNumber = $"O{tag}5",
                     IssueDate = new DateOnly(2026, 8, 14),
-                    SellerTaxCode = "056169000243",
+                    SellerTaxCode = "099000000243",
                     SellerName = "Our Company",
                     TotalBeforeTax = 200000m,
                     TotalVat = 0m,
@@ -932,8 +908,8 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 {
                     Id = Guid.NewGuid(),
                     Name = "Audit History Test Company",
-                    TaxCode = "056169000243",
-                    LegacyTaxCode = "4201400541"
+                    TaxCode = "099000000243",
+                    LegacyTaxCode = "9900000101"
                 };
                 var user = new User
                 {
@@ -953,15 +929,15 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             }
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
-            await SeedPartnerTaxCacheAsync("056169000243", "HỘ KINH DOANH LẠI THỊ NGỌC LAN");
-            createdCacheTaxCodes.Add("056169000243");
+            await SeedPartnerTaxCacheAsync("099000000243", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP");
+            createdCacheTaxCodes.Add("099000000243");
 
             var pairResp = await PostMultipartUploadAsync(
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000913.xml", SyntheticCashRegisterInvoice.Invoice913.Xml, "application/xml"),
-                ("2C26MYY_00000913.pdf", SyntheticCashRegisterInvoice.Invoice913.Pdf, "application/pdf"));
+                ("2C26MGL_00090913.xml", SyntheticCashRegisterInvoice.Invoice913.Xml, "application/xml"),
+                ("2C26MGL_00090913.pdf", SyntheticCashRegisterInvoice.Invoice913.Pdf, "application/pdf"));
             pairResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var pairResult = await pairResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
             var pairedInvoiceId = pairResult!.Processed.Select(p => p.InvoiceId).Distinct().Single();
@@ -1032,7 +1008,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 "OUTPUT",
-                ("2C26MYY_00000914.pdf", SyntheticCashRegisterInvoice.Invoice914.Pdf, "application/pdf"));
+                ("2C26MGL_00090914.pdf", SyntheticCashRegisterInvoice.Invoice914.Pdf, "application/pdf"));
             var pdfOnlyResult = await pdfOnlyResp.Content.ReadFromJsonAsync<BatchUploadResponse>();
             pdfOnlyResult!.Processed[0].AuditStatus.Should().Be("PENDING_XML");
             var pendingInvoiceId = pdfOnlyResult.Processed[0].InvoiceId;
@@ -1042,7 +1018,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 client,
                 adminToken,
                 pendingInvoiceId,
-                "2C26MYY_00000914.xml",
+                "2C26MGL_00090914.xml",
                 SyntheticCashRegisterInvoice.Invoice914.Xml);
             attachResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var attached = await attachResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
@@ -1154,7 +1130,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                     SerialCode = "C26MSK",
                     InvoiceNumber = $"MK{Random.Shared.Next(10000, 99999)}",
                     IssueDate = new DateOnly(2026, 11, 1),
-                    SellerTaxCode = "056169000243",
+                    SellerTaxCode = "099000000243",
                     SellerName = "Hộ kinh doanh cá nhân",
                     SellerBankAccount = "19034567890123",
                     BuyerTaxCode = "012345678901",
@@ -1171,14 +1147,14 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             var ownerDetailResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{sensitiveInvoiceId}", ownerToken);
             ownerDetailResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var ownerDetail = await ownerDetailResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
-            ownerDetail!.SellerTaxCode.Should().Be("056******243");
+            ownerDetail!.SellerTaxCode.Should().Be("099******243");
             ownerDetail.BuyerTaxCode.Should().Be("012******901");
             ownerDetail.SellerBankAccount.Should().Be("**********0123");
 
             var adminDetailResp = await SendWithBearerAsync(client, HttpMethod.Get, $"/api/v1/invoices/{sensitiveInvoiceId}", adminToken);
             adminDetailResp.StatusCode.Should().Be(HttpStatusCode.OK);
             var adminDetail = await adminDetailResp.Content.ReadFromJsonAsync<InvoiceDetailDto>();
-            adminDetail!.SellerTaxCode.Should().Be("056169000243");
+            adminDetail!.SellerTaxCode.Should().Be("099000000243");
             adminDetail.SellerBankAccount.Should().Be("19034567890123");
 
             var logsResp = await SendWithBearerAsync(client, HttpMethod.Get, "/api/v1/admin/audit-logs?action=CONFIG_UPDATE&page=1&pageSize=10", adminToken);
@@ -1230,15 +1206,18 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             {
                 TaxCode = taxCode,
                 LegalName = legalName,
-                Address = "Nha Trang",
+                Address = "Địa chỉ thử nghiệm",
                 RawResponseJson = "{}",
                 FetchedAt = DateTimeOffset.UtcNow
             });
             await db.SaveChangesAsync();
         }
-        else if (existing.Deleted)
+        else
         {
             existing.Deleted = false;
+            existing.LegalName = legalName;
+            existing.Address = "Địa chỉ thử nghiệm";
+            existing.FetchedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
         }
     }

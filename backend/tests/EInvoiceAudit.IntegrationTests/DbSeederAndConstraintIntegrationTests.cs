@@ -185,7 +185,7 @@ public class DbSeederAndConstraintIntegrationTests : IClassFixture<ApiWebApplica
         CompanyId = companyId,
         Direction = InvoiceDirection.INPUT,
         TemplateCode = "2",
-        SerialCode = "C26MYY",
+        SerialCode = "C26MGL",
         InvoiceNumber = invoiceNumber,
         IssueDate = new DateOnly(2026, 11, 27),
         SellerTaxCode = "0312345678",

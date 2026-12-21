@@ -1,24 +1,54 @@
+using System.Xml;
+using System.Xml.Linq;
+
 namespace EInvoiceAudit.TestFixtures;
 
 public static class SampleData
 {
     public const string DirectoryName = "sample-data";
+    public const string CashRegisterXml = "2C*.xml";
+    public const string CashRegisterPdf = "2C*.pdf";
+    public const string VatXml = "k0*.xml";
 
-    public static string? TryFindFile(string fileName)
+    public static string? TryFindFile(string pattern) => FindFiles(pattern).FirstOrDefault();
+
+    public static IReadOnlyList<string> FindFiles(string pattern)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            var candidate = Path.Combine(dir.FullName, DirectoryName, fileName);
-            if (File.Exists(candidate))
+            var directory = Path.Combine(dir.FullName, DirectoryName);
+            var matches = Directory.Exists(directory)
+                ? Directory.GetFiles(directory, pattern).Order(StringComparer.Ordinal).ToArray()
+                : Array.Empty<string>();
+            if (matches.Length > 0)
             {
-                return candidate;
+                return matches;
             }
 
             dir = dir.Parent;
         }
 
-        return null;
+        return Array.Empty<string>();
+    }
+
+    public static string? XmlValue(byte[] xml, params string[] path)
+    {
+        var settings = new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersFromEntities = 1024,
+            MaxCharactersInDocument = 10_000_000
+        };
+        using var reader = XmlReader.Create(new MemoryStream(xml), settings);
+        IEnumerable<XElement> nodes = new[] { new XElement("root", XDocument.Load(reader).Root) };
+        foreach (var name in path)
+        {
+            nodes = nodes.Descendants().Where(e => e.Name.LocalName == name);
+        }
+
+        return nodes.FirstOrDefault()?.Value.Trim();
     }
 
     public static byte[]? TryReadBytes(string fileName) =>

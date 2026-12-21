@@ -143,8 +143,8 @@ CREATE TABLE invoices (
     direction VARCHAR(10) NOT NULL CHECK (direction IN ('INPUT', 'OUTPUT')),
     invoice_type VARCHAR(150),
     template_code VARCHAR(10) NOT NULL,         -- KHMSHDon (e.g., "1", "2")
-    serial_code VARCHAR(20) NOT NULL,           -- KHHDon (e.g., "C26MYY")
-    invoice_number VARCHAR(20) NOT NULL,        -- SHDon (e.g., "00000913")
+    serial_code VARCHAR(20) NOT NULL,           -- KHHDon (e.g., "C26MGL")
+    invoice_number VARCHAR(20) NOT NULL,        -- SHDon (e.g., "00090913")
     issue_date DATE NOT NULL,                   -- NLap
     signing_time TIMESTAMPTZ,                   -- SigningTime (UTC)
     payment_method VARCHAR(100),                -- HTTToan as declared; NULL = not recorded (no tag, or stored before Phase 2)
@@ -461,7 +461,7 @@ FRONTEND_HOST_PORT=3000
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/invoices/upload-limits` | **`ADMIN` or `ACCOUNTANT` only** | `200 OK` `{ "maxFileMegabytes": 10, "maxZipUncompressedMegabytes": 50, "maxZipEntries": 200, "maxBatchFiles": 500, "maxBatchUncompressedMegabytes": 200, "maxRequestMegabytes": 60 }` (effective values from `UPLOAD_MAX_*`) | `403` for `OWNER` |
 | `POST` | `/api/v1/invoices/upload` | `multipart/form-data`: `files[]` (`.xml`, `.pdf`, `.zip`), `direction` (`INPUT`/`OUTPUT`); at most `60 MB` per request | `200 OK` Batch result summary (see JSON sample below) | `400` Invalid Magic Bytes / Zip Slip / Size limit, `413 PAYLOAD_TOO_LARGE` |
-| `GET` | `/api/v1/invoices` | Query: `direction`, `status`, `fromDate`, `toDate`, `search` (accent- and case-insensitive substring over tax codes, partner names, invoice number, serial, MCCQT, lookup code; a term shaped like the printed serial, e.g. `2C26MYY` or `2C26M`, also matches template code + serial prefix; `đ` = `d`), `page`, `pageSize` | `200 OK` `{ "items": [...], "totalCount": 42, "totalAmountSum": 15400000 }` | `401`, `403` |
+| `GET` | `/api/v1/invoices` | Query: `direction`, `status`, `fromDate`, `toDate`, `search` (accent- and case-insensitive substring over tax codes, partner names, invoice number, serial, MCCQT, lookup code; a term shaped like the printed serial, e.g. `2C26MGL` or `2C26M`, also matches template code + serial prefix; `đ` = `d`), `page`, `pageSize` | `200 OK` `{ "items": [...], "totalCount": 42, "totalAmountSum": 15400000 }` | `401`, `403` |
 | `GET` | `/api/v1/invoices/{id}` | Path: `id` (UUID) | `200 OK` Full invoice + `items[]` + `files[]` + `auditChecks[]` | `404` |
 | `POST` | `/api/v1/invoices/{id}/attach-xml` | `multipart/form-data`: `file` (`.xml`) | `200 OK` Updated invoice + re-run audit results | `400` Key mismatch, `404`, `413 PAYLOAD_TOO_LARGE` |
 | `PATCH` | `/api/v1/invoices/{id}/manual-key` | `{ "sellerTaxCode", "templateCode", "serialCode", "invoiceNumber", "issueDate", "totalAmount" }` | `200 OK` Updates `MANUAL_REVIEW` record & attempts auto-pair | `400`, `409` Duplicate |
@@ -478,14 +478,14 @@ FRONTEND_HOST_PORT=3000
   "totalFilesReceived": 4,
   "processed": [
     {
-      "filename": "2C26MYY_00000913.xml",
+      "filename": "2C26MGL_00090913.xml",
       "outcome": "CREATED_OR_PAIRED",
       "invoiceId": "8f2a9c10-...",
       "auditStatus": "VERIFIED",
-      "warnings": ["MST_12_TO_10_MAPPED: 056169000243 -> 4201400541 (CN matched)"]
+      "warnings": ["MST_12_TO_10_MAPPED: 099000000243 -> 9900000101 (CN matched)"]
     },
     {
-      "filename": "2C26MYY_00000913.pdf",
+      "filename": "2C26MGL_00090913.pdf",
       "outcome": "PAIRED_WITH_XML",
       "invoiceId": "8f2a9c10-...",
       "auditStatus": "VERIFIED",

@@ -48,7 +48,7 @@ public class ReconciliationServiceTests
         {
             Id = companyId,
             Name = "HỘ KINH DOANH TEST",
-            TaxCode = "056169000243",
+            TaxCode = "099000000243",
             SettingsJson = "{\"roundingTolerance\":1,\"priceSpikeThresholdPct\":15,\"certExpiryAlertDays\":[30,14,7],\"maskSensitiveFieldsForOwner\":true}"
         });
 
@@ -71,12 +71,12 @@ public class ReconciliationServiceTests
 
         var gdtExcelBytes = BuildGdtExcel(new[]
         {
-            ("0100109106", "1", "C26TAA", "00000001", "25/11/2026", 500000m, "Hóa đơn đã bị hủy"),
-            ("0100109106", "1", "C26TAA", "00000002", "25/11/2026", 700000m, "Hóa đơn đã bị thay thế"),
-            ("0100109106", "1", "C26TAA", "00000003", "25/11/2026", 300000m, "Hóa đơn đã bị hủy"),
-            ("0100109106", "1", "C26TAA", "00000004", "25/11/2026", 400000m, "Hóa đơn đã bị thay thế"),
-            ("0100109106", "1", "C26TAA", "00000005", "25/11/2026", 600000m, "Hóa đơn mới"),
-            ("0100109106", "1", "C26TAA", "00000006", "25/11/2026", 850000m, "Hóa đơn mới")
+            ("9900000909", "1", "C26TAA", "00000001", "25/11/2026", 500000m, "Hóa đơn đã bị hủy"),
+            ("9900000909", "1", "C26TAA", "00000002", "25/11/2026", 700000m, "Hóa đơn đã bị thay thế"),
+            ("9900000909", "1", "C26TAA", "00000003", "25/11/2026", 300000m, "Hóa đơn đã bị hủy"),
+            ("9900000909", "1", "C26TAA", "00000004", "25/11/2026", 400000m, "Hóa đơn đã bị thay thế"),
+            ("9900000909", "1", "C26TAA", "00000005", "25/11/2026", 600000m, "Hóa đơn mới"),
+            ("9900000909", "1", "C26TAA", "00000006", "25/11/2026", 850000m, "Hóa đơn mới")
         });
 
         var service = new ReconciliationService(
@@ -127,7 +127,7 @@ public class ReconciliationServiceTests
         SerialCode = "C26TAA",
         InvoiceNumber = invoiceNumber,
         IssueDate = new DateOnly(2026, 11, 25),
-        SellerTaxCode = "0100109106",
+        SellerTaxCode = "9900000909",
         SellerName = "NCC TEST",
         TotalBeforeTax = totalAmount,
         TotalVat = 0m,
