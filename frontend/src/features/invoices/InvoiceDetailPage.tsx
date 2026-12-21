@@ -649,7 +649,7 @@ export function InvoiceDetailPage() {
                       name="sellerTaxCode"
                       rules={[{ required: true, message: 'Vui lòng nhập MST người bán' }]}
                     >
-                      <Input placeholder="VD: 056169000243" />
+                      <Input placeholder="VD: 099000000243" />
                     </Form.Item>
                   </Col>
                   <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 4}>
@@ -667,7 +667,7 @@ export function InvoiceDetailPage() {
                       name="serialCode"
                       rules={[{ required: true, message: 'Nhập ký hiệu' }]}
                     >
-                      <Input placeholder="VD: C26MYY" />
+                      <Input placeholder="VD: C26MGL" />
                     </Form.Item>
                   </Col>
                   <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 8}>
@@ -676,7 +676,7 @@ export function InvoiceDetailPage() {
                       name="invoiceNumber"
                       rules={[{ required: true, message: 'Nhập số hóa đơn' }]}
                     >
-                      <Input placeholder="VD: 00000913" />
+                      <Input placeholder="VD: 00090913" />
                     </Form.Item>
                   </Col>
                   <Col xs={24} sm={12} md={pdfPreviewOpen ? 12 : 6}>

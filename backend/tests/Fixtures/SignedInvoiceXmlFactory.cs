@@ -24,18 +24,18 @@ public static class SignedInvoiceXmlFactory
     public const string TaxAuthoritySubject = "CN=Tổng cục Thuế, O=Bộ Tài chính, C=VN";
 
     public static GeneratedSignedInvoice CreateSignedCashRegisterInvoice(
-        string sellerTaxCode = "056169000243",
-        string sellerName = "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
-        string certTaxCode = "4201400541",
-        string certCommonName = "LẠI THỊ NGỌC LAN",
+        string sellerTaxCode = "099000000243",
+        string sellerName = "HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
+        string certTaxCode = "9900000101",
+        string certCommonName = "MẪU THỊ GIẢ LẬP",
         string templateCode = "2",
-        string serialCode = "C26MYY",
-        string invoiceNumber = "00000913",
+        string serialCode = "C26MGL",
+        string invoiceNumber = "00090913",
         string issueDate = "2026-11-25",
-        string signingTimeLocal = "2026-11-25T14:46:03",
+        string signingTimeLocal = "2026-11-25T14:30:00",
         decimal totalAmount = 300000m,
         bool wrapInTDiep = false,
-        string? mccqt = "M2-26-76AH1-00003000992",
+        string? mccqt = "M2-26-99ZZ9-00009000992",
         bool includeDlhdonReference = true,
         bool useEmptyEnvelopedReference = false,
         bool includeCqtSignature = false,
@@ -43,8 +43,8 @@ public static class SignedInvoiceXmlFactory
         string? conflictingSignedSigningTimeLocal = null,
         X509Certificate2? issuer = null,
         string dlhdonId = DefaultDlhdonId,
-        string buyerTaxCode = "4200433424",
-        string buyerName = "Trường Đại Học Nha Trang",
+        string buyerTaxCode = "9900000202",
+        string buyerName = "Trường Đại Học Thử Nghiệm",
         X509Certificate2? cqtIssuer = null,
         string cqtSubject = TaxAuthoritySubject,
         string? hdonId = null,
@@ -80,7 +80,7 @@ public static class SignedInvoiceXmlFactory
                 $"{relatedInvoiceXml}" +
                 $"</TTChung>" +
                 $"<NDHDon>" +
-                $"<NBan><Ten>{sellerName}</Ten><MST>{sellerTaxCode}</MST><DChi>Nha Trang</DChi></NBan>" +
+                $"<NBan><Ten>{sellerName}</Ten><MST>{sellerTaxCode}</MST><DChi>Địa chỉ thử nghiệm</DChi></NBan>" +
                 $"<NMua><Ten>{buyerName}</Ten><MST>{buyerTaxCode}</MST></NMua>" +
                 $"<DSHHDVu><HHDVu><TChat>1</TChat><STT>1</STT><THHDVu>Hoa tươi</THHDVu><DVTinh>Bó</DVTinh><SLuong>1.000000</SLuong><DGia>{amountStr}</DGia><STCKhau>0.000000</STCKhau><ThTien>{amountStr}</ThTien></HHDVu></DSHHDVu>" +
                 $"<TToan><TTCKTMai>0.000000</TTCKTMai><TgTTTBSo>{amountStr}</TgTTTBSo></TToan>" +

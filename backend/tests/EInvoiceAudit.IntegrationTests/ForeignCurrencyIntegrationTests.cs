@@ -155,7 +155,7 @@ public class ForeignCurrencyIntegrationTests : IClassFixture<ApiWebApplicationFa
         SerialCode = "C26TFX",
         InvoiceNumber = invoiceNumber,
         IssueDate = new DateOnly(2026, 10, 15),
-        SellerTaxCode = "0100109106",
+        SellerTaxCode = "9900000909",
         SellerName = "Foreign Currency Seller",
         BuyerTaxCode = CompanyTaxCode,
         CurrencyCode = currencyCode,
@@ -264,7 +264,7 @@ public class ForeignCurrencyIntegrationTests : IClassFixture<ApiWebApplicationFa
               {rateElement}
             </TTChung>
             <NDHDon>
-              <NBan><Ten>FOREIGN SELLER</Ten><MST>0100109106</MST></NBan>
+              <NBan><Ten>FOREIGN SELLER</Ten><MST>9900000909</MST></NBan>
               <NMua><Ten>FOREIGN CURRENCY PROBE</Ten><MST>{CompanyTaxCode}</MST></NMua>
               <DSHHDVu>
                 <HHDVu><TChat>1</TChat><STT>1</STT><THHDVu>Dịch vụ tư vấn</THHDVu><SLuong>2</SLuong><DGia>500</DGia><ThTien>1000</ThTien><TSuat>10%</TSuat><TThue>100</TThue></HHDVu>

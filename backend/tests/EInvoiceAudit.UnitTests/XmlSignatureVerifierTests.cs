@@ -12,7 +12,7 @@ namespace EInvoiceAudit.UnitTests;
 
 public class XmlSignatureVerifierTests
 {
-    private const string MisaDigitLeadingId = "50FAHMWJ031M";
+    private const string MisaDigitLeadingId = "50TESTAB031M";
 
     private readonly XmlInvoiceParser _parser = new();
 
@@ -38,24 +38,29 @@ public class XmlSignatureVerifierTests
         AssertMisaCashRegisterSignature(SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice().XmlBytes);
     }
 
-    [SampleDataFact("2C26MYY_00000913.xml")]
+    [SampleDataFact(SampleData.CashRegisterXml)]
     public void Verify_Real_Misa_CashRegister_Xml_Should_Pass_Signature_Map_12_To_10_And_Warn_Offline_Ca()
     {
-        AssertMisaCashRegisterSignature(SampleData.Read("2C26MYY_00000913.xml"));
+        AssertMisaCashRegisterSignature(SampleData.Read(SampleData.CashRegisterXml));
     }
 
-    [SampleDataFact("2C26MYY_00000914.xml")]
+    [SampleDataFact(SampleData.CashRegisterXml)]
     public void Verify_Real_Misa_Xml_With_Digit_Leading_DLHDon_Id_Should_Pass_Signature()
     {
-        var xmlBytes = SampleData.Read("2C26MYY_00000914.xml");
-        var invoice = _parser.Parse(xmlBytes);
+        var (xmlBytes, invoice) = SampleData.FindFiles(SampleData.CashRegisterXml)
+            .Select(File.ReadAllBytes)
+            .Select(bytes => (bytes, _parser.Parse(bytes)))
+            .First(sample => char.IsAsciiDigit(sample.Item2.LookupCode![0]));
 
         var result = CreateVerifier().Verify(xmlBytes, invoice, SignatureVerificationContext.Empty);
 
         result.Signature.Status.Should().Be(AuditCheckStatus.PASS, result.Signature.Message);
         result.SigningTime.Status.Should().Be(AuditCheckStatus.PASS);
-        result.SigningTimeUtc.Should().Be(new DateTimeOffset(2026, 11, 25, 8, 32, 31, TimeSpan.Zero));
+        result.SigningTimeUtc.Should().Be(SignedAt(xmlBytes));
     }
+
+    private static DateTimeOffset SignedAt(byte[] xmlBytes) =>
+        new(DateTime.Parse(SampleData.XmlValue(xmlBytes, "SigningTime")!, System.Globalization.CultureInfo.InvariantCulture), TimeSpan.FromHours(7));
 
     private void AssertMisaCashRegisterSignature(byte[] xmlBytes)
     {
@@ -66,7 +71,7 @@ public class XmlSignatureVerifierTests
 
         result.Signature.Status.Should().Be(AuditCheckStatus.PASS);
         result.SigningTime.Status.Should().Be(AuditCheckStatus.PASS);
-        result.SigningTimeUtc.Should().Be(new DateTimeOffset(2026, 11, 25, 7, 46, 3, TimeSpan.Zero));
+        result.SigningTimeUtc.Should().Be(SignedAt(xmlBytes));
         result.CaChain.Status.Should().Be(AuditCheckStatus.WARNING);
         result.CaChain.Details.Should().ContainKey("errorCode").WhoseValue.Should().Be(CertificateChainValidator.OfflineErrorCode);
         result.Notes.Should().Contain(n => n.StartsWith(SellerIdentityMatcher.MappedNoteCode, StringComparison.Ordinal));
@@ -97,7 +102,7 @@ public class XmlSignatureVerifierTests
     {
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice();
         var tamperedXml = Encoding.UTF8.GetString(generated.XmlBytes)
-            .Replace("<SigningTime>2026-11-25T14:46:03</SigningTime>", "<SigningTime>2026-11-25T14:46:04</SigningTime>");
+            .Replace("<SigningTime>2026-11-25T14:30:00</SigningTime>", "<SigningTime>2026-11-25T14:30:01</SigningTime>");
         var tamperedBytes = Encoding.UTF8.GetBytes(tamperedXml);
 
         var invoice = _parser.Parse(tamperedBytes);
@@ -111,10 +116,10 @@ public class XmlSignatureVerifierTests
     public void Verify_12Digit_Cccd_Vs_10Digit_Cert_Mst_Should_Fail_When_Neither_Cn_Nor_LegacyMst_Matches()
     {
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
-            sellerTaxCode: "056169000243",
+            sellerTaxCode: "099000000243",
             sellerName: "HỘ KINH DOANH NGUYỄN VĂN A",
-            certTaxCode: "4201400541",
-            certCommonName: "LẠI THỊ NGỌC LAN");
+            certTaxCode: "9900000101",
+            certCommonName: "MẪU THỊ GIẢ LẬP");
 
         var invoice = _parser.Parse(generated.XmlBytes);
         var verifier = CreateVerifier();
@@ -126,7 +131,7 @@ public class XmlSignatureVerifierTests
         var legacyResult = verifier.Verify(
             generated.XmlBytes,
             invoice,
-            new SignatureVerificationContext("056169000243", "4201400541"));
+            new SignatureVerificationContext("099000000243", "9900000101"));
         legacyResult.Signature.Status.Should().Be(AuditCheckStatus.PASS);
         legacyResult.Notes.Should().Contain(n => n.StartsWith(SellerIdentityMatcher.MappedNoteCode, StringComparison.Ordinal));
     }
@@ -204,7 +209,7 @@ public class XmlSignatureVerifierTests
             $"<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
             $"<TDiep>" +
             $"<TTChung><PBan>2.1.0</PBan><Decoy>{signedDlhdon}</Decoy></TTChung>" +
-            $"<DLieu><HDon>{tamperedDlhdon}<MCCQT>M2-26-76AH1-00003000992</MCCQT>{signedDscks}</HDon></DLieu>" +
+            $"<DLieu><HDon>{tamperedDlhdon}<MCCQT>M2-26-99ZZ9-00009000992</MCCQT>{signedDscks}</HDon></DLieu>" +
             $"</TDiep>";
 
         var wrappedBytes = Encoding.UTF8.GetBytes(wrappedXml);
@@ -242,7 +247,7 @@ public class XmlSignatureVerifierTests
             $"<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
             $"<TDiep>" +
             $"<TTChung><PBan>2.1.0</PBan><Decoy>{signedDecoyDlhdon}</Decoy></TTChung>" +
-            $"<DLieu><HDon>{tamperedRealDlhdon}<MCCQT>M2-26-76AH1-00003000992</MCCQT>{signedDscks}</HDon></DLieu>" +
+            $"<DLieu><HDon>{tamperedRealDlhdon}<MCCQT>M2-26-99ZZ9-00009000992</MCCQT>{signedDscks}</HDon></DLieu>" +
             $"</TDiep>";
 
         var wrappedBytes = Encoding.UTF8.GetBytes(wrappedXml);
@@ -264,7 +269,7 @@ public class XmlSignatureVerifierTests
         var document = SecureXmlLoader.Load(generated.XmlBytes);
 
         new System.Security.Cryptography.Xml.SignedXml(document).GetIdElement(document, MisaDigitLeadingId)
-            .Should().BeNull("'50FAHMWJ031M' is not an XML NCName, so the platform lookup refuses it");
+            .Should().BeNull("'50TESTAB031M' is not an XML NCName, so the platform lookup refuses it");
         new InvoiceSignedXml(document).GetIdElement(document, MisaDigitLeadingId)
             .Should().NotBeNull().And.Subject.As<System.Xml.XmlElement>().LocalName.Should().Be("DLHDon");
     }
@@ -387,11 +392,11 @@ public class XmlSignatureVerifierTests
     }
 
     [Theory]
-    [InlineData("50FAHMWJ031M' or '1'='1")]
-    [InlineData("50FAHMWJ031M\"] | //*[@Id=\"50FAHMWJ031M")]
-    [InlineData("50FAHMWJ031M ")]
-    [InlineData("xpointer(id('50FAHMWJ031M'))")]
-    [InlineData("50FAHMWJ031M/../DLHDon")]
+    [InlineData("50TESTAB031M' or '1'='1")]
+    [InlineData("50TESTAB031M\"] | //*[@Id=\"50TESTAB031M")]
+    [InlineData("50TESTAB031M ")]
+    [InlineData("xpointer(id('50TESTAB031M'))")]
+    [InlineData("50TESTAB031M/../DLHDon")]
     public void Verify_Reference_Uri_With_Injection_Or_Unsafe_Characters_Must_Fail(string forgedId)
     {
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(dlhdonId: MisaDigitLeadingId);
@@ -410,12 +415,12 @@ public class XmlSignatureVerifierTests
     }
 
     [Theory]
-    [InlineData("50FAHMWJ031M", true)]
-    [InlineData("GJF_HMVR8M43", true)]
-    [InlineData("8b441d01-d0b9-404b-99ad-e309d5a4338b", true)]
+    [InlineData("50TESTAB031M", true)]
+    [InlineData("TST_ABCD8M43", true)]
+    [InlineData("8b000000-0000-4000-8000-000000000001", true)]
     [InlineData("a.b", true)]
     [InlineData("", false)]
-    [InlineData("50FAHMWJ031M' or '1'='1", false)]
+    [InlineData("50TESTAB031M' or '1'='1", false)]
     [InlineData("id with space", false)]
     [InlineData("50FA\"]", false)]
     [InlineData("Đ50FA", false)]
@@ -478,7 +483,7 @@ public class XmlSignatureVerifierTests
 
     [Theory]
     [InlineData("1", "C26MAA")]
-    [InlineData("2", "C26MYY")]
+    [InlineData("2", "C26MGL")]
     public void Verify_Coded_CashRegister_Invoice_Missing_Mccqt_Should_Warn(string templateCode, string serialCode)
     {
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
@@ -576,7 +581,7 @@ public class XmlSignatureVerifierTests
     {
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
             templateCode: "1",
-            serialCode: "K26DAB",
+            serialCode: "K26TAB",
             mccqt: null,
             includeCqtSignature: false);
 
@@ -640,7 +645,7 @@ public class XmlSignatureVerifierTests
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
             templateCode: "1",
             serialCode: "C26MAA",
-            mccqt: "M1-26-76AH1-00003000992",
+            mccqt: "M1-26-99ZZ9-00009000992",
             includeCqtSignature: false);
 
         var invoice = _parser.Parse(generated.XmlBytes);
@@ -663,7 +668,7 @@ public class XmlSignatureVerifierTests
         var generated = SignedInvoiceXmlFactory.CreateSignedCashRegisterInvoice(
             templateCode: "1",
             serialCode: "C26TAA",
-            mccqt: "M1-26-76AH1-00003000992",
+            mccqt: "M1-26-99ZZ9-00009000992",
             includeCqtSignature: false);
 
         var invoice = _parser.Parse(generated.XmlBytes);

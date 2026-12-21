@@ -27,7 +27,7 @@ public class MinioFileStorageServiceTests
             NullLogger<MinioFileStorageService>.Instance);
 
         var companyId = Guid.Parse("11111111-2222-3333-4444-555555555555");
-        var payload = Encoding.UTF8.GetBytes("<HDon><TTChung><SHDon>00000913</SHDon></TTChung></HDon>");
+        var payload = Encoding.UTF8.GetBytes("<HDon><TTChung><SHDon>00090913</SHDon></TTChung></HDon>");
         var expectedSha256 = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
         var timestamp = new DateTimeOffset(2026, 11, 27, 8, 0, 0, TimeSpan.Zero);
 

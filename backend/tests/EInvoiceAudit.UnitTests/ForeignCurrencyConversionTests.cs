@@ -10,7 +10,7 @@ namespace EInvoiceAudit.UnitTests;
 
 public class ForeignCurrencyConversionTests
 {
-    private static readonly MathRuleContext OutputContext = new(InvoiceDirection.OUTPUT, 1m, "0100109106", null);
+    private static readonly MathRuleContext OutputContext = new(InvoiceDirection.OUTPUT, 1m, "9900000909", null);
 
     private readonly MathRuleEngine _engine = new();
     private readonly XmlInvoiceParser _parser = new();
@@ -152,7 +152,7 @@ public class ForeignCurrencyConversionTests
             LookupCode: null,
             Mccqt: null,
             QrCodeData: null,
-            Seller: new ParsedParty("0100109106", "SELLER", null, null),
+            Seller: new ParsedParty("9900000909", "SELLER", null, null),
             Buyer: new ParsedParty("0312345678", "BUYER", null, null),
             Items: items ?? new[] { Goods(1, 2m, 500m, 1000m, "10%", 100m) },
             Totals: totals ?? new ParsedTotals(1000m, 100m, 0m, 1100m, null),

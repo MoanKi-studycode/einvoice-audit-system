@@ -23,7 +23,7 @@ namespace EInvoiceAudit.UnitTests;
 public class InvoiceUploadWorkflowTests
 {
     private static readonly byte[] SampleXmlBytes = Encoding.UTF8.GetBytes(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?><HDon><DLHDon Id=\"LK-100\"><TTChung><KHMSHDon>2</KHMSHDon><KHHDon>C26MYY</KHHDon><SHDon>00000913</SHDon></TTChung></DLHDon></HDon>");
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><HDon><DLHDon Id=\"LK-100\"><TTChung><KHMSHDon>2</KHMSHDon><KHHDon>C26MGL</KHHDon><SHDon>00090913</SHDon></TTChung></DLHDon></HDon>");
 
     private static readonly byte[] OldTamperedPdfBytes = Encoding.ASCII.GetBytes("%PDF-1.4\nOLD_TAMPERED_PDF");
     private static readonly byte[] LatestValidPdfBytes = Encoding.ASCII.GetBytes("%PDF-1.4\nLATEST_VALID_PDF");
@@ -56,7 +56,7 @@ public class InvoiceUploadWorkflowTests
         var service = CreateUploadService(db, storage, companyId, userId);
 
         var singleAct = () => service.UploadBatchAsync(
-            new[] { new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes) },
+            new[] { new UploadFileInput("2C26MGL_00090913.xml", SampleXmlBytes) },
             InvoiceDirection.OUTPUT);
 
         var ex = (await singleAct.Should().ThrowAsync<DomainException>()).Which;
@@ -68,7 +68,7 @@ public class InvoiceUploadWorkflowTests
         var batchResponse = await service.UploadBatchAsync(
             new[]
             {
-                new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes),
+                new UploadFileInput("2C26MGL_00090913.xml", SampleXmlBytes),
                 new UploadFileInput("latest.pdf", LatestValidPdfBytes)
             },
             InvoiceDirection.OUTPUT);
@@ -128,7 +128,7 @@ public class InvoiceUploadWorkflowTests
         var uploadService = CreateUploadService(db, storage, companyId, userId, pdfParser, crossChecker);
 
         var uploadResp = await uploadService.UploadBatchAsync(
-            new[] { new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes) },
+            new[] { new UploadFileInput("2C26MGL_00090913.xml", SampleXmlBytes) },
             InvoiceDirection.OUTPUT);
 
         uploadResp.Processed.Should().ContainSingle();
@@ -169,7 +169,7 @@ public class InvoiceUploadWorkflowTests
         var service = CreateUploadService(db, storage, companyId, userId);
 
         var act = () => service.UploadBatchAsync(
-            new[] { new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes) },
+            new[] { new UploadFileInput("2C26MGL_00090913.xml", SampleXmlBytes) },
             InvoiceDirection.OUTPUT);
 
         await act.Should().ThrowAsync<DbUpdateException>();
@@ -235,7 +235,7 @@ public class InvoiceUploadWorkflowTests
         var service = CreateUploadService(db, storage, companyId, userId);
 
         var act = () => service.UploadBatchAsync(
-            new[] { new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes) },
+            new[] { new UploadFileInput("2C26MGL_00090913.xml", SampleXmlBytes) },
             InvoiceDirection.OUTPUT);
 
         await act.Should().ThrowAsync<DbUpdateException>();
@@ -287,17 +287,17 @@ public class InvoiceUploadWorkflowTests
         var existingInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
         AddXmlFile(db, existingInvoice, userId);
 
-        var nextInvoice = BuildParsedInvoice() with { InvoiceNumber = "00000914" };
+        var nextInvoice = BuildParsedInvoice() with { InvoiceNumber = "00090914" };
         var service = CreateUploadService(db, storage, companyId, userId, xmlInvoice: nextInvoice);
 
         var response = await service.UploadBatchAsync(
-            new[] { new UploadFileInput("2C26MYY_00000914.xml", SampleXmlBytes) },
+            new[] { new UploadFileInput("2C26MGL_00090914.xml", SampleXmlBytes) },
             InvoiceDirection.INPUT);
 
         response.Rejected.Should().BeEmpty();
         response.Processed.Should().ContainSingle();
         response.Processed[0].InvoiceId.Should().NotBe(existingInvoice.Id);
-        db.InvoicesList.Select(i => i.InvoiceNumber).Should().BeEquivalentTo(new[] { "00000913", "00000914" });
+        db.InvoicesList.Select(i => i.InvoiceNumber).Should().BeEquivalentTo(new[] { "00090913", "00090914" });
     }
 
     [Fact]
@@ -308,17 +308,17 @@ public class InvoiceUploadWorkflowTests
         var db = CreateSeededDb(companyId);
         var storage = new InMemoryFileStorage();
         var existingInvoice = CreateExistingInvoice(companyId, InvoiceDirection.INPUT, hasXml: true);
-        existingInvoice.InvoiceNumber = "913";
+        existingInvoice.InvoiceNumber = "90913";
         AddXmlFile(db, existingInvoice, userId);
         var service = CreateUploadService(db, storage, companyId, userId);
 
         var act = () => service.UploadBatchAsync(
-            new[] { new UploadFileInput("2C26MYY_00000913.xml", SampleXmlBytes) },
+            new[] { new UploadFileInput("2C26MGL_00090913.xml", SampleXmlBytes) },
             InvoiceDirection.INPUT);
 
         var ex = (await act.Should().ThrowAsync<DuplicateInvoiceException>()).Which;
         ex.InvoiceKey.Should().Be(existingInvoice.GetInvoiceKey());
-        ex.Message.Should().Contain("056169000243|2|C26MYY|913");
+        ex.Message.Should().Contain("099000000243|2|C26MGL|90913");
         db.InvoicesList.Should().ContainSingle();
         storage.Objects.Should().BeEmpty();
     }
@@ -430,7 +430,7 @@ public class InvoiceUploadWorkflowTests
         {
             Id = companyId,
             Name = "HỘ KINH DOANH TEST",
-            TaxCode = "056169000243",
+            TaxCode = "099000000243",
             SettingsJson = "{\"roundingTolerance\":1}"
         });
         return db;
@@ -442,12 +442,12 @@ public class InvoiceUploadWorkflowTests
         CompanyId = companyId,
         Direction = direction,
         TemplateCode = "2",
-        SerialCode = "C26MYY",
-        InvoiceNumber = "00000913",
+        SerialCode = "C26MGL",
+        InvoiceNumber = "00090913",
         IssueDate = new DateOnly(2026, 11, 25),
         LookupCode = "LK-100",
-        SellerTaxCode = "056169000243",
-        SellerName = "HỘ KINH DOANH LẠI THỊ NGỌC LAN",
+        SellerTaxCode = "099000000243",
+        SellerName = "HỘ KINH DOANH MẪU THỊ GIẢ LẬP",
         TotalAmount = 300000m,
         LifecycleStatus = LifecycleStatus.ORIGINAL,
         AuditStatus = hasXml ? AuditStatus.VERIFIED : AuditStatus.PENDING_XML,
@@ -459,16 +459,16 @@ public class InvoiceUploadWorkflowTests
         Version: "2.1.0",
         InvoiceType: "Hóa đơn bán hàng",
         TemplateCode: "2",
-        SerialCode: "C26MYY",
-        InvoiceNumber: "00000913",
+        SerialCode: "C26MGL",
+        InvoiceNumber: "00090913",
         IssueDate: new DateOnly(2026, 11, 25),
         CurrencyCode: "VND",
         ExchangeRate: 1m,
         LookupCode: "LK-100",
-        Mccqt: "M2-26-76AH1-00003000992",
+        Mccqt: "M2-26-99ZZ9-00009000992",
         QrCodeData: null,
-        Seller: new ParsedParty("056169000243", "HỘ KINH DOANH LẠI THỊ NGỌC LAN", null, null),
-        Buyer: new ParsedParty("4200433424", "BUYER", null, null),
+        Seller: new ParsedParty("099000000243", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP", null, null),
+        Buyer: new ParsedParty("9900000202", "BUYER", null, null),
         Items: new[] { new ParsedInvoiceItem(1, 1, "HH1", "Hoa tươi", "Bó", 1m, 300000m, null, 0m, "0%", 0m, 300000m) },
         Totals: new ParsedTotals(300000m, 0m, 0m, 300000m, null),
         RelatedInvoice: null,
@@ -547,14 +547,14 @@ public class InvoiceUploadWorkflowTests
                 HasExtractableText: true,
                 PageCount: 1,
                 RawText: text,
-                SellerTaxCode: "056169000243",
+                SellerTaxCode: "099000000243",
                 TemplateCode: "2",
-                SerialCode: "C26MYY",
-                InvoiceNumber: "00000913",
+                SerialCode: "C26MGL",
+                InvoiceNumber: "00090913",
                 IssueDate: new DateOnly(2026, 11, 25),
                 TotalAmount: isTampered ? 999000m : 300000m,
                 LookupCode: "LK-100",
-                Mccqt: "M2-26-76AH1-00003000992",
+                Mccqt: "M2-26-99ZZ9-00009000992",
                 Notes: Array.Empty<string>());
         }
     }

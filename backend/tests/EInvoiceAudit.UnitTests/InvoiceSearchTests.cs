@@ -12,9 +12,9 @@ public class InvoiceSearchTests
     private static readonly string[] ToneMarks = { "̀", "́", "̉", "̃", "̣" };
 
     [Theory]
-    [InlineData("Ngọc Lan", "ngoc lan")]
-    [InlineData("NGỌC LAN", "ngoc lan")]
-    [InlineData("  ngoc   lan  ", "ngoc lan")]
+    [InlineData("Giả Lập", "gia lap")]
+    [InlineData("GIẢ LẬP", "gia lap")]
+    [InlineData("  gia   lap  ", "gia lap")]
     [InlineData("Điện lực", "dien luc")]
     [InlineData("ĐIỆN LỰC", "dien luc")]
     [InlineData("đông á", "dong a")]
@@ -29,9 +29,9 @@ public class InvoiceSearchTests
     [Fact]
     public void NormalizeTerm_Should_Treat_Decomposed_Input_Like_Composed_Input()
     {
-        var decomposed = "HỘ KINH DOANH LẠI THỊ NGỌC LAN".Normalize(NormalizationForm.FormD);
+        var decomposed = "HỘ KINH DOANH MẪU THỊ GIẢ LẬP".Normalize(NormalizationForm.FormD);
 
-        InvoiceSearch.NormalizeTerm(decomposed).Should().Be("ho kinh doanh lai thi ngoc lan");
+        InvoiceSearch.NormalizeTerm(decomposed).Should().Be("ho kinh doanh mau thi gia lap");
     }
 
     [Theory]

@@ -189,6 +189,6 @@ public sealed class TestProbeController : ControllerBase
     [AllowAnonymous]
     public IActionResult ThrowDuplicate()
     {
-        throw new DuplicateInvoiceException(new InvoiceKey("0312345678", "1", "C26MYY", "00000913"));
+        throw new DuplicateInvoiceException(new InvoiceKey("0312345678", "1", "C26MGL", "00090913"));
     }
 }

@@ -20,7 +20,7 @@ public class MathRuleEngineTests
         decimal? totalVat = 100000m,
         decimal? totalDiscount = 0m,
         decimal? totalAmount = 1100000m,
-        string? sellerTaxCode = "0100109106",
+        string? sellerTaxCode = "9900000909",
         string? buyerTaxCode = "0312345678",
         IReadOnlyList<ParsedInvoiceItem>? items = null,
         ParsedRelatedInvoice? related = null) =>
@@ -64,7 +64,7 @@ public class MathRuleEngineTests
     public void Evaluate_Line_Item_Discrepancy_Should_Fail()
     {
         var invoice = BuildInvoice(qty: 2m, unitPrice: 500000m, lineTotal: 950000m, totalBeforeTax: 950000m, totalVat: 95000m, itemVat: 95000m, totalAmount: 1045000m);
-        var context = new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "0100109106", null);
+        var context = new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "9900000909", null);
 
         var result = _engine.Evaluate(invoice, context);
 
@@ -76,7 +76,7 @@ public class MathRuleEngineTests
     public void Evaluate_Total_Amount_Discrepancy_Exceeding_Tolerance_Should_Fail()
     {
         var invoice = BuildInvoice(totalAmount: 1100005m);
-        var context = new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "0100109106", null);
+        var context = new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "9900000909", null);
 
         var result = _engine.Evaluate(invoice, context);
 
@@ -87,13 +87,13 @@ public class MathRuleEngineTests
     [Fact]
     public void Evaluate_Input_Invoice_With_Wrong_Buyer_TaxCode_Should_Warn_But_Legacy_TaxCode_Should_Pass()
     {
-        var invoice = BuildInvoice(buyerTaxCode: "4201400541");
+        var invoice = BuildInvoice(buyerTaxCode: "9900000101");
 
-        var mismatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.INPUT, 1m, "056169000243", null));
+        var mismatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.INPUT, 1m, "099000000243", null));
         mismatch.Check.Status.Should().Be(AuditCheckStatus.WARNING);
         mismatch.Check.Message.Should().Contain("BUYER_TAX_CODE_MISMATCH");
 
-        var legacyMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.INPUT, 1m, "056169000243", "4201400541"));
+        var legacyMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.INPUT, 1m, "099000000243", "9900000101"));
         legacyMatch.Check.Status.Should().Be(AuditCheckStatus.PASS);
     }
 
@@ -195,22 +195,22 @@ public class MathRuleEngineTests
     [Fact]
     public void Evaluate_Output_Invoice_With_Wrong_Seller_TaxCode_Should_Warn_But_Company_Or_Legacy_TaxCode_Should_Pass()
     {
-        var invoice = BuildInvoice(sellerTaxCode: "4201400541");
+        var invoice = BuildInvoice(sellerTaxCode: "9900000101");
 
-        var mismatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "056169000243", null));
+        var mismatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "099000000243", null));
         mismatch.Check.Status.Should().Be(AuditCheckStatus.WARNING);
         mismatch.Check.Message.Should().Contain("SELLER_TAX_CODE_MISMATCH");
         mismatch.Check.Details!["errorCode"].Should().Be("SELLER_TAX_CODE_MISMATCH");
 
-        var directMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "4201400541", null));
+        var directMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "9900000101", null));
         directMatch.Check.Status.Should().Be(AuditCheckStatus.PASS);
 
         var branchMatch = _engine.Evaluate(
-            BuildInvoice(sellerTaxCode: "4201400541-001"),
-            new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "4201400541", null));
+            BuildInvoice(sellerTaxCode: "9900000101-001"),
+            new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "9900000101", null));
         branchMatch.Check.Status.Should().Be(AuditCheckStatus.PASS);
 
-        var legacyMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "056169000243", "4201400541"));
+        var legacyMatch = _engine.Evaluate(invoice, new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "099000000243", "9900000101"));
         legacyMatch.Check.Status.Should().Be(AuditCheckStatus.PASS);
     }
 
@@ -218,7 +218,7 @@ public class MathRuleEngineTests
     public void Evaluate_Output_Invoice_With_Missing_Seller_TaxCode_Should_Warn()
     {
         var invoice = BuildInvoice(sellerTaxCode: null);
-        var context = new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "056169000243", null);
+        var context = new MathRuleContext(InvoiceDirection.OUTPUT, 1m, "099000000243", null);
 
         var result = _engine.Evaluate(invoice, context);
 

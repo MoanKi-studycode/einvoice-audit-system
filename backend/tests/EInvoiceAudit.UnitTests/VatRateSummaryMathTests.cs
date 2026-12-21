@@ -9,7 +9,7 @@ namespace EInvoiceAudit.UnitTests;
 
 public class VatRateSummaryMathTests
 {
-    private static readonly MathRuleContext OutputContext = new(InvoiceDirection.OUTPUT, 1m, "0100109106", null);
+    private static readonly MathRuleContext OutputContext = new(InvoiceDirection.OUTPUT, 1m, "9900000909", null);
 
     private readonly MathRuleEngine _engine = new();
     private readonly XmlInvoiceParser _parser = new();
@@ -170,7 +170,7 @@ public class VatRateSummaryMathTests
                   <KHMSHDon>1</KHMSHDon><KHHDon>C26TVR</KHHDon><SHDon>00000001</SHDon><NLap>2026-11-26</NLap><DVTTe>VND</DVTTe><TGia>1</TGia>
                 </TTChung>
                 <NDHDon>
-                  <NBan><Ten>SELLER</Ten><MST>0100109106</MST></NBan>
+                  <NBan><Ten>SELLER</Ten><MST>9900000909</MST></NBan>
                   <NMua><Ten>BUYER</Ten><MST>0312345678</MST></NMua>
                   <DSHHDVu>
                     <HHDVu><TChat>1</TChat><STT>1</STT><THHDVu>Hàng 10%</THHDVu><SLuong>1</SLuong><DGia>1000000</DGia><ThTien>1000000</ThTien><TSuat>10%</TSuat><TThue>100000</TThue></HHDVu>
@@ -198,20 +198,24 @@ public class VatRateSummaryMathTests
         result.Check.Details!["violations"].Should().Contain("VAT_RATE_SUMMARY_MISMATCH: TSuat 8%");
     }
 
-    [SampleDataFact("k058_gmts_lanltn-1026-K26DAB66606012.xml")]
+    [SampleDataFact(SampleData.VatXml)]
     public void Real_Viettel_Invoice_With_Rate_Summary_Should_Match()
     {
-        var parsed = _parser.Parse(SampleData.Read("k058_gmts_lanltn-1026-K26DAB66606012.xml"));
+        var xml = SampleData.Read(SampleData.VatXml);
+        var parsed = _parser.Parse(xml);
         parsed.Totals.VatRateSummaries.Should().ContainSingle();
         parsed.Totals.VatRateSummaries![0].VatRate.Should().Be("10%");
-        parsed.Totals.VatRateSummaries[0].TaxableAmount.Should().Be(190000m);
-        parsed.Totals.VatRateSummaries[0].VatAmount.Should().Be(19000m);
+        parsed.Totals.VatRateSummaries[0].TaxableAmount.Should().Be(Amount(xml, "TgTCThue"));
+        parsed.Totals.VatRateSummaries[0].VatAmount.Should().Be(Amount(xml, "TgTThue"));
 
         var result = _engine.Evaluate(parsed, new MathRuleContext(InvoiceDirection.INPUT, 1m, parsed.Buyer.TaxCode, null));
 
         result.Check.Details!["vatRateSummary"].Should().Be("MATCHED");
         result.Check.Details.Should().NotContainKey("violations");
     }
+
+    private static decimal Amount(byte[] xml, string element) =>
+        decimal.Parse(SampleData.XmlValue(xml, "TToan", element)!, System.Globalization.CultureInfo.InvariantCulture);
 
     private static ParsedInvoiceItem Goods(int lineNo, decimal quantity, decimal unitPrice, decimal lineTotal, string? vatRate, decimal? vatAmount) =>
         new(lineNo, 1, $"SP{lineNo}", $"Hàng hóa {lineNo}", "Cái", quantity, unitPrice, null, 0m, vatRate, vatAmount, lineTotal);
@@ -233,7 +237,7 @@ public class VatRateSummaryMathTests
             LookupCode: null,
             Mccqt: null,
             QrCodeData: null,
-            Seller: new ParsedParty("0100109106", "SELLER", null, null),
+            Seller: new ParsedParty("9900000909", "SELLER", null, null),
             Buyer: new ParsedParty("0312345678", "BUYER", null, null),
             Items: items ?? new[] { Goods(1, 2m, 500m, 1000m, "10%", 100m) },
             Totals: totals ?? new ParsedTotals(1000m, 100m, 0m, 1100m, null),
