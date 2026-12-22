@@ -25,6 +25,8 @@ public static class DependencyInjection
         services.AddScoped<IEvidencePackService, EvidencePackService>();
         services.AddScoped<IReconciliationService, ReconciliationService>();
         services.AddScoped<IReportService, ReportService>();
+        services.AddScoped<IReportExportService, ReportExportService>();
+        services.AddScoped<InvoiceLineLoader>();
         services.AddScoped<IAdminService, AdminService>();
         services.AddScoped<ITaxRiskScanner, TaxRiskScanner>();
         services.AddScoped<ITaxRiskRadarService, TaxRiskRadarService>();

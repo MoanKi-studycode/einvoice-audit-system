@@ -7,6 +7,7 @@ public class InvoiceItem : AuditableEntity
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid InvoiceId { get; set; }
     public int LineNo { get; set; }
+    public int? Nature { get; set; }
     public string? ItemCode { get; set; }
     public string ItemName { get; set; } = string.Empty;
     public string? Unit { get; set; }

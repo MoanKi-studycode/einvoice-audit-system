@@ -266,6 +266,7 @@ internal static class InvoiceAuditPersistenceHelper
         {
             InvoiceId = invoiceId,
             LineNo = item.LineNo,
+            Nature = item.Nature,
             ItemCode = Truncate(item.ItemCode, 50),
             ItemName = Truncate(string.IsNullOrWhiteSpace(item.ItemName) ? "(Không tên)" : item.ItemName.Trim(), 500)!,
             Unit = Truncate(item.Unit, 50),

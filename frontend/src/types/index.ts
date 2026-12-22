@@ -463,11 +463,14 @@ export interface TaxRiskRadarResponse {
   thresholds: RiskThresholdsDto;
 }
 
+export type ReportExportFormat = 'STANDARD' | 'VAT_RATE_SUMMARY' | 'LINE_ITEMS';
+
 export interface ReportExportQuery {
   direction?: InvoiceDirection;
   fromDate?: string;
   toDate?: string;
   onlyVerified?: boolean;
+  format?: ReportExportFormat;
 }
 
 export interface StatusBreakdownDto {

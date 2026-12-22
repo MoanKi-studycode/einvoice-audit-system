@@ -17,15 +17,18 @@ public sealed class ReportsController : ControllerBase
     private readonly IReportService _reportService;
     private readonly ITaxRiskRadarService _taxRiskRadarService;
     private readonly IVatEstimateService _vatEstimateService;
+    private readonly IReportExportService _reportExportService;
 
     public ReportsController(
         IReportService reportService,
         ITaxRiskRadarService taxRiskRadarService,
-        IVatEstimateService vatEstimateService)
+        IVatEstimateService vatEstimateService,
+        IReportExportService reportExportService)
     {
         _reportService = reportService;
         _taxRiskRadarService = taxRiskRadarService;
         _vatEstimateService = vatEstimateService;
+        _reportExportService = reportExportService;
     }
 
     [HttpGet("summary")]
@@ -83,15 +86,18 @@ public sealed class ReportsController : ControllerBase
 
     [HttpGet("export-excel")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> ExportExcel(
         [FromQuery] InvoiceDirection? direction,
         [FromQuery] DateOnly? fromDate,
         [FromQuery] DateOnly? toDate,
         [FromQuery] bool onlyVerified = true,
+        [FromQuery] string? format = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await _reportService.ExportExcelAsync(
-            new ReportExportQuery(direction, fromDate, toDate, onlyVerified),
+        var result = await _reportExportService.ExportExcelAsync(
+            new ReportExportQuery(direction, fromDate, toDate, onlyVerified, format),
             cancellationToken);
         return File(result.Content, result.ContentType, result.FileName);
     }

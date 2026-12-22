@@ -497,7 +497,7 @@ public class Phase4ServicesTests
     }
 
     private static ReportService CreateReportService(FakeReportDbContext db, Guid companyId) =>
-        new(db, new FakeReportCurrentUser(companyId), new ClosedXmlReportService(), new DataMaskingService(), null!);
+        new(db, new FakeReportCurrentUser(companyId), new DataMaskingService());
 
     private sealed class FakeReportCurrentUser : ICurrentUser
     {

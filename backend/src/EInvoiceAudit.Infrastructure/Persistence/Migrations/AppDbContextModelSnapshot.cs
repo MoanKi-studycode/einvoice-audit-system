@@ -632,6 +632,10 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("line_total");
 
+                    b.Property<int?>("Nature")
+                        .HasColumnType("integer")
+                        .HasColumnName("nature");
+
                     b.Property<decimal>("Quantity")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("decimal(18,6)")

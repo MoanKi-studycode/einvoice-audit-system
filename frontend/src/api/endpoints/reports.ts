@@ -41,6 +41,7 @@ export const reportsApi = {
       query.fromDate,
       query.toDate,
       query.onlyVerified,
+      query.format,
     );
     const filename = extractFilenameFromContentDisposition(
       response.headers['content-disposition'] as string | undefined,

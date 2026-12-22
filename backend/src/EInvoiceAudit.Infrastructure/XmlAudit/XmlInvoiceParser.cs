@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
+using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Domain.Common;
 using EInvoiceAudit.Domain.Exceptions;
 using static EInvoiceAudit.Infrastructure.XmlAudit.XmlNodeHelpers;
@@ -177,7 +178,7 @@ public sealed partial class XmlInvoiceParser : IXmlInvoiceParser
     private static string? VatRate(XmlNode parent)
     {
         var raw = Text(parent, "TSuat");
-        return MathRuleEngine.TryParseVatRate(raw, out var rate) && rate * 100m > NumericLimits.MaxVatPercent
+        return VatRates.TryParse(raw, out var rate) && rate * 100m > NumericLimits.MaxVatPercent
             ? throw NumericLimits.OutOfRange("<TSuat>")
             : raw;
     }
