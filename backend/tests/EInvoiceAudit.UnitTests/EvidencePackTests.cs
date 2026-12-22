@@ -82,6 +82,34 @@ public class EvidencePackTests
             .Should().OnlyContain(x => x.l.EndBaseLine.X <= x.Width - 40 && x.l.StartBaseLine.Y > 20);
     }
 
+    [Fact]
+    public void A_Section_Heading_Should_Stay_On_The_Page_Of_Its_Table_Header_And_First_Row()
+    {
+        var table = new EvidenceReportTable(
+            new[] { "HEADERMARK", "Tên tệp", "SHA-256" },
+            new[] { 0.2, 0.4, 0.4 },
+            new IReadOnlyList<string>[]
+            {
+                new[] { "ROWMARK", "hoa-don-goc.xml", new string('a', 64) + " " + new string('b', 64) + " " + new string('c', 64) },
+                new[] { "XML", "phu.xml", "d" }
+            });
+
+        for (var filler = 0; filler <= 60; filler++)
+        {
+            var report = new EvidenceReport("Tiêu đề", "Phụ đề", "Chân trang", new[]
+            {
+                new EvidenceReportSection("Mục 3", Array.Empty<EvidenceReportField>(), null,
+                    Enumerable.Range(1, filler).Select(i => $"Dòng {i}").ToList()),
+                new EvidenceReportSection("4. HEADINGMARK", Array.Empty<EvidenceReportField>(), table, Array.Empty<string>())
+            });
+
+            using var document = PdfDocument.Open(new PdfEvidenceReportRenderer().Render(report));
+
+            var page = document.GetPages().Single(p => PageText(p).Contains("HEADINGMARK"));
+            PageText(page).Should().Contain("HEADERMARK", $"filler {filler}").And.Contain("ROWMARK", $"filler {filler}");
+        }
+    }
+
     [Theory]
     [InlineData(null, "file")]
     [InlineData("", "file")]
