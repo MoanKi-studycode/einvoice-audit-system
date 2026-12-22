@@ -1,6 +1,7 @@
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Domain.ValueObjects;
+using EInvoiceAudit.Infrastructure.Persistence;
 using EInvoiceAudit.TestFixtures;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -10,13 +11,17 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace EInvoiceAudit.IntegrationTests;
 
 public class ApiWebApplicationFactory : WebApplicationFactory<Program>
 {
     public const string TestClientIpHeader = "X-Test-Client-IP";
+    public const string SharedSellerTaxCode = "099000000243";
+    public const string SharedSellerName = "HỘ KINH DOANH MẪU THỊ GIẢ LẬP";
 
     private readonly string _trustedCaDirectory = Path.Combine(Path.GetTempPath(), "einvoice-it-ca-" + Guid.NewGuid().ToString("N"));
     private readonly string _trustedCqtCaDirectory = Path.Combine(Path.GetTempPath(), "einvoice-it-cqt-ca-" + Guid.NewGuid().ToString("N"));
@@ -34,7 +39,9 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
             {
                 ["CA_REVOCATION_MODE"] = "NoCheck",
                 ["AUTH_LOGIN_RATE_LIMIT_PER_MINUTE"] = "1000",
-                ["AUTH_REFRESH_RATE_LIMIT_PER_MINUTE"] = "1000"
+                ["AUTH_REFRESH_RATE_LIMIT_PER_MINUTE"] = "1000",
+                ["VIETQR_API_BASE_URL"] = "http://127.0.0.1:9/v2/business",
+                ["VIETQR_TIMEOUT_SECONDS"] = "1"
             };
             foreach (var (key, value) in AdditionalConfiguration())
             {
@@ -57,6 +64,19 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
                 services.AddTransient<IStartupFilter, RollForwardResponseBodyStartupFilter>();
             }
         });
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        using var scope = host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.Database.ExecuteSqlInterpolated($"""
+            INSERT INTO partner_tax_cache (tax_code, legal_name, address, raw_response_json, fetched_at, deleted)
+            VALUES ({SharedSellerTaxCode}, {SharedSellerName}, {"Hà Nội"}, CAST({"{}"} AS jsonb), {DateTimeOffset.UtcNow}, FALSE)
+            ON CONFLICT (tax_code) DO UPDATE SET legal_name = EXCLUDED.legal_name, address = EXCLUDED.address, fetched_at = EXCLUDED.fetched_at, deleted = FALSE
+            """);
+        return host;
     }
 
     protected virtual IReadOnlyDictionary<string, string?> AdditionalConfiguration() =>
