@@ -682,6 +682,83 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.ToTable("invoice_items", (string)null);
                 });
 
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.InvoicePaymentConfirmation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateOnly?>("PaymentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("payment_date");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
+                    b.HasKey("Id")
+                        .HasName("pk_invoice_payment_confirmations");
+
+                    b.HasIndex("InvoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_invoice_payment_confirmations_active")
+                        .HasFilter("deleted = FALSE");
+
+                    b.HasIndex("CompanyId", "InvoiceId")
+                        .HasDatabaseName("ix_invoice_payment_confirmations_company_invoice");
+
+                    b.ToTable("invoice_payment_confirmations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_invoice_payment_confirmations_status", "status IN ('CONFIRMED_NON_CASH', 'CONFIRMED_CASH')");
+                        });
+                });
+
             modelBuilder.Entity("EInvoiceAudit.Domain.Entities.LoginThrottle", b =>
                 {
                     b.Property<string>("ThrottleKey")
@@ -1062,6 +1139,27 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.ClientNoAction)
                         .IsRequired()
                         .HasConstraintName("fk_invoice_items_invoices_invoice_id");
+
+                    b.Navigation("Invoice");
+                });
+
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.InvoicePaymentConfirmation", b =>
+                {
+                    b.HasOne("EInvoiceAudit.Domain.Entities.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_invoice_payment_confirmations_companies_company_id");
+
+                    b.HasOne("EInvoiceAudit.Domain.Entities.Invoice", "Invoice")
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_invoice_payment_confirmations_invoices_invoice_id");
+
+                    b.Navigation("Company");
 
                     b.Navigation("Invoice");
                 });

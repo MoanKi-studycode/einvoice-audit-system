@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Application.Common.Models;
 
@@ -17,6 +18,10 @@ public sealed record CompanySettings(
     public static readonly int[] DefaultCertExpiryAlertDays = { 30, 14, 7 };
 
     public RiskSettings Risk { get; init; } = RiskSettings.Default;
+
+    public VatMethod? VatMethod { get; init; }
+
+    public VatMethod EffectiveVatMethod => VatMethod ?? Domain.Enums.VatMethod.DEDUCTION;
 
     public IReadOnlyList<int> EffectiveCertExpiryAlertDays =>
         CertExpiryAlertDays is { Count: > 0 }
@@ -46,7 +51,8 @@ public sealed record CompanySettings(
                     : DefaultCertExpiryAlertDays,
                 MaskSensitiveFieldsForOwner: raw.MaskSensitiveFieldsForOwner ?? true)
             {
-                Risk = ParseRisk(raw)
+                Risk = ParseRisk(raw),
+                VatMethod = ParseVatMethod(raw.VatMethod)
             };
         }
         catch (JsonException)
@@ -69,7 +75,8 @@ public sealed record CompanySettings(
             replacedAdjustedRatioThresholdPct = Risk.ReplacedAdjustedRatioThresholdPct,
             officeHoursStart = Risk.OfficeHoursStart.ToString(TimeFormat, CultureInfo.InvariantCulture),
             officeHoursEnd = Risk.OfficeHoursEnd.ToString(TimeFormat, CultureInfo.InvariantCulture),
-            offHoursRatioThresholdPct = Risk.OffHoursRatioThresholdPct
+            offHoursRatioThresholdPct = Risk.OffHoursRatioThresholdPct,
+            vatMethod = VatMethod?.ToString()
         };
         return JsonSerializer.Serialize(payload, JsonOptions);
     }
@@ -103,6 +110,17 @@ public sealed record CompanySettings(
         };
     }
 
+    public static VatMethod? TryParseVatMethod(string? value) =>
+        value is not null &&
+        !int.TryParse(value, out _) &&
+        Enum.TryParse<VatMethod>(value, ignoreCase: false, out var method) &&
+        Enum.IsDefined(method)
+            ? method
+            : null;
+
+    private static VatMethod? ParseVatMethod(JsonElement? value) =>
+        value is { ValueKind: JsonValueKind.String } element ? TryParseVatMethod(element.GetString()) : null;
+
     private static decimal PercentOr(decimal? value, decimal fallback) =>
         value is > 0m and <= 100m ? value.Value : fallback;
 
@@ -125,5 +143,6 @@ public sealed record CompanySettings(
         public string? OfficeHoursStart { get; set; }
         public string? OfficeHoursEnd { get; set; }
         public decimal? OffHoursRatioThresholdPct { get; set; }
+        public JsonElement? VatMethod { get; set; }
     }
 }

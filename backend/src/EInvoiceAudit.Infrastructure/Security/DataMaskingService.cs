@@ -15,6 +15,9 @@ public sealed partial class DataMaskingService : IDataMaskingService
     [GeneratedRegex(@"(?<![0-9A-Za-z])\d{12}(?![0-9A-Za-z])(?!\.\d)", RegexOptions.CultureInvariant)]
     private static partial Regex PersonalTaxCodeRegex();
 
+    [GeneratedRegex(@"(?<!\d)\d{8,}(?!\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex LongDigitRunRegex();
+
     public bool ShouldMask(UserRole? role, CompanySettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -62,6 +65,11 @@ public sealed partial class DataMaskingService : IDataMaskingService
         !shouldMask || string.IsNullOrEmpty(text)
             ? text
             : PersonalTaxCodeRegex().Replace(text, match => MaskTaxCode(match.Value, true)!);
+
+    public string? MaskFreeText(string? text, bool shouldMask) =>
+        !shouldMask || string.IsNullOrEmpty(text)
+            ? text
+            : LongDigitRunRegex().Replace(text, match => MaskBankAccount(match.Value, true)!);
 
     public string? MaskDetailsJson(string? detailsJson, bool shouldMask)
     {

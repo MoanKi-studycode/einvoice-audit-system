@@ -11,6 +11,7 @@ public interface IAppDbContext
     DbSet<InvoiceItem> InvoiceItems { get; }
     DbSet<InvoiceFile> InvoiceFiles { get; }
     DbSet<AuditCheck> AuditChecks { get; }
+    DbSet<InvoicePaymentConfirmation> InvoicePaymentConfirmations { get; }
     DbSet<PartnerTaxCache> PartnerTaxCaches { get; }
     DbSet<ReconciliationSession> ReconciliationSessions { get; }
     DbSet<AuditLog> AuditLogs { get; }

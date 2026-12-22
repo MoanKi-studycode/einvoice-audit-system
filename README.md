@@ -66,6 +66,9 @@ Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập k�
   - Quản trị viên chỉnh ngưỡng, giờ làm việc và **ngày nghỉ lễ** ở "Thông tin doanh nghiệp". Danh sách ngày nghỉ ban đầu để trống, cần khai báo để thời hạn ký quanh dịp lễ được tính đúng.
   - Đây là công cụ hỗ trợ rà soát, không phải kết luận vi phạm và không thay thế tư vấn pháp lý hoặc tư vấn thuế.
 
+- **Xác nhận chứng từ thanh toán (hóa đơn mua vào):** ở trang chi tiết hóa đơn, Quản trị viên và Kế toán ghi nhận đã có chứng từ chuyển khoản (bắt buộc mã chứng từ và ngày thanh toán), đã trả tiền mặt, hoặc hủy xác nhận. Màn hình tách riêng "Hình thức ghi trên hóa đơn" và "Xác nhận của kế toán". Mỗi lần đổi đều giữ lịch sử và ghi nhật ký `PAYMENT_CONFIRM`; không đổi kết quả hậu kiểm. Quản lý chỉ xem, số tài khoản/CCCD trong ghi chú được che.
+- **Phương pháp tính thuế GTGT:** Quản trị viên chọn Khấu trừ hoặc Trực tiếp ở "Thông tin doanh nghiệp". Công ty chưa chọn được tạm coi là Khấu trừ và có nhắc nhở.
+
 - **Hồ sơ chứng cứ hậu kiểm (`.zip`):** nút "Xuất hồ sơ chứng cứ" ở trang chi tiết hóa đơn, dành cho Quản trị viên và Kế toán.
   - *Trong gói:* "Biên bản Kết quả Hậu kiểm" dạng PDF, tệp XML/PDF gốc, CRL trong kho lưu trữ và `manifest.json` ghi SHA-256 của từng tệp.
   - *Không chạy lại hậu kiểm:* biên bản chỉ ghi lại kết quả đã lưu. Tệp gốc lệch mã băm lúc tải lên thì hệ thống không xuất gói.

@@ -4,6 +4,7 @@ using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Application.Common.Validation;
 using EInvoiceAudit.Application.DTOs;
+using EInvoiceAudit.Application.Features.PaymentConfirmations;
 using EInvoiceAudit.Domain.Entities;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.Exceptions;
@@ -183,7 +184,7 @@ public sealed class InvoiceService : IInvoiceService
             .FirstOrDefaultAsync(i => i.Id == invoiceId && i.CompanyId == companyId && !i.Deleted, cancellationToken)
             ?? throw new NotFoundException($"Invoice '{invoiceId}' was not found.", "INVOICE_NOT_FOUND");
 
-        return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask);
+        return await ToDetailDtoAsync(invoice, shouldMask, cancellationToken);
     }
 
     public async Task<InvoiceAuditHistoryDto> GetAuditHistoryAsync(Guid invoiceId, CancellationToken cancellationToken = default)
@@ -408,7 +409,7 @@ public sealed class InvoiceService : IInvoiceService
             throw;
         }
 
-        return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask);
+        return await ToDetailDtoAsync(invoice, shouldMask, cancellationToken);
     }
 
     public async Task<InvoiceDetailDto> UpdateManualKeyAsync(
@@ -514,7 +515,7 @@ public sealed class InvoiceService : IInvoiceService
                     return existingOther.AuditStatus;
                 }, cancellationToken);
 
-                return InvoiceAuditPersistenceHelper.MapToDetailDto(existingOther, _dataMaskingService, shouldMask);
+                return await ToDetailDtoAsync(existingOther, shouldMask, cancellationToken);
             }
 
             throw new DuplicateInvoiceException(key);
@@ -564,7 +565,7 @@ public sealed class InvoiceService : IInvoiceService
             _currentUser.IpAddress,
             cancellationToken);
 
-        return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask);
+        return await ToDetailDtoAsync(invoice, shouldMask, cancellationToken);
     }
 
     public async Task<InvoiceDetailDto> RetryChecksAsync(Guid invoiceId, CancellationToken cancellationToken = default)
@@ -637,7 +638,7 @@ public sealed class InvoiceService : IInvoiceService
             return invoice.AuditStatus;
         }, cancellationToken);
 
-        return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask);
+        return await ToDetailDtoAsync(invoice, shouldMask, cancellationToken);
     }
 
     public async Task<SoftDeleteInvoiceResponse> SoftDeleteAsync(
@@ -911,6 +912,16 @@ public sealed class InvoiceService : IInvoiceService
         }
 
         return context;
+    }
+
+    private async Task<InvoiceDetailDto> ToDetailDtoAsync(Invoice invoice, bool shouldMask, CancellationToken cancellationToken)
+    {
+        var confirmation = await PaymentConfirmationReader.GetAsync(
+            _dbContext, invoice.CompanyId, invoice.Id, _dataMaskingService, shouldMask, cancellationToken);
+        return InvoiceAuditPersistenceHelper.MapToDetailDto(invoice, _dataMaskingService, shouldMask) with
+        {
+            PaymentConfirmation = confirmation
+        };
     }
 
     private (Guid CompanyId, Guid UserId) RequireAuthenticatedContext()

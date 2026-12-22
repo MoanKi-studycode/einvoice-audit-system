@@ -523,6 +523,8 @@ public class Phase4ServicesTests
         public DbSet<InvoiceItem> InvoiceItems => new InMemoryDbSet<InvoiceItem>(InvoiceItemsList);
         public DbSet<InvoiceFile> InvoiceFiles => throw new NotImplementedException();
         public DbSet<AuditCheck> AuditChecks => new InMemoryDbSet<AuditCheck>(AuditChecksList);
+        public DbSet<InvoicePaymentConfirmation> InvoicePaymentConfirmations => new InMemoryDbSet<InvoicePaymentConfirmation>(PaymentConfirmationsList);
+        public List<InvoicePaymentConfirmation> PaymentConfirmationsList { get; } = new();
         public DbSet<PartnerTaxCache> PartnerTaxCaches => throw new NotImplementedException();
         public DbSet<ReconciliationSession> ReconciliationSessions => throw new NotImplementedException();
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();

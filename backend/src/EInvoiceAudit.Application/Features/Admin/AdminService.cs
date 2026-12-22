@@ -72,13 +72,15 @@ public sealed class AdminService : IAdminService
             .FirstOrDefaultAsync(c => c.Id == companyId, cancellationToken)
             ?? throw new NotFoundException("Company profile was not found.", "COMPANY_NOT_FOUND");
 
+        var saved = CompanySettings.Parse(company.SettingsJson);
         var settings = new CompanySettings(
             RoundingTolerance: request.Settings.RoundingTolerance,
             PriceSpikeThresholdPct: request.Settings.PriceSpikeThresholdPct,
             CertExpiryAlertDays: request.Settings.CertExpiryAlertDays,
             MaskSensitiveFieldsForOwner: request.Settings.MaskSensitiveFieldsForOwner)
         {
-            Risk = CompanySettings.Parse(company.SettingsJson).Risk
+            Risk = saved.Risk,
+            VatMethod = CompanySettings.TryParseVatMethod(request.Settings.VatMethod) ?? saved.VatMethod
         };
 
         company.Name = request.Name.Trim();
@@ -422,7 +424,9 @@ public sealed class AdminService : IAdminService
                 RoundingTolerance: settings.RoundingTolerance,
                 PriceSpikeThresholdPct: settings.PriceSpikeThresholdPct,
                 CertExpiryAlertDays: settings.EffectiveCertExpiryAlertDays,
-                MaskSensitiveFieldsForOwner: settings.MaskSensitiveFieldsForOwner),
+                MaskSensitiveFieldsForOwner: settings.MaskSensitiveFieldsForOwner,
+                VatMethod: settings.EffectiveVatMethod.ToString(),
+                VatMethodConfigured: settings.VatMethod.HasValue),
             CreatedAt: company.CreatedDate,
             UpdatedAt: company.UpdatedDate ?? company.CreatedDate);
     }

@@ -51,12 +51,15 @@ import {
 import { TableToolbar, filteredEmptyText } from '../../components/TableToolbar';
 import { useAuth } from '../../context/AuthContext';
 import { AuditHistoryCard } from './AuditHistoryCard';
+import { PaymentConfirmationModal } from './PaymentConfirmationModal';
+import { PAYMENT_CONFIRMATION_LABELS } from './paymentConfirmationLabels';
 import type {
   AuditCheckDto,
   InvoiceFileDto,
   InvoiceFileType,
   InvoiceItemDto,
   ManualKeyRequest,
+  PaymentConfirmationDto,
   PaymentMethodKind,
 } from '../../types';
 import { matchesOption, matchesSearch } from '../../utils/tableSearch';
@@ -123,6 +126,24 @@ function renderPaymentMethod(value: string | null, kind: PaymentMethodKind) {
   );
 }
 
+function renderPaymentConfirmation(confirmation: PaymentConfirmationDto | null) {
+  const current = confirmation ?? null;
+  const tag = PAYMENT_CONFIRMATION_LABELS[current?.status ?? 'UNVERIFIED'];
+  return (
+    <Space direction="vertical" size={2}>
+      <Tag color={tag.color}>{tag.label}</Tag>
+      {current?.reference && <Typography.Text>Chứng từ: {current.reference}</Typography.Text>}
+      {current?.paymentDate && <Typography.Text>Ngày thanh toán: {formatDate(current.paymentDate)}</Typography.Text>}
+      {current?.note && <Typography.Text type="secondary">Ghi chú: {current.note}</Typography.Text>}
+      {current?.confirmedAt && (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          Xác nhận bởi {current.confirmedByName ?? 'không rõ'} lúc {formatDateTimeVn(current.confirmedAt)}
+        </Typography.Text>
+      )}
+    </Space>
+  );
+}
+
 export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -132,6 +153,7 @@ export function InvoiceDetailPage() {
   const [manualForm] = Form.useForm<ManualKeyFormValues>();
   const [deleteForm] = Form.useForm<SoftDeleteFormValues>();
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [paymentConfirmationOpen, setPaymentConfirmationOpen] = useState(false);
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
@@ -827,6 +849,13 @@ export function InvoiceDetailPage() {
 
       <AuditHistoryCard invoiceId={invoice.id} />
 
+      <PaymentConfirmationModal
+        open={paymentConfirmationOpen}
+        invoiceIds={[invoice.id]}
+        current={invoice.paymentConfirmation}
+        onClose={() => setPaymentConfirmationOpen(false)}
+      />
+
       {isForeignCurrency && invoice.totalAmountVnd === null && (
         <Alert
           type="warning"
@@ -879,9 +908,21 @@ export function InvoiceDetailPage() {
               ? 'Nguyên tệ × Tỷ giá, làm tròn đến đồng'
               : 'Không cần quy đổi'}
           </Descriptions.Item>
-          <Descriptions.Item label="Hình thức thanh toán" span={3}>
+          <Descriptions.Item label="Hình thức ghi trên hóa đơn" span={invoice.direction === 'INPUT' ? 1 : 3}>
             {renderPaymentMethod(invoice.paymentMethod, invoice.paymentMethodKind)}
           </Descriptions.Item>
+          {invoice.direction === 'INPUT' && (
+            <Descriptions.Item label="Xác nhận của kế toán" span={2}>
+              <Space align="start" wrap>
+                {renderPaymentConfirmation(invoice.paymentConfirmation)}
+                {canWrite && (
+                  <Button size="small" icon={<EditOutlined />} onClick={() => setPaymentConfirmationOpen(true)}>
+                    Cập nhật chứng từ
+                  </Button>
+                )}
+              </Space>
+            </Descriptions.Item>
+          )}
 
           <Descriptions.Item label="Tiền chưa thuế">
             {renderAmountWithVnd(invoice.totalBeforeTax, invoice.totalBeforeTaxVnd)}

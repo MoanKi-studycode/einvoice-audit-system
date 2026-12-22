@@ -19,6 +19,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<InvoiceItem> InvoiceItems => Set<InvoiceItem>();
     public DbSet<InvoiceFile> InvoiceFiles => Set<InvoiceFile>();
     public DbSet<AuditCheck> AuditChecks => Set<AuditCheck>();
+    public DbSet<InvoicePaymentConfirmation> InvoicePaymentConfirmations => Set<InvoicePaymentConfirmation>();
     public DbSet<PartnerTaxCache> PartnerTaxCaches => Set<PartnerTaxCache>();
     public DbSet<ReconciliationSession> ReconciliationSessions => Set<ReconciliationSession>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();

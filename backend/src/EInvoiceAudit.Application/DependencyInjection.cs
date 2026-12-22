@@ -2,6 +2,7 @@ using EInvoiceAudit.Application.Features.Admin;
 using EInvoiceAudit.Application.Features.Auth;
 using EInvoiceAudit.Application.Features.Evidence;
 using EInvoiceAudit.Application.Features.Invoices;
+using EInvoiceAudit.Application.Features.PaymentConfirmations;
 using EInvoiceAudit.Application.Features.Reconciliation;
 using EInvoiceAudit.Application.Features.Reports;
 using EInvoiceAudit.Application.Features.TaxRisk;
@@ -19,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IInvoiceUploadService, InvoiceUploadService>();
         services.AddScoped<IInvoiceService, InvoiceService>();
+        services.AddScoped<IPaymentConfirmationService, PaymentConfirmationService>();
         services.AddScoped<IEvidencePackService, EvidencePackService>();
         services.AddScoped<IReconciliationService, ReconciliationService>();
         services.AddScoped<IReportService, ReportService>();

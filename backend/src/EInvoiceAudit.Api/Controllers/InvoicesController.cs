@@ -4,6 +4,7 @@ using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Evidence;
 using EInvoiceAudit.Application.Features.Invoices;
+using EInvoiceAudit.Application.Features.PaymentConfirmations;
 using EInvoiceAudit.Application.Features.Upload;
 using EInvoiceAudit.Domain.Enums;
 using EInvoiceAudit.Domain.Exceptions;
@@ -20,15 +21,33 @@ public sealed class InvoicesController : ControllerBase
     private readonly IInvoiceUploadService _uploadService;
     private readonly IInvoiceService _invoiceService;
     private readonly IEvidencePackService _evidencePackService;
+    private readonly IPaymentConfirmationService _paymentConfirmationService;
 
     public InvoicesController(
         IInvoiceUploadService uploadService,
         IInvoiceService invoiceService,
-        IEvidencePackService evidencePackService)
+        IEvidencePackService evidencePackService,
+        IPaymentConfirmationService paymentConfirmationService)
     {
         _uploadService = uploadService;
         _invoiceService = invoiceService;
         _evidencePackService = evidencePackService;
+        _paymentConfirmationService = paymentConfirmationService;
+    }
+
+    [HttpPut("payment-confirmations")]
+    [Authorize(Policy = AuthPolicies.RequireAccountantOrAdmin)]
+    [ProducesResponseType(typeof(UpdatePaymentConfirmationsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<UpdatePaymentConfirmationsResponse>> UpdatePaymentConfirmations(
+        [FromBody] UpdatePaymentConfirmationsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var response = await _paymentConfirmationService.UpdateAsync(request, cancellationToken);
+        return Ok(response);
     }
 
     [HttpGet("upload-limits")]
