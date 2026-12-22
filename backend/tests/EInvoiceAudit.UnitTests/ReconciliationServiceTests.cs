@@ -225,6 +225,7 @@ public class ReconciliationServiceTests
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
         public DbSet<EmailSyncConfig> EmailSyncConfigs => throw new NotImplementedException();
         public DbSet<EmailSyncLog> EmailSyncLogs => throw new NotImplementedException();
+        public DbSet<EmailSyncMessage> EmailSyncMessages => throw new NotImplementedException();
 
         public void ClearTracking()
         {

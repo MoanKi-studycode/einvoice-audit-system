@@ -34,8 +34,11 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         services.AddHttpContextAccessor();
-        services.AddScoped<ICurrentUser, HttpCurrentUser>();
+        services.AddScoped<HttpCurrentUser>();
+        services.AddScoped<ICurrentUser>(sp =>
+            sp.GetRequiredService<CurrentUserOverride>().User ?? sp.GetRequiredService<HttpCurrentUser>());
         services.AddHostedService<StartupInitializationService>();
+        services.AddHostedService<EmailSyncWorker>();
         services.Configure<AuthCookieOptions>(options =>
             options.Secure = AuthCookieOptions.ParseSecure(configuration[AuthCookieOptions.SecureConfigurationKey]));
         services.AddHostedService<AuthCookieSecurityStartupCheck>();

@@ -27,6 +27,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<LoginThrottle> LoginThrottles => Set<LoginThrottle>();
     public DbSet<EmailSyncConfig> EmailSyncConfigs => Set<EmailSyncConfig>();
     public DbSet<EmailSyncLog> EmailSyncLogs => Set<EmailSyncLog>();
+    public DbSet<EmailSyncMessage> EmailSyncMessages => Set<EmailSyncMessage>();
 
     public void ClearTracking() => ChangeTracker.Clear();
 

@@ -6,6 +6,8 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Configurations;
 
 public sealed class EmailSyncLogConfiguration : IEntityTypeConfiguration<EmailSyncLog>
 {
+    public const string OpenRunUniqueIndexName = "ux_email_sync_logs_config_open";
+
     public void Configure(EntityTypeBuilder<EmailSyncLog> builder)
     {
         builder.ToTable("email_sync_logs", tableBuilder =>
@@ -13,13 +15,15 @@ public sealed class EmailSyncLogConfiguration : IEntityTypeConfiguration<EmailSy
             tableBuilder.HasCheckConstraint("ck_email_sync_logs_trigger", "trigger IN ('SCHEDULED', 'MANUAL')");
             tableBuilder.HasCheckConstraint(
                 "ck_email_sync_logs_status",
-                "status IN ('RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')");
+                "status IN ('QUEUED', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')");
             tableBuilder.HasCheckConstraint(
                 "ck_email_sync_logs_counters",
-                "messages_scanned >= 0 AND files_imported >= 0 AND files_duplicate >= 0 AND files_rejected >= 0 AND messages_failed >= 0");
+                "messages_scanned >= 0 AND files_imported >= 0 AND files_duplicate >= 0 AND files_rejected >= 0 AND messages_failed >= 0 AND messages_without_attachments >= 0 AND files_ignored >= 0");
         });
 
         builder.HasKey(x => x.Id);
+        builder.Property<uint>("xmin")
+            .IsRowVersion();
         builder.Property(x => x.Id)
             .HasDefaultValueSql("gen_random_uuid()");
 
@@ -52,8 +56,13 @@ public sealed class EmailSyncLogConfiguration : IEntityTypeConfiguration<EmailSy
         builder.HasIndex(x => new { x.CompanyId, x.StartedAt })
             .HasDatabaseName("ix_email_sync_logs_company_started_at");
 
-        builder.HasIndex(x => x.ConfigId)
+        builder.HasIndex(x => x.ConfigId, "ix_email_sync_logs_config_id")
             .HasDatabaseName("ix_email_sync_logs_config_id");
+
+        builder.HasIndex(x => x.ConfigId, OpenRunUniqueIndexName)
+            .IsUnique()
+            .HasDatabaseName(OpenRunUniqueIndexName)
+            .HasFilter("status IN ('QUEUED', 'RUNNING') AND deleted = FALSE");
 
         builder.HasOne(x => x.Company)
             .WithMany()

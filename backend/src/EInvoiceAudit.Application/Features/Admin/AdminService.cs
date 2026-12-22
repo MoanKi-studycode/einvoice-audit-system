@@ -169,7 +169,7 @@ public sealed class AdminService : IAdminService
 
         var users = await _dbContext.Users
             .AsNoTracking()
-            .Where(u => u.CompanyId == companyId)
+            .Where(u => u.CompanyId == companyId && !u.IsSystemAccount)
             .OrderBy(u => u.CreatedDate)
             .ToListAsync(cancellationToken);
 
@@ -229,7 +229,7 @@ public sealed class AdminService : IAdminService
         var (companyId, actorId) = RequireAuthenticatedContext();
 
         var user = await _dbContext.Users
-            .FirstOrDefaultAsync(u => u.Id == userId && u.CompanyId == companyId, cancellationToken)
+            .FirstOrDefaultAsync(u => u.Id == userId && u.CompanyId == companyId && !u.IsSystemAccount, cancellationToken)
             ?? throw new NotFoundException($"User '{userId}' was not found.", "USER_NOT_FOUND");
 
         if (user.Id == actorId)
@@ -316,7 +316,7 @@ public sealed class AdminService : IAdminService
         }
 
         var user = await _dbContext.Users
-            .FirstOrDefaultAsync(u => u.Id == userId && u.CompanyId == companyId, cancellationToken)
+            .FirstOrDefaultAsync(u => u.Id == userId && u.CompanyId == companyId && !u.IsSystemAccount, cancellationToken)
             ?? throw new NotFoundException($"User '{userId}' was not found.", "USER_NOT_FOUND");
 
         user.IsActive = false;

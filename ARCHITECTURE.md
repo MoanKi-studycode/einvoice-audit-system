@@ -125,6 +125,7 @@ CREATE TABLE users (
     full_name VARCHAR(150) NOT NULL,
     role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'ACCOUNTANT', 'OWNER')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    is_system_account BOOLEAN NOT NULL DEFAULT FALSE, -- Issue #109: email sync account, never logs in, hidden from user admin
     session_version INTEGER NOT NULL DEFAULT 0,  -- embedded in JWT claim `sv`; +1 revokes every access/refresh token
     sessions_revoked_at TIMESTAMPTZ,            -- last time all sessions were revoked
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
@@ -368,20 +369,55 @@ CREATE TABLE email_sync_configs (               -- Issue #108; one active row pe
 
 CREATE UNIQUE INDEX ux_email_sync_configs_company_active ON email_sync_configs (company_id) WHERE deleted = FALSE;
 
-CREATE TABLE email_sync_logs (                  -- Issue #108 creates it, Issue #109 writes it
+CREATE TABLE email_sync_logs (                  -- Issue #108 creates it, Issue #109 writes it; one row per run
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     company_id UUID NOT NULL,
     config_id UUID NOT NULL,
     trigger VARCHAR(20) NOT NULL CHECK (trigger IN ('SCHEDULED', 'MANUAL')),
-    status VARCHAR(20) NOT NULL CHECK (status IN ('RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')),
+    status VARCHAR(20) NOT NULL CHECK (status IN ('QUEUED', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')),
     started_at TIMESTAMPTZ NOT NULL,
     finished_at TIMESTAMPTZ,
     messages_scanned INTEGER NOT NULL,
     files_imported INTEGER NOT NULL,
     files_duplicate INTEGER NOT NULL,
     files_rejected INTEGER NOT NULL,
+    files_ignored INTEGER NOT NULL,             -- attachments that are not .xml/.pdf/.zip
     messages_failed INTEGER NOT NULL,
+    messages_without_attachments INTEGER NOT NULL,
     error_code VARCHAR(64),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,                          -- who pressed "Đồng bộ ngay"; NULL for scheduled runs
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
+);                                              -- the PostgreSQL system column xmin is the optimistic concurrency token
+
+CREATE INDEX ix_email_sync_logs_company_started_at ON email_sync_logs (company_id, started_at);
+CREATE INDEX ix_email_sync_logs_config_id ON email_sync_logs (config_id);
+CREATE UNIQUE INDEX ux_email_sync_logs_config_open ON email_sync_logs (config_id)
+    WHERE status IN ('QUEUED', 'RUNNING') AND deleted = FALSE;   -- at most one open run per mailbox
+
+CREATE TABLE email_sync_messages (              -- Issue #109; one row per mailbox message ever processed
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id UUID NOT NULL,
+    config_id UUID NOT NULL,
+    log_id UUID NOT NULL,                       -- run that processed it last
+    folder VARCHAR(200) NOT NULL,
+    uid_validity BIGINT NOT NULL,
+    uid BIGINT NOT NULL,
+    message_id VARCHAR(500),
+    sender VARCHAR(320),                        -- shown to ADMIN/ACCOUNTANT in the history only
+    subject VARCHAR(300),
+    sent_at TIMESTAMPTZ,
+    size_bytes BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('IMPORTED', 'DUPLICATE', 'NO_ATTACHMENTS', 'REJECTED', 'TOO_LARGE', 'FAILED')),
+    attempts INTEGER NOT NULL,
+    error_code VARCHAR(64),
+    files_imported INTEGER NOT NULL,
+    files_duplicate INTEGER NOT NULL,
+    files_rejected INTEGER NOT NULL,
+    files_ignored INTEGER NOT NULL,
+    result_json JSONB,                          -- [{ fileName, outcome, errorCode, invoiceId }]
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_user UUID,
@@ -389,8 +425,9 @@ CREATE TABLE email_sync_logs (                  -- Issue #108 creates it, Issue 
     updated_user UUID
 );
 
-CREATE INDEX ix_email_sync_logs_company_started_at ON email_sync_logs (company_id, started_at);
-CREATE INDEX ix_email_sync_logs_config_id ON email_sync_logs (config_id);
+CREATE UNIQUE INDEX ux_email_sync_messages_key ON email_sync_messages (config_id, folder, uid_validity, uid) WHERE deleted = FALSE;
+CREATE INDEX ix_email_sync_messages_log_id ON email_sync_messages (log_id);
+CREATE INDEX ix_email_sync_messages_message_id ON email_sync_messages (message_id);
 
 CREATE TABLE audit_logs (                       -- exception: append-only, never updated or deleted
     id BIGSERIAL PRIMARY KEY,
@@ -493,7 +530,7 @@ FRONTEND_BIND_ADDRESS=0.0.0.0
 FRONTEND_HOST_PORT=3000
 ```
 
-* `EMAIL_CREDENTIAL_KEY` (base64 of 32 random bytes, `openssl rand -base64 32`) encrypts stored mailbox passwords. Back it up separately from database backups; losing or changing it means every mailbox password has to be entered again. Empty keeps email import unavailable without blocking start-up. `EMAIL_SYNC_ALLOW_PRIVATE_HOSTS`, `EMAIL_SYNC_EXTRA_CA_PATH` and `EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS` tune the connection rules of Issue #108.
+* `EMAIL_CREDENTIAL_KEY` (base64 of 32 random bytes, `openssl rand -base64 32`) encrypts stored mailbox passwords. Back it up separately from database backups; losing or changing it means every mailbox password has to be entered again. Empty keeps email import unavailable without blocking start-up. `EMAIL_SYNC_ALLOW_PRIVATE_HOSTS`, `EMAIL_SYNC_EXTRA_CA_PATH` and `EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS` tune the connection rules of Issue #108. `EMAIL_SYNC_ENABLED` (default `false`) turns on scheduled runs; `EMAIL_SYNC_MAX_MESSAGES_PER_RUN` (200) and `EMAIL_SYNC_MAX_MESSAGE_MB` (25) bound one run (Issue #109).
 * `POSTGRES_PORT` is the port the backend uses inside the Docker network and stays `5432`. `POSTGRES_HOST_PORT` only changes the port published on the host (for example `5433` when a native PostgreSQL already owns `5432`); host-side tools (`dotnet ef`, Integration Tests) then connect with `POSTGRES_HOST=localhost` and `POSTGRES_PORT=$POSTGRES_HOST_PORT`.
 * `CA_REVOCATION_MODE` is `Online` (OCSP/CRL, required in production), `Offline` (cached CRLs only) or `NoCheck` (development only; `CA_CHAIN` is then always `WARNING CA_REVOCATION_NOT_CHECKED`, never `PASS`).
 * Historical revocation (`CA_REVOCATION_MODE=Online`): `X509Chain` on Linux only downloads CRLs from `http://` distribution points, so certificates whose CDP is `https://` only (e.g. NEAC `https://rootca.gov.vn/crl/*.crl` for MISA-CA RS) were always `OfflineRevocation`. When `X509Chain` reports `Revoked`, `RevocationStatusUnknown` or `OfflineRevocation` for a chain element, `HistoricalRevocationChecker` re-checks that element against current revocation data (RFC 5280 §6.3 / RFC 6960): CRLs over `http`/`https` (DER or PEM) whose signature verifies with the issuer key, then OCSP (issuer or delegated `id-kp-OCSPSigning` responder). Evidence counts as `Good` only if it was issued at or after `SigningTime`, or is still current (`nextUpdate` > now); evidence issued after the certificate expired needs `ExpiredCertsOnCRL` / `archiveCutoff`. Revoked at or before `SigningTime` → `FAIL CA_CERT_REVOKED`; revoked after `SigningTime` → `WARNING CA_CERT_REVOKED_AFTER_SIGNING` (`SigningTime` is signer-asserted); no usable evidence → `WARNING CA_REVOCATION_UNKNOWN` (`revocationCheck` is `UNAVAILABLE` when a server could not be reached, `INCONCLUSIVE` when the certificate names no server or the answer is unusable); a certificate that has since expired and can no longer be proven → `WARNING CA_REVOCATION_EVIDENCE_EXPIRED`. CRLs for CA certificates are kept as signed files: every verified one is stored in `CA_CRL_ARCHIVE_PATH` (volume `crl_archive`), and `CA_CRL_PINNED_PATH` (`certs/crl`) holds pinned copies. Archived CRLs are re-verified with the issuer key on use and prove an expired CA `Good` only when one was issued between `SigningTime` and the expiry, or when the archive holds both the last CRL before and the first CRL after the expiry (consecutive `cRLNumber`), because RFC 5280 §3.3 keeps a revoked entry until it has appeared on one scheduled CRL issued after the certificate expired. Each lookup uses `CA_REVOCATION_TIMEOUT_SECONDS`, races IPv4/IPv6 connections and caches CRLs for 15 minutes.
@@ -585,6 +622,10 @@ FRONTEND_HOST_PORT=3000
 | `GET/PUT` | `/api/v1/admin/risk-thresholds` | Radar thresholds, working week, public holidays, office hours (`HH:mm:ss`) | `200 OK` (`ADMIN` only); `400 VALIDATION_ERROR` |
 | `GET/PUT/DELETE` | `/api/v1/admin/email-sync` | Mailbox settings (Issue #108). `PUT` body: `host`, `port`, `username`, `password` (empty keeps the stored one), `folder`, `syncFromDate`, `intervalMinutes`, `isEnabled`. `DELETE` soft-deletes and wipes the encrypted password | `200 OK` with `hasPassword`, `passwordNeedsReentry`, `credentialStoreReady` (never the password or ciphertext); `204` on delete (`ADMIN` only). `400 EMAIL_SYNC_PASSWORD_REQUIRED` (new row, or host/port/username changed without a password), `409 EMAIL_SYNC_PASSWORD_REENTRY_REQUIRED`, `503 EMAIL_CREDENTIAL_KEY_NOT_CONFIGURED`, `404 EMAIL_SYNC_NOT_CONFIGURED` |
 | `POST` | `/api/v1/admin/email-sync/test-connection` | Same connection fields; without a password the stored one is used only for the stored host, port and username | `200 OK` `{ success, errorCode, messageCount }`; `errorCode` is `EMAIL_IMAP_AUTH_FAILED`, `EMAIL_IMAP_CONNECT_FAILED`, `EMAIL_IMAP_CERTIFICATE_INVALID`, `EMAIL_IMAP_FOLDER_NOT_FOUND` or `EMAIL_IMAP_HOST_NOT_ALLOWED` (`ADMIN` only) |
+| `POST` | `/api/v1/email-sync/run` | Queue a manual sync of the company mailbox (Issue #109) | `202 Accepted` `{ logId, status: "QUEUED" }`; `404 EMAIL_SYNC_NOT_CONFIGURED`, `409 EMAIL_SYNC_ALREADY_RUNNING`, `409 EMAIL_SYNC_PASSWORD_REENTRY_REQUIRED`, `503 EMAIL_CREDENTIAL_KEY_NOT_CONFIGURED` (`ADMIN`, `ACCOUNTANT`) |
+| `GET` | `/api/v1/email-sync/status` | Mailbox summary, schedule, `blockedReason` (`NOT_CONFIGURED`, `CREDENTIAL_KEY_NOT_READY`, `PASSWORD_REENTRY_REQUIRED`, `PAUSED_AFTER_AUTH_FAILURE`) and the last run | `200 OK` (`ADMIN`, `ACCOUNTANT`) |
+| `GET` | `/api/v1/email-sync/logs` | Query: `page`, `pageSize` (max 100); newest run first | `200 OK` `{ items, totalCount, page, pageSize }` (`ADMIN`, `ACCOUNTANT`) |
+| `GET` | `/api/v1/email-sync/logs/{id}` | One run with every message it processed (sender, subject, date, size, status, attempts, error code, files with `invoiceId`) | `200 OK`; `404 EMAIL_SYNC_LOG_NOT_FOUND` (`ADMIN`, `ACCOUNTANT`) |
 | `GET/POST/PATCH` | `/api/v1/admin/users` | User CRUD + Role assignment | `200 OK` (`ADMIN` only) |
 | `DELETE` | `/api/v1/admin/users/{id}` | `{ "reason": "..." }` soft-deletes the user (`deleted = true`, `is_active = false`) and revokes all sessions | `204 No Content` (`ADMIN` only) |
 | `GET` | `/api/v1/admin/audit-logs` | Query: `action`, `userId`, `fromDate`, `toDate`, `page` | `200 OK` Paginated immutable logs (`ADMIN` only) |
@@ -596,6 +637,18 @@ FRONTEND_HOST_PORT=3000
 * `MailKitImapMailboxClient` (behind `IImapMailboxClient`): resolves the host, refuses it when any address is loopback, private, CGNAT, link-local, multicast, documentation or reserved (IPv4-mapped, 6to4 and NAT64 forms included) unless `EMAIL_SYNC_ALLOW_PRIVATE_HOSTS=true`, connects a socket to the checked address and then runs `SslOnConnect` with the original host name for SNI and certificate validation. `XOAUTH2` is removed from the offered mechanisms. Connect timeout `EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS` (15 s), command timeout 60 s, one attempt per test.
 * Certificates: any TLS error fails, except that `EMAIL_SYNC_EXTRA_CA_PATH` (PEM, mounted from `certs/mail-ca`) may supply an internal root when the only error is an unknown issuer; the host name must still match.
 * Tests never reach a mail server: integration tests replace `IImapMailboxClient`, and unit tests use loopback sockets.
+
+**Email sync worker (Issue #109).**
+* Flow: `EmailSyncService` (API) or the schedule inserts an `email_sync_logs` row in `QUEUED` and puts its id on `IEmailSyncQueue` (in-process `Channel`). `EmailSyncWorker` (`BackgroundService` in the API) runs one run at a time through `EmailSyncRunner`; every step is wrapped so an exception is logged and the worker keeps running.
+* One run per mailbox: the partial unique index `ux_email_sync_logs_config_open` and a PostgreSQL advisory lock per config (`PostgresEmailSyncLock`, held on its own connection for the whole run). Status changes use `xmin` as concurrency token. At start the worker marks `RUNNING` rows whose lock is free as `INTERRUPTED` and re-queues `QUEUED` rows; a `QUEUED` row older than 5 minutes no longer blocks a new run.
+* IMAP: `IImapMailboxSession` from `MailKitImapMailboxClient.OpenSessionAsync` (same connection rules as Issue #108), folder opened `ReadOnly`, `SEARCH SINCE` the first day, `FETCH UID RFC822.SIZE ENVELOPE`, then the raw message by UID with `BODY.PEEK[]` (no `\Seen` flag) capped at `EMAIL_SYNC_MAX_MESSAGE_MB`. A drop of the connection ends the run as `FAILED` with the IMAP error code; messages already recorded stay recorded.
+* Dedup key: `(config_id, folder, uid_validity, uid)`. Known UIDs are skipped except `FAILED` rows with fewer than 3 attempts. A new `UIDVALIDITY` reads the folder again, and the upload's own SHA-256 and invoice-key checks turn the copies into `DUPLICATE`.
+* `MimeKitAttachmentExtractor`: walks the MIME tree (forwarded `message/rfc822` included) up to depth 10 and 50 invoice files, keeps `.xml/.pdf/.zip` by name or, for unnamed parts, by content type, strips directories and control characters from names and makes repeated names unique. Content is checked later by the normal upload guards, not here.
+* Import: each message is one `IInvoiceUploadService.UploadBatchAsync(files, INPUT)` call in its own DI scope, where `CurrentUserOverride` makes `ICurrentUser` the company's system account. The upload is therefore identical to a manual upload: magic bytes, XXE, Zip Slip / Zip Bomb with `SECURITY_REJECTED` audit, duplicate checks, five-layer post-audit and the audit trail. `DomainException` (4xx) gives `REJECTED` or `DUPLICATE`; other exceptions and `FILE_PROCESSING_FAILED` give `FAILED` and a retry.
+* System account: `EmailSyncSystemAccount.EnsureAsync` creates `email-sync.{companyId}@system.invalid` with `is_active = false`, `is_system_account = true` and a password hash no hasher accepts; it re-locks the row if it was changed. `AuthService` refuses login and refresh for it, `AdminService` leaves it out of list, update and delete.
+* Audit: `EMAIL_SYNC` / `EmailSyncLog` for the queued request and the result of each run (counters and error code), `EMAIL_IMPORT` / `EmailSyncMessage` per message (UID, `Message-ID`, status, counters). Sender, subject and password are never written to `audit_logs`.
+* Schedule (`EmailSyncSchedule`): every minute when `EMAIL_SYNC_ENABLED=true`; a mailbox is due `intervalMinutes` after its last run, doubled for each consecutive `FAILED`/`INTERRUPTED` run (up to 16×); a run that ended with `EMAIL_IMAP_AUTH_FAILED` pauses the schedule until the config is saved again.
+* Tests: integration tests replace `IImapMailboxClient` with an in-memory mailbox (UID, `UIDVALIDITY`, sizes, mid-run disconnects) and run the real worker against PostgreSQL and MinIO; other factories remove the worker so test hosts never pick up each other's runs.
 
 **Excel export formats (Issue #107).** `ReportExportService` builds three workbooks with `ClosedXML`:
 * `STANDARD`: the earlier statement, one row per invoice, unchanged.

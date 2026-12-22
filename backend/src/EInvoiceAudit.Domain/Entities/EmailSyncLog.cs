@@ -19,6 +19,8 @@ public class EmailSyncLog : AuditableEntity
     public int FilesDuplicate { get; set; }
     public int FilesRejected { get; set; }
     public int MessagesFailed { get; set; }
+    public int MessagesWithoutAttachments { get; set; }
+    public int FilesIgnored { get; set; }
     public string? ErrorCode { get; set; }
 
     public Company Company { get; set; } = null!;

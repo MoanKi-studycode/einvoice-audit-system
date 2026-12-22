@@ -383,6 +383,10 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("files_duplicate");
 
+                    b.Property<int>("FilesIgnored")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_ignored");
+
                     b.Property<int>("FilesImported")
                         .HasColumnType("integer")
                         .HasColumnName("files_imported");
@@ -402,6 +406,10 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.Property<int>("MessagesScanned")
                         .HasColumnType("integer")
                         .HasColumnName("messages_scanned");
+
+                    b.Property<int>("MessagesWithoutAttachments")
+                        .HasColumnType("integer")
+                        .HasColumnName("messages_without_attachments");
 
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamptz")
@@ -427,22 +435,174 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("updated_user");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("pk_email_sync_logs");
-
-                    b.HasIndex("ConfigId")
-                        .HasDatabaseName("ix_email_sync_logs_config_id");
 
                     b.HasIndex("CompanyId", "StartedAt")
                         .HasDatabaseName("ix_email_sync_logs_company_started_at");
 
+                    b.HasIndex(new[] { "ConfigId" }, "ix_email_sync_logs_config_id")
+                        .HasDatabaseName("ix_email_sync_logs_config_id");
+
+                    b.HasIndex(new[] { "ConfigId" }, "ux_email_sync_logs_config_open")
+                        .IsUnique()
+                        .HasDatabaseName("ux_email_sync_logs_config_open")
+                        .HasFilter("status IN ('QUEUED', 'RUNNING') AND deleted = FALSE");
+
                     b.ToTable("email_sync_logs", null, t =>
                         {
-                            t.HasCheckConstraint("ck_email_sync_logs_counters", "messages_scanned >= 0 AND files_imported >= 0 AND files_duplicate >= 0 AND files_rejected >= 0 AND messages_failed >= 0");
+                            t.HasCheckConstraint("ck_email_sync_logs_counters", "messages_scanned >= 0 AND files_imported >= 0 AND files_duplicate >= 0 AND files_rejected >= 0 AND messages_failed >= 0 AND messages_without_attachments >= 0 AND files_ignored >= 0");
 
-                            t.HasCheckConstraint("ck_email_sync_logs_status", "status IN ('RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')");
+                            t.HasCheckConstraint("ck_email_sync_logs_status", "status IN ('QUEUED', 'RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')");
 
                             t.HasCheckConstraint("ck_email_sync_logs_trigger", "trigger IN ('SCHEDULED', 'MANUAL')");
+                        });
+                });
+
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.EmailSyncMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("ConfigId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("config_id");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error_code");
+
+                    b.Property<int>("FilesDuplicate")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_duplicate");
+
+                    b.Property<int>("FilesIgnored")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_ignored");
+
+                    b.Property<int>("FilesImported")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_imported");
+
+                    b.Property<int>("FilesRejected")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_rejected");
+
+                    b.Property<string>("Folder")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("folder");
+
+                    b.Property<Guid>("LogId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("log_id");
+
+                    b.Property<string>("MessageId")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("result_json");
+
+                    b.Property<string>("Sender")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("sender");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("sent_at");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("subject");
+
+                    b.Property<long>("Uid")
+                        .HasColumnType("bigint")
+                        .HasColumnName("uid");
+
+                    b.Property<long>("UidValidity")
+                        .HasColumnType("bigint")
+                        .HasColumnName("uid_validity");
+
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_sync_messages");
+
+                    b.HasIndex("CompanyId")
+                        .HasDatabaseName("ix_email_sync_messages_company_id");
+
+                    b.HasIndex("LogId")
+                        .HasDatabaseName("ix_email_sync_messages_log_id");
+
+                    b.HasIndex("MessageId")
+                        .HasDatabaseName("ix_email_sync_messages_message_id");
+
+                    b.HasIndex("ConfigId", "Folder", "UidValidity", "Uid")
+                        .IsUnique()
+                        .HasDatabaseName("ux_email_sync_messages_key")
+                        .HasFilter("deleted = FALSE");
+
+                    b.ToTable("email_sync_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_email_sync_messages_counters", "attempts >= 0 AND files_imported >= 0 AND files_duplicate >= 0 AND files_rejected >= 0 AND files_ignored >= 0 AND size_bytes >= 0");
+
+                            t.HasCheckConstraint("ck_email_sync_messages_status", "status IN ('IMPORTED', 'DUPLICATE', 'NO_ATTACHMENTS', 'REJECTED', 'TOO_LARGE', 'FAILED')");
                         });
                 });
 
@@ -1245,6 +1405,12 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsSystemAccount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_system_account");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("text")
@@ -1334,6 +1500,36 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.Navigation("Company");
 
                     b.Navigation("Config");
+                });
+
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.EmailSyncMessage", b =>
+                {
+                    b.HasOne("EInvoiceAudit.Domain.Entities.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_sync_messages_companies_company_id");
+
+                    b.HasOne("EInvoiceAudit.Domain.Entities.EmailSyncConfig", "Config")
+                        .WithMany()
+                        .HasForeignKey("ConfigId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_sync_messages_email_sync_configs_config_id");
+
+                    b.HasOne("EInvoiceAudit.Domain.Entities.EmailSyncLog", "Log")
+                        .WithMany()
+                        .HasForeignKey("LogId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_sync_messages_email_sync_logs_log_id");
+
+                    b.Navigation("Company");
+
+                    b.Navigation("Config");
+
+                    b.Navigation("Log");
                 });
 
             modelBuilder.Entity("EInvoiceAudit.Domain.Entities.Invoice", b =>

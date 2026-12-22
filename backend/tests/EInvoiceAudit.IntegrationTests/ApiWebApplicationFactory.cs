@@ -1,3 +1,4 @@
+using EInvoiceAudit.Api.Services;
 using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Domain.Exceptions;
 using EInvoiceAudit.Domain.ValueObjects;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,6 +55,15 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
             configBuilder.AddInMemoryCollection(overrides);
         });
 
+        builder.ConfigureTestServices(services =>
+        {
+            if (!RunsEmailSyncWorker)
+            {
+                var worker = services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(EmailSyncWorker));
+                services.Remove(worker);
+            }
+        });
+
         builder.ConfigureServices(services =>
         {
             services.AddControllers()
@@ -78,6 +89,8 @@ public class ApiWebApplicationFactory : WebApplicationFactory<Program>
             """);
         return host;
     }
+
+    protected virtual bool RunsEmailSyncWorker => false;
 
     protected virtual IReadOnlyDictionary<string, string?> AdditionalConfiguration() =>
         new Dictionary<string, string?>();

@@ -20,6 +20,7 @@ import {
   message,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
+import { Link } from 'react-router-dom';
 import { adminApi } from '../../api/endpoints/admin';
 import type {
   EmailSyncConfigDto,
@@ -166,9 +167,12 @@ export function EmailSyncPage() {
           </Space>
         }
         extra={
-          config.updatedAt ? (
-            <Typography.Text type="secondary">Cập nhật lần cuối: {formatDateTimeVn(config.updatedAt)}</Typography.Text>
-          ) : null
+          <Space>
+            {config.updatedAt && (
+              <Typography.Text type="secondary">Cập nhật lần cuối: {formatDateTimeVn(config.updatedAt)}</Typography.Text>
+            )}
+            {config.configured && <Link to="/email-sync">Xem lịch sử đồng bộ</Link>}
+          </Space>
         }
       >
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>

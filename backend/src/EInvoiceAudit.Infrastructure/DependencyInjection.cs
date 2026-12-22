@@ -1,5 +1,6 @@
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Security;
+using EInvoiceAudit.Application.Features.EmailSync;
 using EInvoiceAudit.Infrastructure.Email;
 using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.External;
@@ -165,13 +166,22 @@ public static class DependencyInjection
         {
             Key = configuration["EMAIL_CREDENTIAL_KEY"]
         }));
-        services.AddSingleton(new EmailSyncOptions
+        services.AddSingleton(_ => new EmailSyncOptions
         {
             AllowPrivateHosts = bool.TryParse(configuration["EMAIL_SYNC_ALLOW_PRIVATE_HOSTS"], out var allowPrivateHosts) && allowPrivateHosts,
             ExtraCaPath = configuration["EMAIL_SYNC_EXTRA_CA_PATH"],
             ConnectTimeoutSeconds = int.TryParse(configuration["EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS"], out var connectTimeout) ? connectTimeout : 15
         });
+        services.AddSingleton(_ => new EmailSyncRunOptions
+        {
+            SchedulerEnabled = bool.TryParse(configuration["EMAIL_SYNC_ENABLED"], out var syncEnabled) && syncEnabled,
+            MaxMessagesPerRun = int.TryParse(configuration["EMAIL_SYNC_MAX_MESSAGES_PER_RUN"], out var maxMessages) && maxMessages > 0 ? maxMessages : 200,
+            MaxMessageBytes = (long.TryParse(configuration["EMAIL_SYNC_MAX_MESSAGE_MB"], out var maxMb) && maxMb > 0 ? maxMb : 25) * 1024 * 1024
+        });
         services.AddSingleton<IImapMailboxClient, MailKitImapMailboxClient>();
+        services.AddSingleton<IEmailAttachmentExtractor, MimeKitAttachmentExtractor>();
+        services.AddSingleton<IEmailSyncQueue, ChannelEmailSyncQueue>();
+        services.AddSingleton<IEmailSyncLock>(_ => new PostgresEmailSyncLock(connectionString));
 
         services.AddSingleton<IPdfParser, PdfPigInvoiceExtractor>();
         services.AddSingleton<IPdfXmlCrossChecker, PdfXmlCrossChecker>();
