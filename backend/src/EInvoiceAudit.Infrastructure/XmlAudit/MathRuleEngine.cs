@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
@@ -10,17 +9,9 @@ using EInvoiceAudit.Domain.ValueObjects;
 
 namespace EInvoiceAudit.Infrastructure.XmlAudit;
 
-public sealed partial class MathRuleEngine : IMathRuleEngine
+public sealed class MathRuleEngine : IMathRuleEngine
 {
-    private const int NatureGoods = 1;
-    private const int NaturePromotion = 2;
-    private const int NatureDiscount = 3;
-    private const int NatureNote = 4;
-
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
-    [GeneratedRegex(@"(\d+(?:[.,]\d+)?)\s*%", RegexOptions.CultureInvariant)]
-    private static partial Regex VatRateRegex();
 
     public MathRuleResult Evaluate(ParsedInvoice invoice, MathRuleContext context)
     {
@@ -44,9 +35,9 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
         {
             switch (item.Nature)
             {
-                case NatureNote:
+                case InvoiceLineNature.Note:
                     continue;
-                case NatureDiscount:
+                case InvoiceLineNature.Discount:
                     EvaluateDiscountLine(item, tolerance, violations, ref discountLinesSum, ref itemVatSum, ref anyItemVat, ref vatLineCount);
                     AccumulateRateBucket(
                         rateBuckets,
@@ -61,11 +52,11 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
             goodsSum += lineTotal;
             AccumulateRateBucket(rateBuckets, item.VatRate, lineTotal, item.VatAmount ?? 0m, ref unratedTaxableLines);
 
-            if (item.Nature is NatureGoods or NaturePromotion &&
+            if (item.Nature is InvoiceLineNature.Goods or InvoiceLineNature.Promotion &&
                 item.Quantity is { } quantity &&
                 item.UnitPrice is { } unitPrice &&
                 item.LineTotal is { } declaredLineTotal &&
-                !(item.Nature == NaturePromotion && declaredLineTotal == 0m))
+                !(item.Nature == InvoiceLineNature.Promotion && declaredLineTotal == 0m))
             {
                 var discount = item.DiscountAmount ?? 0m;
                 var expected = quantity * unitPrice - discount;
@@ -82,7 +73,7 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
                 vatLineCount++;
                 itemVatSum += vatAmount;
 
-                if (TryParseVatRate(item.VatRate, out var rate) && item.LineTotal is { } baseAmount)
+                if (VatRates.TryParse(item.VatRate, out var rate) && item.LineTotal is { } baseAmount)
                 {
                     var expectedVat = baseAmount * rate;
                     if (Math.Abs(expectedVat - vatAmount) > tolerance)
@@ -192,30 +183,6 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
             notes);
     }
 
-    public static bool TryParseVatRate(string? vatRate, out decimal rate)
-    {
-        rate = 0m;
-        if (string.IsNullOrWhiteSpace(vatRate))
-        {
-            return false;
-        }
-
-        var match = VatRateRegex().Match(vatRate);
-        if (!match.Success)
-        {
-            return false;
-        }
-
-        var numeric = match.Groups[1].Value.Replace(',', '.');
-        if (!decimal.TryParse(numeric, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var percent))
-        {
-            return false;
-        }
-
-        rate = percent / 100m;
-        return true;
-    }
-
     private static void EvaluateDiscountLine(
         ParsedInvoiceItem item,
         decimal tolerance,
@@ -238,7 +205,7 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
         vatLineCount++;
         itemVatSum -= discountVat;
 
-        if (item.LineTotal.HasValue && TryParseVatRate(item.VatRate, out var rate))
+        if (item.LineTotal.HasValue && VatRates.TryParse(item.VatRate, out var rate))
         {
             var expectedVat = discountBase * rate;
             if (Math.Abs(expectedVat - discountVat) > tolerance)
@@ -256,7 +223,7 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
         decimal vatAmount,
         ref int unratedTaxableLines)
     {
-        var key = NormalizeVatRateKey(vatRate);
+        var key = VatRates.NormalizeKey(vatRate);
         if (key is null)
         {
             if (taxableAmount != 0m || vatAmount != 0m)
@@ -295,7 +262,7 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
         var declaredBuckets = new Dictionary<string, (decimal Taxable, decimal? Vat)>(StringComparer.Ordinal);
         foreach (var summary in summaries)
         {
-            var key = NormalizeVatRateKey(summary.VatRate);
+            var key = VatRates.NormalizeKey(summary.VatRate);
             if (key is null)
             {
                 notes.Add("VAT_RATE_SUMMARY_ENTRY_WITHOUT_RATE");
@@ -327,7 +294,7 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
             var vatMatches = declared.Vat is not { } declaredVat ||
                 Math.Abs(lines.VatAmount - declaredVat) <= vatTolerance ||
                 (netOfInvoiceDiscountAllowed &&
-                 TryParseVatRate(key, out var summaryRate) &&
+                 VatRates.TryParse(key, out var summaryRate) &&
                  Math.Abs(netTaxable * summaryRate - declaredVat) <= vatTolerance);
 
             if (!taxableMatches || !vatMatches)
@@ -342,21 +309,6 @@ public sealed partial class MathRuleEngine : IMathRuleEngine
 
     private static decimal AggregateRoundingTolerance(decimal tolerance, int roundedLineCount) =>
         Math.Max(tolerance, Math.Ceiling(roundedLineCount * 0.5m));
-
-    public static string? NormalizeVatRateKey(string? vatRate)
-    {
-        if (string.IsNullOrWhiteSpace(vatRate))
-        {
-            return null;
-        }
-
-        if (TryParseVatRate(vatRate, out var rate))
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{rate * 100m:0.##}%");
-        }
-
-        return vatRate.Replace(" ", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
-    }
 
     private readonly record struct VatRateBucket(decimal TaxableAmount, decimal VatAmount, int LineCount);
 

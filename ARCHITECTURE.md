@@ -202,6 +202,7 @@ CREATE TABLE invoice_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     invoice_id UUID NOT NULL,                   -- -> invoices.id (application-enforced, no cascade)
     line_no INT NOT NULL,
+    nature INT,                                 -- TChat: 1 goods, 2 promotion, 3 discount, 4 note; NULL for rows saved before Issue #107
     item_code VARCHAR(50),
     item_name VARCHAR(500) NOT NULL,
     unit VARCHAR(50),
@@ -527,12 +528,22 @@ FRONTEND_HOST_PORT=3000
 | `GET` | `/api/v1/reports/summary` | Query: `direction`, `fromDate`, `toDate` | `200 OK` Totals by status, monthly trend, top partners, `priceAnomalies[]`, `expiringCertAlerts[]` |
 | `GET` | `/api/v1/reports/tax-risk-radar` | Query: `direction`, `fromDate`, `toDate`, `severity`, `ruleCode`, `includeInputNumberGaps`, `page`, `pageSize` (1–100) | `200 OK` `kpis`, paged `items[]` with `legalBases[]`, `unevaluated[]`, active thresholds; read-only. `400 INVALID_DATE_RANGE`, `VALIDATION_ERROR`, `INVALID_REQUEST_FORMAT` |
 | `GET` | `/api/v1/reports/vat-estimate` | Query: `year` (2000–2100), `periodType` (`MONTH`/`QUARTER`/`YEAR`), `period` (1–12 or 1–4; none for `YEAR`), `vatCarriedForwardVnd` (≥ 0, not stored), `group` (default `PENDING`), `page`, `pageSize` (1–100). Any role | `200 OK` period, `vatMethod`, `applicable`, VAT per group, `payableVnd` / `creditCarriedForwardVnd`, the "all vouchers supplied" scenario, `groups[]`, `reasonCounts[]`, paged `items[]` of the selected group, `disclaimer`, `dashboardNote`, `limitations[]`, `legalBases[]`. Two queries, whatever the number of invoices | `400 VALIDATION_ERROR` |
-| `GET` | `/api/v1/reports/export-excel` | Query: `direction`, `fromDate`, `toDate`, `onlyVerified=true` | `200 OK` `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| `GET` | `/api/v1/reports/export-excel` | Query: `direction`, `fromDate`, `toDate`, `onlyVerified=true`, `format` (`STANDARD` default, `VAT_RATE_SUMMARY`, `LINE_ITEMS`; exact upper-case names) | `200 OK` `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. `400 VALIDATION_ERROR` for an unknown `format`; `403 REPORT_FORMAT_REQUIRES_UNMASKED_DATA` when the two new formats are asked by a user whose data is masked. `audit_logs` record the format |
 | `GET/PUT` | `/api/v1/admin/company` | Company profile + `settingsJson` | `200 OK` (`ADMIN` only) |
 | `GET/PUT` | `/api/v1/admin/risk-thresholds` | Radar thresholds, working week, public holidays, office hours (`HH:mm:ss`) | `200 OK` (`ADMIN` only); `400 VALIDATION_ERROR` |
 | `GET/POST/PATCH` | `/api/v1/admin/users` | User CRUD + Role assignment | `200 OK` (`ADMIN` only) |
 | `DELETE` | `/api/v1/admin/users/{id}` | `{ "reason": "..." }` soft-deletes the user (`deleted = true`, `is_active = false`) and revokes all sessions | `204 No Content` (`ADMIN` only) |
 | `GET` | `/api/v1/admin/audit-logs` | Query: `action`, `userId`, `fromDate`, `toDate`, `page` | `200 OK` Paginated immutable logs (`ADMIN` only) |
+
+**Excel export formats (Issue #107).** `ReportExportService` builds three workbooks with `ClosedXML`:
+* `STANDARD`: the earlier statement, one row per invoice, unchanged.
+* `VAT_RATE_SUMMARY`, "Bảng kê đối chiếu nội bộ theo thuế suất (hỗ trợ lập tờ khai 01/GTGT trên HTKK)": sheets `BanRa` and `MuaVao`, groups KCT, 0%, 5%, 8%, 10%, KKKNT, other rate and not classified, a subtotal per group and a grand total. An invoice with several rates gives one row per rate. The purchase notes show the payment voucher status (Issue #105) and review warnings. It is an internal listing, not an appendix to file.
+* `LINE_ITEMS`, "Bảng kê chi tiết theo dòng hàng (Flat Accounting Excel)": one flat sheet `ChiTietDongHang`, one header row, no merged cells, no totals, one row per line with the invoice data repeated. It is not the import template of any accounting software.
+* Scope: the two new formats use `WhereCountedInTotals`, so `INVALID` invoices are left out; `STANDARD` keeps listing them without adding them up.
+* Lines: `invoice_items.nature` keeps `TChat` for new uploads. Old rows are not backfilled; when an invoice has a row without `nature`, `InvoiceLineLoader` reads the original XML from MinIO with `IXmlInvoiceParser` (read only, at most 4 files at a time). An invoice without lines, or whose XML cannot be read, goes to "Chưa phân loại được thuế suất" with a note.
+* `VatRateAllocator`: discount lines are subtracted and note lines skipped, as in `MathRuleEngine`; the shared `VatRates` helper (Application) normalises the rate text. One rate takes the invoice totals. Several rates are converted to VND at the invoice rate and the rounding difference goes to the largest group; if the lines do not match the invoice totals within the rounding tolerance, the difference stays in the not-classified group with a warning. Every invoice therefore adds up to its own `total_before_tax_vnd` and `total_vat_vnd`.
+* `LINE_ITEMS` gives discount lines a negative amount and adds a "Chênh lệch so với tổng hóa đơn" row when the lines do not add up to the invoice in VND, so the VND columns add up to the same totals as the two other formats. An invoice without lines gets one "Chưa có dòng hàng" row carrying its totals.
+* Cells: tax codes, serials and numbers are text (leading zeros kept), amounts are numbers, dates are dates. Text starting with `=`, `+`, `-`, `@`, tab or carriage return is stored with the quote prefix so Excel never runs it as a formula.
 
 ## 5. Test Strategy
 

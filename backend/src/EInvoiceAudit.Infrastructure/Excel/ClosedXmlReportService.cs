@@ -195,6 +195,10 @@ public sealed class ClosedXmlReportService : IExcelReportGenerator
         return ms.ToArray();
     }
 
+    public byte[] GenerateVatRateSummary(VatRateSummaryReportData data) => VatRateSummaryWorkbook.Generate(data);
+
+    public byte[] GenerateLineItems(LineItemsReportData data) => LineItemsWorkbook.Generate(data);
+
     private static void WriteWarning(IXLRange range, string message)
     {
         range.Merge();

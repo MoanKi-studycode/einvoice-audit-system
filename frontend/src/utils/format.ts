@@ -89,13 +89,16 @@ export function buildExcelExportFallbackFilename(
   fromDate?: string,
   toDate?: string,
   onlyVerified?: boolean,
+  format?: 'STANDARD' | 'VAT_RATE_SUMMARY' | 'LINE_ITEMS',
 ): string {
+  const prefix =
+    format === 'VAT_RATE_SUMMARY' ? 'BangKeDoiChieuThueSuat' : format === 'LINE_ITEMS' ? 'BangKeChiTietDongHang' : 'BangKeHoaDon';
   const dirPart = direction === 'INPUT' ? 'DauVao' : direction === 'OUTPUT' ? 'DauRa' : 'TatCa';
   const nowVn = dayjs().tz(VN_TIMEZONE);
   const resolvedTo = toDate ? dayjs(toDate) : nowVn;
   const resolvedFrom = fromDate ? dayjs(fromDate) : resolvedTo.subtract(11, 'month').startOf('month');
   const scopePart = onlyVerified ? 'DaXacThuc' : 'TatCaTrangThai';
-  return `BangKeHoaDon_${dirPart}_${resolvedFrom.format('YYYYMMDD')}-${resolvedTo.format('YYYYMMDD')}_${scopePart}_${nowVn.format('YYYYMMDD_HHmm')}.xlsx`;
+  return `${prefix}_${dirPart}_${resolvedFrom.format('YYYYMMDD')}-${resolvedTo.format('YYYYMMDD')}_${scopePart}_${nowVn.format('YYYYMMDD_HHmm')}.xlsx`;
 }
 
 export function extractFilenameFromContentDisposition(

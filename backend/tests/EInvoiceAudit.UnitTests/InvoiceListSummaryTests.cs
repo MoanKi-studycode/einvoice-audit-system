@@ -37,7 +37,7 @@ public class InvoiceListSummaryTests
         var currentUser = new FakeCurrentUser(companyId, userId);
         var masking = new DataMaskingService();
         var invoiceService = CreateInvoiceService(db, currentUser, masking);
-        var reportService = new ReportService(db, currentUser, null!, masking, null!);
+        var reportService = new ReportService(db, currentUser, masking);
 
         var fromDate = new DateOnly(2026, 11, 1);
         var toDate = new DateOnly(2026, 11, 30);
@@ -91,7 +91,7 @@ public class InvoiceListSummaryTests
 
         var list = await CreateInvoiceService(db, currentUser, masking).ListAsync(new InvoiceListQuery(
             Direction: InvoiceDirection.INPUT, Status: null, FromDate: fromDate, ToDate: toDate, Search: null, Page: 1, PageSize: 20));
-        var summary = await new ReportService(db, currentUser, null!, masking, null!).GetSummaryAsync(
+        var summary = await new ReportService(db, currentUser, masking).GetSummaryAsync(
             new ReportSummaryQuery(Direction: InvoiceDirection.INPUT, FromDate: fromDate, ToDate: toDate));
 
         list.TotalCount.Should().Be(4);
@@ -124,7 +124,7 @@ public class InvoiceListSummaryTests
         var currentUser = new FakeCurrentUser(companyId, userId);
         var masking = new DataMaskingService();
         var invoiceService = CreateInvoiceService(db, currentUser, masking);
-        var reportService = new ReportService(db, currentUser, null!, masking, null!);
+        var reportService = new ReportService(db, currentUser, masking);
         var fromDate = new DateOnly(2026, 11, 1);
         var toDate = new DateOnly(2026, 11, 30);
 
@@ -172,7 +172,7 @@ public class InvoiceListSummaryTests
         var currentUser = new FakeCurrentUser(companyId, userId);
         var masking = new DataMaskingService();
         var invoiceService = CreateInvoiceService(db, currentUser, masking);
-        var reportService = new ReportService(db, currentUser, null!, masking, null!);
+        var reportService = new ReportService(db, currentUser, masking);
 
         var fromDate = new DateOnly(2026, 11, 1);
         var toDate = new DateOnly(2026, 11, 30);

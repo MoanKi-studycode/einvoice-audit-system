@@ -1,3 +1,4 @@
+using EInvoiceAudit.Application.Features.Reports;
 using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Application.DTOs;
@@ -11,7 +12,8 @@ public sealed record ReportExportQuery(
     InvoiceDirection? Direction = null,
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
-    bool OnlyVerified = true);
+    bool OnlyVerified = true,
+    string? Format = null);
 
 public sealed record StatusBreakdownDto(
     string Status,
@@ -99,3 +101,57 @@ public sealed record ExcelReportData(
     bool OnlyVerified,
     DateTimeOffset GeneratedAtUtc,
     IReadOnlyList<ExcelReportRow> Rows);
+
+public sealed record VatRateSummaryRow(
+    VatRateGroup Group,
+    string RateLabel,
+    string SerialCode,
+    string InvoiceNumber,
+    DateOnly IssueDate,
+    string PartnerName,
+    string? PartnerTaxCode,
+    decimal? TaxableVnd,
+    decimal? VatVnd,
+    string Note);
+
+public sealed record VatRateSummarySheet(
+    InvoiceDirection Direction,
+    IReadOnlyList<VatRateSummaryRow> Rows);
+
+public sealed record VatRateSummaryReportData(
+    string CompanyName,
+    string CompanyTaxCode,
+    DateOnly FromDate,
+    DateOnly ToDate,
+    bool OnlyVerified,
+    DateTimeOffset GeneratedAtUtc,
+    IReadOnlyList<VatRateSummarySheet> Sheets);
+
+public sealed record LineItemsReportRow(
+    string Direction,
+    string SerialCode,
+    string InvoiceNumber,
+    DateOnly IssueDate,
+    string PartnerName,
+    string? PartnerTaxCode,
+    string AuditStatus,
+    string PaymentConfirmation,
+    string TemplateCode,
+    string CurrencyCode,
+    int? LineNo,
+    string Nature,
+    string ItemName,
+    string? ItemCode,
+    string? Unit,
+    decimal? Quantity,
+    decimal? UnitPrice,
+    decimal? DiscountAmount,
+    decimal? LineTotal,
+    string? VatRate,
+    decimal? VatAmount,
+    decimal? ExchangeRate,
+    decimal? LineTotalVnd,
+    decimal? VatVnd,
+    string Note);
+
+public sealed record LineItemsReportData(IReadOnlyList<LineItemsReportRow> Rows);

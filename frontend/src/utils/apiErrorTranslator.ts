@@ -77,6 +77,8 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
     'Chỉ xác nhận chứng từ thanh toán cho hóa đơn mua vào. Vui lòng bỏ các hóa đơn bán ra khỏi danh sách đã chọn.',
   PAYMENT_DATE_IN_FUTURE:
     'Ngày thanh toán không được sau ngày hôm nay (giờ Việt Nam).',
+  REPORT_FORMAT_REQUIRES_UNMASKED_DATA:
+    'Bảng kê theo thuế suất và bảng kê chi tiết dòng hàng cần mã số thuế đầy đủ. Tài khoản Chủ doanh nghiệp đang bị che dữ liệu nên chỉ xuất được bảng kê tiêu chuẩn.',
   PDF_UNREADABLE:
     'Tệp PDF bị hỏng hoặc không phải là tài liệu PDF thật nên không mở được. Vui lòng lấy lại tệp gốc và tải lên lại.',
   RATE_LIMITED: keepServerDetail,

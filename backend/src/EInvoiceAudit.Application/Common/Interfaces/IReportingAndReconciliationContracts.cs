@@ -15,4 +15,8 @@ public interface IGdtZipXmlParser
 public interface IExcelReportGenerator
 {
     byte[] GenerateInvoiceStatement(ExcelReportData data);
+
+    byte[] GenerateVatRateSummary(VatRateSummaryReportData data);
+
+    byte[] GenerateLineItems(LineItemsReportData data);
 }

@@ -42,9 +42,11 @@ import { reportsApi } from '../../api/endpoints/reports';
 import { MaskedField } from '../../components/MaskedField';
 import { TableToolbar, filteredEmptyText } from '../../components/TableToolbar';
 import { AuditStatusBadge } from '../../components/StatusBadge';
+import { useAuth } from '../../context/AuthContext';
 import type {
   ExpiringCertAlertDto,
   InvoiceDirection,
+  ReportExportFormat,
   StatusBreakdownDto,
   TopPartnerDto,
 } from '../../types';
@@ -54,6 +56,29 @@ import { PriceAnomalyTable } from './PriceAnomalyTable';
 
 const { RangePicker } = DatePicker;
 
+const EXPORT_FORMATS: { value: ReportExportFormat; label: string; description: string; needsUnmaskedData: boolean }[] = [
+  {
+    value: 'STANDARD',
+    label: 'Bảng kê hóa đơn (tiêu chuẩn)',
+    description: 'Mỗi hóa đơn một dòng, có tổng cộng VND như trước đây.',
+    needsUnmaskedData: false,
+  },
+  {
+    value: 'VAT_RATE_SUMMARY',
+    label: 'Bảng kê đối chiếu nội bộ theo thuế suất (hỗ trợ lập tờ khai 01/GTGT trên HTKK)',
+    description:
+      'Hai sheet bán ra và mua vào, chia nhóm KCT, 0%, 5%, 8%, 10%, KKKNT, có dòng cộng từng nhóm. Dùng để đối chiếu khi lập tờ khai, không phải phụ lục nộp kèm. Không gồm hóa đơn không hợp lệ.',
+    needsUnmaskedData: true,
+  },
+  {
+    value: 'LINE_ITEMS',
+    label: 'Bảng kê chi tiết theo dòng hàng (Flat Accounting Excel)',
+    description:
+      'Một sheet phẳng, mỗi dòng hàng một dòng, không gộp ô, không dòng tổng, để tự ánh xạ cột khi nhập vào phần mềm kế toán. Không gồm hóa đơn không hợp lệ.',
+    needsUnmaskedData: true,
+  },
+];
+
 export function DashboardReportPage() {
   const [direction, setDirection] = useState<InvoiceDirection | undefined>(undefined);
   const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null]>([
@@ -61,6 +86,10 @@ export function DashboardReportPage() {
     dayjs(),
   ]);
   const [onlyVerified, setOnlyVerified] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ReportExportFormat>('STANDARD');
+  const { user } = useAuth();
+  const exportFormats = EXPORT_FORMATS.filter((item) => !item.needsUnmaskedData || user?.role !== 'OWNER');
+  const selectedFormat = exportFormats.find((item) => item.value === exportFormat) ?? EXPORT_FORMATS[0];
   const [partnerSearch, setPartnerSearch] = useState('');
 
   const fromDate = dateRange[0]?.format('YYYY-MM-DD');
@@ -72,7 +101,7 @@ export function DashboardReportPage() {
   });
 
   const exportExcelMutation = useMutation({
-    mutationFn: () => reportsApi.exportExcel({ direction, fromDate, toDate, onlyVerified }),
+    mutationFn: () => reportsApi.exportExcel({ direction, fromDate, toDate, onlyVerified, format: selectedFormat.value }),
     onSuccess: ({ blob, filename }) => {
       triggerBlobDownload(blob, filename);
       message.success(`Đã xuất bảng kê Excel (${filename}).`);
@@ -171,6 +200,16 @@ export function DashboardReportPage() {
                   <QuestionCircleOutlined style={{ color: '#8c8c8c' }} />
                 </Space>
               </AntdTooltip>
+              <AntdTooltip title={selectedFormat.description}>
+                <Select<ReportExportFormat>
+                  style={{ width: 320 }}
+                  value={selectedFormat.value}
+                  onChange={setExportFormat}
+                  options={exportFormats.map((item) => ({ value: item.value, label: item.label }))}
+                  popupMatchSelectWidth={false}
+                  aria-label="Định dạng bảng kê Excel"
+                />
+              </AntdTooltip>
               <Button
                 type="primary"
                 icon={<FileExcelOutlined />}
@@ -180,6 +219,9 @@ export function DashboardReportPage() {
                 Xuất bảng kê Excel (.xlsx)
               </Button>
             </Space>
+            <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
+              {selectedFormat.description}
+            </Typography.Paragraph>
           </Col>
         </Row>
       </Card>

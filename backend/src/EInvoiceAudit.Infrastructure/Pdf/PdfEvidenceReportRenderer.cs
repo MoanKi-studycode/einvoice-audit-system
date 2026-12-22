@@ -24,7 +24,7 @@ public sealed class PdfEvidenceReportRenderer : IEvidenceReportRenderer
         layout.Centered(report.Subtitle, 10, bold: false);
         foreach (var section in report.Sections)
         {
-            layout.Heading(section.Heading);
+            layout.Heading(section.Heading, FirstBlockHeight(layout, section));
             foreach (var field in section.Fields)
             {
                 layout.Columns(new[] { field.Label, field.Value }, FieldWeights, boldFirst: false, rule: false);
@@ -57,6 +57,26 @@ public sealed class PdfEvidenceReportRenderer : IEvidenceReportRenderer
         return builder.Build();
     }
 
+    private static double FirstBlockHeight(Layout layout, EvidenceReportSection section)
+    {
+        if (section.Fields.Count > 0)
+        {
+            var field = section.Fields[0];
+            return layout.Height(new[] { field.Label, field.Value }, FieldWeights, boldFirst: false, rule: false);
+        }
+
+        if (section.Table is { Rows.Count: > 0 } table)
+        {
+            return 4 +
+                layout.Height(table.Headers, table.ColumnWeights, boldFirst: true, rule: true) +
+                layout.Height(table.Rows[0], table.ColumnWeights, boldFirst: false, rule: true);
+        }
+
+        return section.Notes.Count > 0
+            ? layout.Height(new[] { section.Notes[0] }, NoteWeights, boldFirst: false, rule: false)
+            : 0;
+    }
+
     private static readonly double[] FieldWeights = { 0.3, 0.7 };
     private static readonly double[] NoteWeights = { 1 };
 
@@ -76,6 +96,8 @@ public sealed class PdfEvidenceReportRenderer : IEvidenceReportRenderer
         private const double BodySize = 9.5;
         private const double LineHeight = 14;
         private const double ColumnGap = 10;
+        private const double HeadingHeight = 18;
+        private const double RuleGap = 5;
 
         private readonly PdfDocumentBuilder _builder;
         private readonly List<PdfPageBuilder> _pages = new();
@@ -107,12 +129,21 @@ public sealed class PdfEvidenceReportRenderer : IEvidenceReportRenderer
             }
         }
 
-        public void Heading(string text)
+        public void Heading(string text, double keepWithNext)
         {
             Space(10);
-            EnsureSpace(3 * LineHeight);
+            EnsureSpace(HeadingHeight + Math.Min(Math.Max(keepWithNext, LineHeight), _page.PageSize.Height / 3));
             _bold.Draw(_page, _bold.Clean(text), 11.5, Margin, _y);
-            _y -= 18;
+            _y -= HeadingHeight;
+        }
+
+        public double Height(IReadOnlyList<string> cells, IReadOnlyList<double> weights, bool boldFirst, bool rule)
+        {
+            var font = boldFirst ? _bold : _regular;
+            var lines = cells
+                .Select((cell, i) => font.Wrap(cell, BodySize, (Width * weights[i]) - ColumnGap).Count)
+                .Max();
+            return (lines * LineHeight) + (rule ? RuleGap : 0);
         }
 
         public void Space(double height) => _y -= height;
@@ -150,7 +181,7 @@ public sealed class PdfEvidenceReportRenderer : IEvidenceReportRenderer
             {
                 _page.SetStrokeColor(190, 190, 190);
                 _page.DrawLine(new PdfPoint(Margin, _y + 9), new PdfPoint(Margin + Width, _y + 9), 0.5);
-                _y -= 5;
+                _y -= RuleGap;
             }
         }
 

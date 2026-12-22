@@ -20,6 +20,8 @@ public sealed class InvoiceItemConfiguration : IEntityTypeConfiguration<InvoiceI
         builder.Property(x => x.LineNo)
             .IsRequired();
 
+        builder.Property(x => x.Nature);
+
         builder.Property(x => x.ItemCode)
             .HasMaxLength(50);
 

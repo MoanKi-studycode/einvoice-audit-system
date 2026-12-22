@@ -17,22 +17,16 @@ public sealed class ReportService : IReportService
 {
     private readonly IAppDbContext _dbContext;
     private readonly ICurrentUser _currentUser;
-    private readonly IExcelReportGenerator _excelReportGenerator;
     private readonly IDataMaskingService _dataMaskingService;
-    private readonly IAuditLogService _auditLogService;
 
     public ReportService(
         IAppDbContext dbContext,
         ICurrentUser currentUser,
-        IExcelReportGenerator excelReportGenerator,
-        IDataMaskingService dataMaskingService,
-        IAuditLogService auditLogService)
+        IDataMaskingService dataMaskingService)
     {
         _dbContext = dbContext;
         _currentUser = currentUser;
-        _excelReportGenerator = excelReportGenerator;
         _dataMaskingService = dataMaskingService;
-        _auditLogService = auditLogService;
     }
 
     public async Task<ReportSummaryResponse> GetSummaryAsync(
@@ -136,104 +130,6 @@ public sealed class ReportService : IReportService
             TopPartners: topPartners,
             PriceAnomalies: priceAnomalies,
             ExpiringCertAlerts: expiringCertAlerts);
-    }
-
-    public async Task<BinaryFileResponse> ExportExcelAsync(
-        ReportExportQuery query,
-        CancellationToken cancellationToken = default)
-    {
-        var (companyId, userId) = RequireAuthenticatedContext();
-        var (company, settings) = await GetCompanyAndSettingsAsync(companyId, cancellationToken);
-        var shouldMask = _dataMaskingService.ShouldMask(_currentUser.Role, settings);
-
-        var (fromDate, toDate) = ReportPeriod.Resolve(query.FromDate, query.ToDate);
-
-        var invoiceQuery = _dbContext.Invoices
-            .AsNoTracking()
-            .WhereLifecycleActive()
-            .Where(i => i.CompanyId == companyId &&
-                        i.IssueDate >= fromDate &&
-                        i.IssueDate <= toDate);
-
-        if (query.Direction.HasValue)
-        {
-            invoiceQuery = invoiceQuery.Where(i => i.Direction == query.Direction.Value);
-        }
-
-        if (query.OnlyVerified)
-        {
-            invoiceQuery = invoiceQuery.Where(i => i.AuditStatus == AuditStatus.VERIFIED);
-        }
-
-        var invoices = await invoiceQuery
-            .OrderBy(i => i.IssueDate)
-            .ThenBy(i => i.InvoiceNumber)
-            .ToListAsync(cancellationToken);
-
-        var rows = invoices.Select((inv, idx) => new ExcelReportRow(
-            Index: idx + 1,
-            Direction: inv.Direction.ToString(),
-            TemplateCode: inv.TemplateCode,
-            SerialCode: inv.SerialCode,
-            InvoiceNumber: inv.InvoiceNumber,
-            IssueDate: inv.IssueDate,
-            SellerTaxCode: _dataMaskingService.MaskTaxCode(inv.SellerTaxCode, shouldMask) ?? inv.SellerTaxCode,
-            SellerName: inv.SellerName,
-            BuyerTaxCode: _dataMaskingService.MaskTaxCode(inv.BuyerTaxCode, shouldMask),
-            BuyerName: inv.BuyerName,
-            Mccqt: inv.Mccqt,
-            CurrencyCode: inv.CurrencyCode,
-            ExchangeRate: inv.ExchangeRate,
-            TotalAmountOriginal: inv.TotalAmount,
-            TotalBeforeTaxVnd: inv.TotalBeforeTaxVnd,
-            TotalDiscountVnd: inv.TotalDiscountVnd,
-            TotalVatVnd: inv.TotalVatVnd,
-            TotalAmountVnd: inv.TotalAmountVnd,
-            LifecycleStatus: inv.LifecycleStatus.ToString(),
-            AuditStatus: inv.AuditStatus.ToString())).ToList();
-
-        var nowUtc = DateTimeOffset.UtcNow;
-        var excelBytes = _excelReportGenerator.GenerateInvoiceStatement(new ExcelReportData(
-            CompanyName: company.Name,
-            CompanyTaxCode: _dataMaskingService.MaskTaxCode(company.TaxCode, shouldMask) ?? company.TaxCode,
-            Direction: query.Direction?.ToString(),
-            FromDate: fromDate,
-            ToDate: toDate,
-            OnlyVerified: query.OnlyVerified,
-            GeneratedAtUtc: nowUtc,
-            Rows: rows));
-
-        var directionSegment = query.Direction switch
-        {
-            InvoiceDirection.INPUT => "DauVao",
-            InvoiceDirection.OUTPUT => "DauRa",
-            _ => "TatCa"
-        };
-        var scopeSegment = query.OnlyVerified ? "DaXacThuc" : "TatCaTrangThai";
-        var nowVn = nowUtc.ToOffset(TimeSpan.FromHours(7));
-        var fileName = $"BangKeHoaDon_{directionSegment}_{fromDate:yyyyMMdd}-{toDate:yyyyMMdd}_{scopeSegment}_{nowVn:yyyyMMdd_HHmm}.xlsx";
-
-        await _auditLogService.WriteAsync(
-            companyId,
-            userId,
-            "DOWNLOAD",
-            "ReportExcel",
-            null,
-            new
-            {
-                direction = query.Direction?.ToString(),
-                fromDate = fromDate.ToString("yyyy-MM-dd"),
-                toDate = toDate.ToString("yyyy-MM-dd"),
-                onlyVerified = query.OnlyVerified,
-                rowCount = rows.Count
-            },
-            _currentUser.IpAddress,
-            cancellationToken);
-
-        return new BinaryFileResponse(
-            excelBytes,
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            fileName);
     }
 
     private async Task<IReadOnlyList<PriceAnomalyDto>> DetectPriceAnomaliesAsync(
