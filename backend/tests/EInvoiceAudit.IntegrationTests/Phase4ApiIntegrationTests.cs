@@ -40,7 +40,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         var samplePdf914 = SyntheticCashRegisterInvoice.Invoice914.Pdf;
 
         var createdInvoiceIds = new List<Guid>();
-        var createdCacheTaxCodes = new List<string>();
 
         try
         {
@@ -75,8 +74,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
 
-            await SeedPartnerTaxCacheAsync("099000000243", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP");
-            createdCacheTaxCodes.Add("099000000243");
 
             var pdfOnlyResp = await PostMultipartUploadAsync(
                 client,
@@ -318,8 +315,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             await CleanupInvoicesAndLogsAsync(
                 createdInvoiceIds,
                 Array.Empty<Guid>(),
-                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId },
-                createdCacheTaxCodes);
+                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId });
 
             if (testCompanyId != Guid.Empty)
             {
@@ -382,7 +378,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 testUserId = user.Id;
             }
 
-            await SeedPartnerTaxCacheAsync("099000000243", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP");
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
 
@@ -472,8 +467,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             await CleanupInvoicesAndLogsAsync(
                 createdInvoiceIds,
                 Array.Empty<Guid>(),
-                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId },
-                new[] { "099000000243" });
+                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId });
 
             if (testCompanyId != Guid.Empty)
             {
@@ -680,7 +674,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
         finally
         {
-            await CleanupInvoicesAndLogsAsync(createdInvoiceIds, createdSessionIds, Array.Empty<Guid>(), Array.Empty<string>());
+            await CleanupInvoicesAndLogsAsync(createdInvoiceIds, createdSessionIds, Array.Empty<Guid>());
         }
     }
 
@@ -883,7 +877,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         }
         finally
         {
-            await CleanupInvoicesAndLogsAsync(createdInvoiceIds, Array.Empty<Guid>(), Array.Empty<Guid>(), Array.Empty<string>());
+            await CleanupInvoicesAndLogsAsync(createdInvoiceIds, Array.Empty<Guid>(), Array.Empty<Guid>());
         }
     }
 
@@ -896,7 +890,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
         Guid testUserId = Guid.Empty;
         var testEmail = $"audit-history-{Guid.NewGuid():N}@local.test";
         var createdInvoiceIds = new List<Guid>();
-        var createdCacheTaxCodes = new List<string>();
 
         try
         {
@@ -929,8 +922,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             }
 
             var adminToken = await LoginAndGetAccessTokenAsync(client, testEmail, "TestPass@123");
-            await SeedPartnerTaxCacheAsync("099000000243", "HỘ KINH DOANH MẪU THỊ GIẢ LẬP");
-            createdCacheTaxCodes.Add("099000000243");
 
             var pairResp = await PostMultipartUploadAsync(
                 client,
@@ -1044,8 +1035,7 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
             await CleanupInvoicesAndLogsAsync(
                 createdInvoiceIds,
                 Array.Empty<Guid>(),
-                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId },
-                createdCacheTaxCodes);
+                testUserId == Guid.Empty ? Array.Empty<Guid>() : new[] { testUserId });
 
             if (testCompanyId != Guid.Empty)
             {
@@ -1191,42 +1181,14 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
                 }
             }
 
-            await CleanupInvoicesAndLogsAsync(createdInvoiceIds, Array.Empty<Guid>(), createdUserIds, Array.Empty<string>());
-        }
-    }
-
-    private async Task SeedPartnerTaxCacheAsync(string taxCode, string legalName)
-    {
-        using var scope = _factory.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var existing = await db.PartnerTaxCaches.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.TaxCode == taxCode);
-        if (existing is null)
-        {
-            db.PartnerTaxCaches.Add(new PartnerTaxCache
-            {
-                TaxCode = taxCode,
-                LegalName = legalName,
-                Address = "Địa chỉ thử nghiệm",
-                RawResponseJson = "{}",
-                FetchedAt = DateTimeOffset.UtcNow
-            });
-            await db.SaveChangesAsync();
-        }
-        else
-        {
-            existing.Deleted = false;
-            existing.LegalName = legalName;
-            existing.Address = "Địa chỉ thử nghiệm";
-            existing.FetchedAt = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
+            await CleanupInvoicesAndLogsAsync(createdInvoiceIds, Array.Empty<Guid>(), createdUserIds);
         }
     }
 
     private async Task CleanupInvoicesAndLogsAsync(
         IReadOnlyCollection<Guid> invoiceIds,
         IReadOnlyCollection<Guid> sessionIds,
-        IReadOnlyCollection<Guid> userIds,
-        IReadOnlyCollection<string> cacheTaxCodes)
+        IReadOnlyCollection<Guid> userIds)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -1262,12 +1224,6 @@ public class Phase4ApiIntegrationTests : IClassFixture<ApiWebApplicationFactory>
 
             var users = await db.Users.Where(u => userIds.Contains(u.Id)).ToListAsync();
             db.Users.RemoveRange(users);
-        }
-
-        if (cacheTaxCodes.Count > 0)
-        {
-            var caches = await db.PartnerTaxCaches.Where(c => cacheTaxCodes.Contains(c.TaxCode)).ToListAsync();
-            db.PartnerTaxCaches.RemoveRange(caches);
         }
 
         await db.SaveChangesAsync();

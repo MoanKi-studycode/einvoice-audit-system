@@ -217,7 +217,7 @@ internal sealed class UploadTestTenant : IAsyncDisposable
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM audit_logs WHERE company_id = {CompanyId} OR user_id = ANY({userIds})");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM revoked_refresh_tokens WHERE user_id = ANY({userIds})");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM users WHERE company_id = {CompanyId}");
-        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM partner_tax_cache WHERE tax_code = ANY({cacheTaxCodes})");
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM partner_tax_cache WHERE tax_code = ANY({cacheTaxCodes}) AND tax_code <> {ApiWebApplicationFactory.SharedSellerTaxCode}");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM companies WHERE id = {CompanyId}");
     }
 }

@@ -330,7 +330,7 @@ export function VatEstimatePage() {
               </Descriptions.Item>
               <Descriptions.Item label="Hóa đơn WARNING đã tính">{data.warningInvoiceCount} tờ, nên rà soát</Descriptions.Item>
               <Descriptions.Item label="Căn cứ" span={2}>
-                <Space wrap size={4}>
+                <Space wrap size={4} split={<Typography.Text type="secondary">;</Typography.Text>}>
                   {data.legalBases.map((basis) => (
                     <a key={`${basis.document}-${basis.provision}`} href={basis.sourceUrl} target="_blank" rel="noopener noreferrer">
                       {basis.provision} {basis.document}
