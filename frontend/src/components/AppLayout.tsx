@@ -3,6 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AuditOutlined,
   BarChartOutlined,
+  CalculatorOutlined,
   CloudUploadOutlined,
   FileTextOutlined,
   HistoryOutlined,
@@ -38,6 +39,11 @@ export function AppLayout() {
         key: '/risk-radar',
         icon: <RadarChartOutlined />,
         label: 'Radar rủi ro thuế',
+      },
+      {
+        key: '/vat-estimate',
+        icon: <CalculatorOutlined />,
+        label: 'Ước tính khấu trừ GTGT',
       },
       {
         key: '/invoices',
@@ -92,6 +98,9 @@ export function AppLayout() {
     const path = location.pathname;
     if (path.startsWith('/risk-radar')) {
       return '/risk-radar';
+    }
+    if (path.startsWith('/vat-estimate')) {
+      return '/vat-estimate';
     }
     if (path.startsWith('/invoices')) {
       return '/invoices';

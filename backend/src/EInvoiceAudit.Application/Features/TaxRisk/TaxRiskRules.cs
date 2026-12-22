@@ -1,7 +1,6 @@
 using System.Globalization;
 using EInvoiceAudit.Application.Common.Calendar;
 using EInvoiceAudit.Application.Common.Models;
-using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Domain.Enums;
 
 namespace EInvoiceAudit.Application.Features.TaxRisk;
@@ -11,20 +10,19 @@ public static class TaxRiskRules
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
     public static IReadOnlyList<RiskFinding> FindCashlessRisks(IEnumerable<RiskInvoice> invoices, RiskSettings settings) =>
-        invoices
-            .Where(invoice => IsCashlessScope(invoice) && invoice.TotalAmountVnd >= settings.CashlessThresholdVnd)
-            .Where(invoice => invoice.PaymentMethodKind != PaymentMethodKind.NON_CASH)
+        CashlessVoucherScope.Resolve(invoices, settings).SingleInvoices
+            .Where(invoice => invoice.PaymentConfirmation != PaymentConfirmationStatus.CONFIRMED_NON_CASH)
+            .Where(invoice => IsConfirmedCash(invoice) || invoice.PaymentMethodKind != PaymentMethodKind.NON_CASH)
             .Select(invoice => BuildCashlessFinding(invoice, settings.CashlessThresholdVnd))
             .ToList();
 
     public static IReadOnlyList<RiskFinding> FindSameDaySplits(IEnumerable<RiskInvoice> invoices, RiskSettings settings) =>
-        invoices
-            .Where(invoice => IsCashlessScope(invoice) && invoice.TotalAmountVnd < settings.CashlessThresholdVnd)
-            .GroupBy(invoice => (Seller: TaxCodeNormalizer.Normalize(invoice.SellerTaxCode), invoice.IssueDate))
-            .Where(group => group.Key.Seller is not null && group.Sum(invoice => invoice.TotalAmountVnd) >= settings.CashlessThresholdVnd)
-            .Select(group => group.Where(invoice => invoice.TotalAmountVnd != 0m).OrderBy(invoice => invoice.InvoiceNumber, StringComparer.Ordinal).ToList())
-            .Where(group => group.Count(invoice => invoice.TotalAmountVnd > 0m) >= 2)
-            .Select(group => BuildSplitFinding(group, settings.CashlessThresholdVnd))
+        CashlessVoucherScope.Resolve(invoices, settings).SameDayGroups
+            .Select(group => (Group: group, Open: group
+                .Where(invoice => invoice.PaymentConfirmation != PaymentConfirmationStatus.CONFIRMED_NON_CASH)
+                .ToList()))
+            .Where(split => split.Open.Count > 0)
+            .Select(split => BuildSplitFinding(split.Group, split.Open, settings.CashlessThresholdVnd))
             .ToList();
 
     public static IReadOnlyList<RiskFinding> FindLateSignings(IEnumerable<RiskInvoice> invoices, RiskSettings settings)
@@ -60,14 +58,21 @@ public static class TaxRiskRules
     public static bool IsSigningDeadlineScope(RiskInvoice invoice) =>
         invoice.IssueDate >= LegalBasisCatalog.Decree70EffectiveFrom;
 
+    private static bool IsConfirmedCash(RiskInvoice invoice) =>
+        invoice.PaymentConfirmation == PaymentConfirmationStatus.CONFIRMED_CASH;
+
+    private static bool IsCash(RiskInvoice invoice) =>
+        IsConfirmedCash(invoice) || invoice.PaymentMethodKind == PaymentMethodKind.CASH;
+
     private static RiskFinding BuildCashlessFinding(RiskInvoice invoice, decimal threshold)
     {
-        var isCash = invoice.PaymentMethodKind == PaymentMethodKind.CASH;
         var amount = invoice.TotalAmountVnd!.Value;
         return CreateFinding(
             RiskRule.TAX_CASHLESS_SINGLE,
-            isCash ? RiskSeverity.HIGH : RiskSeverity.INFO,
-            isCash
+            IsCash(invoice) ? RiskSeverity.HIGH : RiskSeverity.INFO,
+            IsConfirmedCash(invoice)
+                ? $"Hóa đơn {RiskFormat.Money(amount)} được kế toán xác nhận đã trả bằng tiền mặt, trong khi từ {RiskFormat.Money(threshold)} cần chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào."
+                : IsCash(invoice)
                 ? $"Hóa đơn {RiskFormat.Money(amount)} ghi thanh toán bằng tiền mặt, trong khi từ {RiskFormat.Money(threshold)} cần chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào."
                 : $"Hóa đơn {RiskFormat.Money(amount)}, từ ngưỡng {RiskFormat.Money(threshold)}. Chưa xác định được hình thức thanh toán thực tế, cần kiểm tra chứng từ ngân hàng.",
             new[] { invoice },
@@ -76,21 +81,23 @@ public static class TaxRiskRules
             ("paymentMethodKind", invoice.PaymentMethodKind.ToString()));
     }
 
-    private static RiskFinding BuildSplitFinding(IReadOnlyList<RiskInvoice> group, decimal threshold)
+    private static RiskFinding BuildSplitFinding(IReadOnlyList<RiskInvoice> group, IReadOnlyList<RiskInvoice> open, decimal threshold)
     {
         var total = group.Sum(invoice => invoice.TotalAmountVnd!.Value);
-        var kinds = group.Select(invoice => invoice.PaymentMethodKind).ToHashSet();
+        var kinds = open.Select(invoice => IsConfirmedCash(invoice) ? PaymentMethodKind.CASH : invoice.PaymentMethodKind).ToHashSet();
         var severity = kinds.Contains(PaymentMethodKind.CASH)
             ? RiskSeverity.HIGH
             : kinds.Contains(PaymentMethodKind.MIXED) || kinds.Contains(PaymentMethodKind.UNKNOWN)
                 ? RiskSeverity.MEDIUM
                 : RiskSeverity.INFO;
+        var confirmed = group.Count - open.Count;
+        var message = $"{group.Count} hóa đơn của cùng người bán trong ngày {RiskFormat.Date(group[0].IssueDate)}, mỗi tờ dưới {RiskFormat.Money(threshold)} nhưng tổng {RiskFormat.Money(total)}. Cần có chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào.";
 
         return CreateFinding(
             RiskRule.TAX_SPLIT_INVOICE_DAY,
             severity,
-            $"{group.Count} hóa đơn của cùng người bán trong ngày {RiskFormat.Date(group[0].IssueDate)}, mỗi tờ dưới {RiskFormat.Money(threshold)} nhưng tổng {RiskFormat.Money(total)}. Cần có chứng từ thanh toán không dùng tiền mặt để khấu trừ thuế GTGT đầu vào.",
-            group,
+            confirmed == 0 ? message : $"{message} Đã xác nhận chứng từ cho {confirmed} tờ, còn {open.Count} tờ cần kiểm tra.",
+            open,
             ("invoiceCount", group.Count.ToString(CultureInfo.InvariantCulture)),
             ("totalAmountVnd", RiskFormat.Number(total)),
             ("thresholdVnd", RiskFormat.Number(threshold)));

@@ -7,6 +7,7 @@ using EInvoiceAudit.Application.Features.Reconciliation;
 using EInvoiceAudit.Application.Features.Reports;
 using EInvoiceAudit.Application.Features.TaxRisk;
 using EInvoiceAudit.Application.Features.Upload;
+using EInvoiceAudit.Application.Features.VatEstimate;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,6 +28,7 @@ public static class DependencyInjection
         services.AddScoped<IAdminService, AdminService>();
         services.AddScoped<ITaxRiskScanner, TaxRiskScanner>();
         services.AddScoped<ITaxRiskRadarService, TaxRiskRadarService>();
+        services.AddScoped<IVatEstimateService, VatEstimateService>();
         return services;
     }
 }
