@@ -67,6 +67,7 @@ Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập k�
   - Đây là công cụ hỗ trợ rà soát, không phải kết luận vi phạm và không thay thế tư vấn pháp lý hoặc tư vấn thuế.
 
 - **Xác nhận chứng từ thanh toán (hóa đơn mua vào):** ở trang chi tiết hóa đơn, Quản trị viên và Kế toán ghi nhận đã có chứng từ chuyển khoản (bắt buộc mã chứng từ và ngày thanh toán), đã trả tiền mặt, hoặc hủy xác nhận. Màn hình tách riêng "Hình thức ghi trên hóa đơn" và "Xác nhận của kế toán". Mỗi lần đổi đều giữ lịch sử và ghi nhật ký `PAYMENT_CONFIRM`; không đổi kết quả hậu kiểm. Quản lý chỉ xem, số tài khoản/CCCD trong ghi chú được che.
+- **Bảng ước tính khấu trừ GTGT (`/vat-estimate`):** theo tháng, quý hoặc năm, chia hóa đơn thành các nhóm Đủ điều kiện ngay, Đã có chứng từ, Đang treo, Bị loại và Chưa đánh giá được theo Điều 26 Nghị định 181/2025/NĐ-CP. Hiện số thuế ước tính phải nộp hoặc còn được khấu trừ, kèm kịch bản nếu bổ sung đủ chứng từ. Kế toán xác nhận chứng từ cho nhiều hóa đơn ngay trên màn hình; khi đã xác nhận chuyển khoản, Radar bỏ cảnh báo tiền mặt của tờ đó. Hóa đơn chờ XML hoặc chờ kiểm tra thủ công để riêng, nên số liệu có thể khác Dashboard. Đây là bảng hỗ trợ rà soát, không thay thế tờ khai thuế.
 - **Phương pháp tính thuế GTGT:** Quản trị viên chọn Khấu trừ hoặc Trực tiếp ở "Thông tin doanh nghiệp". Công ty chưa chọn được tạm coi là Khấu trừ và có nhắc nhở.
 
 - **Hồ sơ chứng cứ hậu kiểm (`.zip`):** nút "Xuất hồ sơ chứng cứ" ở trang chi tiết hóa đơn, dành cho Quản trị viên và Kế toán.

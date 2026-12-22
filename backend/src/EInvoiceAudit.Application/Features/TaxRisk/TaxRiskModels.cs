@@ -66,6 +66,8 @@ public sealed record RiskInvoice(
 {
     public CancelledSource? CancelledSource { get; init; }
 
+    public PaymentConfirmationStatus PaymentConfirmation { get; init; }
+
     public PaymentMethodKind PaymentMethodKind => PaymentMethodClassifier.Classify(PaymentMethod);
 }
 

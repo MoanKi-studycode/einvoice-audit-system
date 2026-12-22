@@ -164,6 +164,7 @@
 * **Rules:**
   * `TAX_CASHLESS_SINGLE`: `INPUT` invoice of at least `cashlessThresholdVnd`, VAT included. `CASH` → `HIGH`; `MIXED` or `UNKNOWN` → `INFO` ("check the bank document"); `NON_CASH` → nothing.
   * `TAX_SPLIT_INVOICE_DAY`: two or more `INPUT` invoices of one seller on one day, each below the threshold, adding up to at least the threshold. Any `CASH` → `HIGH`; any `MIXED`/`UNKNOWN` → `MEDIUM`; all `NON_CASH` → `INFO`.
+  * **Accountant confirmation (Issue #106):** an invoice confirmed `CONFIRMED_NON_CASH` (Issue #105) gets no cashless warning; in a same-day group it is dropped from the list and the message counts it as confirmed, and the group disappears when every invoice is confirmed. `CONFIRMED_CASH` counts as cash (`HIGH`), even when the invoice says `CK`. Cancelling the confirmation brings the warning back. Which invoices need a voucher is decided by one shared function (`CashlessVoucherScope`) for the radar and the VAT estimate.
   * `TAX_LATE_SIGNING`: the Vietnam date of the trusted signing time is later than the next working day after the issue date (`workingWeek`, `publicHolidays`) → `MEDIUM`. Data sent in a summary table is exempt by law, but the XML does not show it, so the message says so.
   * `TAX_POST_2025_CANCELLED`: `lifecycle_status = CANCELLED`, or `STATUS_MISMATCH_GDT_CANCELLED` in the latest reconciliation session that found the invoice on the GDT side → `MEDIUM`.
 * **Difference from audit layer 2:** `SIGNING_DELAYED` counts calendar days, so an invoice issued on Friday and signed on Monday is `WARNING` there but on time here. Layer 2 measures abnormal delay; this rule applies the legal deadline.
@@ -215,3 +216,24 @@
 * **No side effects:** confirming never changes `audit_status`, never re-runs the audit and never writes to `invoices`.
 * **Invoice detail** shows "Hình thức ghi trên hóa đơn" (from the XML) and "Xác nhận của kế toán" separately. For `OWNER` with masking on, long digit runs (bank accounts, CCCD) in the voucher number and note are masked.
 * **VAT method:** `companies.settings_json.vatMethod` is `DEDUCTION` or `DIRECT`. A company that has not chosen is treated as `DEDUCTION` and the settings page shows a reminder until an ADMIN saves a method. Existing company rows are not rewritten.
+
+#### UC-24: VAT Deduction Estimate per Month / Quarter / Year (Issue #106)
+* **Actor:** every role can view; `ADMIN` and `ACCOUNTANT` can confirm vouchers from the screen (`/vat-estimate`). Partner tax codes and names are masked for `OWNER` on the server.
+* **Not a tax return:** the API and the screen always state that this is a review aid, list what is not covered (supplementary declarations, import VAT, apportionment between taxable and non-taxable activities, VAT reductions by resolution, investment projects, instalment purchases not yet due) and explain why the figures can differ from the Dashboard.
+* **Period:** `year` + `periodType` (`MONTH` 1–12, `QUARTER` 1–4, `YEAR` without `period`) by `issue_date`. Amounts are `total_vat_vnd`; adjustment invoices keep their negative sign. Soft-deleted, `REPLACED` and `CANCELLED` invoices are left out.
+* **Groups (each invoice in exactly one):**
+
+| Group | Rule | Counted |
+| :--- | :--- | :--- |
+| Output | `OUTPUT`, not `INVALID` | Added |
+| Output not valid | `OUTPUT` and `INVALID` | Count only |
+| Eligible now | `INPUT` below the threshold and not in a same-day group | Deducted |
+| Voucher confirmed | Needs a voucher and `CONFIRMED_NON_CASH` | Deducted |
+| Pending | Needs a voucher and not confirmed, even if the invoice says `CK` | Shown apart |
+| Excluded | Needs a voucher and `CONFIRMED_CASH`, or `INVALID` | Shown apart |
+| Not evaluated | No VND amount, `PENDING_XML`, `MANUAL_REVIEW`, or `INPUT` issued before 2025-07-01 | Count only |
+
+* "Needs a voucher" is the radar rule: one invoice at or above `cashlessThresholdVnd`, or a same-day group of one seller. In a group each invoice is judged on its own voucher.
+* **Formula:** difference = output VAT − (eligible + confirmed) − VAT carried forward (optional input, not stored). Above 0: estimated payable; otherwise: credit carried forward. A second figure shows the result if every pending voucher were supplied. `WARNING` invoices are counted, and their number is shown for review.
+* **`DIRECT` companies:** no deduction figures (`applicable: false`) and the screen explains why.
+* **Screen:** period selector, carried-forward input, cards, tabs per group with server-side paging, and batch confirmation of pending invoices with the dialog of UC-23.

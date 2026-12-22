@@ -2,6 +2,7 @@ using EInvoiceAudit.Application.Common.Security;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Application.Features.Reports;
 using EInvoiceAudit.Application.Features.TaxRisk;
+using EInvoiceAudit.Application.Features.VatEstimate;
 using EInvoiceAudit.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,11 +16,16 @@ public sealed class ReportsController : ControllerBase
 {
     private readonly IReportService _reportService;
     private readonly ITaxRiskRadarService _taxRiskRadarService;
+    private readonly IVatEstimateService _vatEstimateService;
 
-    public ReportsController(IReportService reportService, ITaxRiskRadarService taxRiskRadarService)
+    public ReportsController(
+        IReportService reportService,
+        ITaxRiskRadarService taxRiskRadarService,
+        IVatEstimateService vatEstimateService)
     {
         _reportService = reportService;
         _taxRiskRadarService = taxRiskRadarService;
+        _vatEstimateService = vatEstimateService;
     }
 
     [HttpGet("summary")]
@@ -52,6 +58,25 @@ public sealed class ReportsController : ControllerBase
     {
         var response = await _taxRiskRadarService.GetRadarAsync(
             new TaxRiskRadarQuery(direction, fromDate, toDate, severity, ruleCode, includeInputNumberGaps, page, pageSize),
+            cancellationToken);
+        return Ok(response);
+    }
+
+    [HttpGet("vat-estimate")]
+    [ProducesResponseType(typeof(VatEstimateResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<VatEstimateResponse>> GetVatEstimate(
+        [FromQuery] int? year,
+        [FromQuery] VatPeriodType? periodType,
+        [FromQuery] int? period,
+        [FromQuery] decimal? vatCarriedForwardVnd,
+        [FromQuery] VatEstimateGroup? group,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await _vatEstimateService.GetEstimateAsync(
+            new VatEstimateQuery(year, periodType, period, vatCarriedForwardVnd, group, page, pageSize),
             cancellationToken);
         return Ok(response);
     }

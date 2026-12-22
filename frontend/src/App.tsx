@@ -13,6 +13,7 @@ const InvoiceDetailPage = lazy(() => import('./features/invoices/InvoiceDetailPa
 const InvoiceListPage = lazy(() => import('./features/invoices/InvoiceListPage').then((module) => ({ default: module.InvoiceListPage })));
 const ReconciliationPage = lazy(() => import('./features/reconciliation/ReconciliationPage').then((module) => ({ default: module.ReconciliationPage })));
 const DashboardReportPage = lazy(() => import('./features/reports/DashboardReportPage').then((module) => ({ default: module.DashboardReportPage })));
+const VatEstimatePage = lazy(() => import('./features/reports/VatEstimatePage').then((module) => ({ default: module.VatEstimatePage })));
 const TaxRiskRadarPage = lazy(() => import('./features/reports/TaxRiskRadarPage').then((module) => ({ default: module.TaxRiskRadarPage })));
 const UploadDropzonePage = lazy(() => import('./features/upload/UploadDropzonePage').then((module) => ({ default: module.UploadDropzonePage })));
 
@@ -40,6 +41,7 @@ export function App() {
             <Route path="/" element={<Navigate to="/reports" replace />} />
             <Route path="/reports" element={<DashboardReportPage />} />
             <Route path="/risk-radar" element={<TaxRiskRadarPage />} />
+            <Route path="/vat-estimate" element={<VatEstimatePage />} />
             <Route path="/invoices" element={<InvoiceListPage />} />
             <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
 

@@ -153,7 +153,7 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
             .Where(group => group.InvoiceIds.Count > 0)
             .ToList();
 
-    private static IQueryable<RiskInvoice> Project(IQueryable<Invoice> invoices) =>
+    private IQueryable<RiskInvoice> Project(IQueryable<Invoice> invoices) =>
         invoices
             .OrderBy(invoice => invoice.IssueDate)
             .ThenBy(invoice => invoice.InvoiceNumber)
@@ -171,5 +171,11 @@ public sealed class TaxRiskScanner : ITaxRiskScanner
                 invoice.SellerName,
                 invoice.TotalAmountVnd,
                 invoice.LifecycleStatus,
-                invoice.AuditStatus));
+                invoice.AuditStatus)
+            {
+                PaymentConfirmation = _dbContext.InvoicePaymentConfirmations
+                    .Where(confirmation => !confirmation.Deleted && confirmation.InvoiceId == invoice.Id)
+                    .Select(confirmation => (PaymentConfirmationStatus?)confirmation.Status)
+                    .FirstOrDefault() ?? PaymentConfirmationStatus.UNVERIFIED
+            });
 }

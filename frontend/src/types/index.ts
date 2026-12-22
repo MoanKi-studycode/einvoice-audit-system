@@ -643,3 +643,106 @@ export interface AuditLogListResponse {
   page: number;
   pageSize: number;
 }
+
+export type VatPeriodType = 'MONTH' | 'QUARTER' | 'YEAR';
+
+export type VatEstimateGroup =
+  | 'OUTPUT'
+  | 'OUTPUT_EXCLUDED'
+  | 'ELIGIBLE'
+  | 'CONFIRMED'
+  | 'PENDING'
+  | 'EXCLUDED'
+  | 'UNEVALUATED';
+
+export type VatEstimateReason =
+  | 'OUTPUT'
+  | 'INVALID'
+  | 'BELOW_THRESHOLD'
+  | 'SINGLE_OVER_THRESHOLD'
+  | 'SAME_DAY_GROUP'
+  | 'CASH_CONFIRMED'
+  | 'PENDING_XML'
+  | 'MANUAL_REVIEW'
+  | 'AMOUNT_NOT_CONVERTED'
+  | 'BEFORE_DECREE_181';
+
+export interface VatEstimateQuery {
+  year: number;
+  periodType: VatPeriodType;
+  period?: number;
+  vatCarriedForwardVnd?: number;
+  group?: VatEstimateGroup;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface VatEstimateGroupDto {
+  group: VatEstimateGroup;
+  count: number;
+  vatVnd: number;
+  amountVnd: number;
+}
+
+export interface VatEstimateReasonCountDto {
+  group: VatEstimateGroup;
+  reason: VatEstimateReason;
+  direction: InvoiceDirection;
+  count: number;
+}
+
+export interface VatEstimateInvoiceDto {
+  id: string;
+  direction: InvoiceDirection;
+  templateCode: string;
+  serialCode: string;
+  invoiceNumber: string;
+  issueDate: string;
+  partnerName: string | null;
+  partnerTaxCode: string | null;
+  totalAmountVnd: number | null;
+  totalVatVnd: number | null;
+  auditStatus: AuditStatus;
+  paymentMethod: string | null;
+  paymentConfirmationStatus: PaymentConfirmationStatus;
+  group: VatEstimateGroup;
+  reason: VatEstimateReason;
+}
+
+export interface VatEstimateResponse {
+  year: number;
+  periodType: VatPeriodType;
+  period: number | null;
+  fromDate: string;
+  toDate: string;
+  vatMethod: VatMethod;
+  vatMethodConfigured: boolean;
+  applicable: boolean;
+  cashlessThresholdVnd: number;
+  outputVatVnd: number;
+  eligibleVatVnd: number;
+  confirmedVatVnd: number;
+  pendingVatVnd: number;
+  excludedVatVnd: number;
+  carriedForwardVnd: number;
+  deductibleVatVnd: number | null;
+  differenceVnd: number | null;
+  payableVnd: number | null;
+  creditCarriedForwardVnd: number | null;
+  scenarioDifferenceVnd: number | null;
+  scenarioPayableVnd: number | null;
+  scenarioCreditCarriedForwardVnd: number | null;
+  warningInvoiceCount: number;
+  groups: VatEstimateGroupDto[];
+  reasonCounts: VatEstimateReasonCountDto[];
+  selectedGroup: VatEstimateGroup;
+  items: VatEstimateInvoiceDto[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  disclaimer: string;
+  dashboardNote: string;
+  notApplicableReason: string | null;
+  limitations: string[];
+  legalBases: LegalBasisDto[];
+}
