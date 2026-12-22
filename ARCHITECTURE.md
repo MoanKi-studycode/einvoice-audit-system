@@ -346,6 +346,52 @@ CREATE TABLE login_throttles (                  -- exception: security counters,
 
 CREATE INDEX ix_login_throttles_updated_at ON login_throttles (updated_at);
 
+CREATE TABLE email_sync_configs (               -- Issue #108; one active row per company
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id UUID NOT NULL,
+    host VARCHAR(253) NOT NULL,                 -- lower-case, no scheme
+    port INTEGER NOT NULL DEFAULT 993 CHECK (port BETWEEN 1 AND 65535),
+    username VARCHAR(320) NOT NULL,
+    password_ciphertext TEXT,                   -- 'v1.' + base64(nonce 12 | tag 16 | AES-256-GCM ciphertext); NULL after delete
+    password_key_id VARCHAR(64),                -- 'k1-' + first 16 hex of SHA-256(key); NULL together with the ciphertext
+    folder VARCHAR(200) NOT NULL DEFAULT 'INBOX',
+    sync_from_date DATE NOT NULL,
+    interval_minutes INTEGER NOT NULL DEFAULT 30 CHECK (interval_minutes BETWEEN 5 AND 1440),
+    is_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID,
+    CONSTRAINT ck_email_sync_configs_password_key CHECK ((password_ciphertext IS NULL) = (password_key_id IS NULL))
+);
+
+CREATE UNIQUE INDEX ux_email_sync_configs_company_active ON email_sync_configs (company_id) WHERE deleted = FALSE;
+
+CREATE TABLE email_sync_logs (                  -- Issue #108 creates it, Issue #109 writes it
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id UUID NOT NULL,
+    config_id UUID NOT NULL,
+    trigger VARCHAR(20) NOT NULL CHECK (trigger IN ('SCHEDULED', 'MANUAL')),
+    status VARCHAR(20) NOT NULL CHECK (status IN ('RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')),
+    started_at TIMESTAMPTZ NOT NULL,
+    finished_at TIMESTAMPTZ,
+    messages_scanned INTEGER NOT NULL,
+    files_imported INTEGER NOT NULL,
+    files_duplicate INTEGER NOT NULL,
+    files_rejected INTEGER NOT NULL,
+    messages_failed INTEGER NOT NULL,
+    error_code VARCHAR(64),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
+);
+
+CREATE INDEX ix_email_sync_logs_company_started_at ON email_sync_logs (company_id, started_at);
+CREATE INDEX ix_email_sync_logs_config_id ON email_sync_logs (config_id);
+
 CREATE TABLE audit_logs (                       -- exception: append-only, never updated or deleted
     id BIGSERIAL PRIMARY KEY,
     company_id UUID NOT NULL,
@@ -412,6 +458,11 @@ SEED_ADMIN_PASSWORD=ChangeMe@123
 VIETQR_API_BASE_URL=https://api.vietqr.io/v2/business
 VIETQR_TIMEOUT_SECONDS=5
 
+EMAIL_CREDENTIAL_KEY=
+EMAIL_SYNC_ALLOW_PRIVATE_HOSTS=false
+EMAIL_SYNC_EXTRA_CA_PATH=
+EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS=15
+
 VN_CA_CERTS_PATH=/app/certs/vn-ca
 CQT_CA_CERTS_PATH=/app/certs/cqt-ca
 CQT_SIGNER_NAMES=Tổng cục Thuế;Cục Thuế
@@ -442,6 +493,7 @@ FRONTEND_BIND_ADDRESS=0.0.0.0
 FRONTEND_HOST_PORT=3000
 ```
 
+* `EMAIL_CREDENTIAL_KEY` (base64 of 32 random bytes, `openssl rand -base64 32`) encrypts stored mailbox passwords. Back it up separately from database backups; losing or changing it means every mailbox password has to be entered again. Empty keeps email import unavailable without blocking start-up. `EMAIL_SYNC_ALLOW_PRIVATE_HOSTS`, `EMAIL_SYNC_EXTRA_CA_PATH` and `EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS` tune the connection rules of Issue #108.
 * `POSTGRES_PORT` is the port the backend uses inside the Docker network and stays `5432`. `POSTGRES_HOST_PORT` only changes the port published on the host (for example `5433` when a native PostgreSQL already owns `5432`); host-side tools (`dotnet ef`, Integration Tests) then connect with `POSTGRES_HOST=localhost` and `POSTGRES_PORT=$POSTGRES_HOST_PORT`.
 * `CA_REVOCATION_MODE` is `Online` (OCSP/CRL, required in production), `Offline` (cached CRLs only) or `NoCheck` (development only; `CA_CHAIN` is then always `WARNING CA_REVOCATION_NOT_CHECKED`, never `PASS`).
 * Historical revocation (`CA_REVOCATION_MODE=Online`): `X509Chain` on Linux only downloads CRLs from `http://` distribution points, so certificates whose CDP is `https://` only (e.g. NEAC `https://rootca.gov.vn/crl/*.crl` for MISA-CA RS) were always `OfflineRevocation`. When `X509Chain` reports `Revoked`, `RevocationStatusUnknown` or `OfflineRevocation` for a chain element, `HistoricalRevocationChecker` re-checks that element against current revocation data (RFC 5280 §6.3 / RFC 6960): CRLs over `http`/`https` (DER or PEM) whose signature verifies with the issuer key, then OCSP (issuer or delegated `id-kp-OCSPSigning` responder). Evidence counts as `Good` only if it was issued at or after `SigningTime`, or is still current (`nextUpdate` > now); evidence issued after the certificate expired needs `ExpiredCertsOnCRL` / `archiveCutoff`. Revoked at or before `SigningTime` → `FAIL CA_CERT_REVOKED`; revoked after `SigningTime` → `WARNING CA_CERT_REVOKED_AFTER_SIGNING` (`SigningTime` is signer-asserted); no usable evidence → `WARNING CA_REVOCATION_UNKNOWN` (`revocationCheck` is `UNAVAILABLE` when a server could not be reached, `INCONCLUSIVE` when the certificate names no server or the answer is unusable); a certificate that has since expired and can no longer be proven → `WARNING CA_REVOCATION_EVIDENCE_EXPIRED`. CRLs for CA certificates are kept as signed files: every verified one is stored in `CA_CRL_ARCHIVE_PATH` (volume `crl_archive`), and `CA_CRL_PINNED_PATH` (`certs/crl`) holds pinned copies. Archived CRLs are re-verified with the issuer key on use and prove an expired CA `Good` only when one was issued between `SigningTime` and the expiry, or when the archive holds both the last CRL before and the first CRL after the expiry (consecutive `cRLNumber`), because RFC 5280 §3.3 keeps a revoked entry until it has appeared on one scheduled CRL issued after the certificate expired. Each lookup uses `CA_REVOCATION_TIMEOUT_SECONDS`, races IPv4/IPv6 connections and caches CRLs for 15 minutes.
@@ -531,9 +583,19 @@ FRONTEND_HOST_PORT=3000
 | `GET` | `/api/v1/reports/export-excel` | Query: `direction`, `fromDate`, `toDate`, `onlyVerified=true`, `format` (`STANDARD` default, `VAT_RATE_SUMMARY`, `LINE_ITEMS`; exact upper-case names) | `200 OK` `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`. `400 VALIDATION_ERROR` for an unknown `format`; `403 REPORT_FORMAT_REQUIRES_UNMASKED_DATA` when the two new formats are asked by a user whose data is masked. `audit_logs` record the format |
 | `GET/PUT` | `/api/v1/admin/company` | Company profile + `settingsJson` | `200 OK` (`ADMIN` only) |
 | `GET/PUT` | `/api/v1/admin/risk-thresholds` | Radar thresholds, working week, public holidays, office hours (`HH:mm:ss`) | `200 OK` (`ADMIN` only); `400 VALIDATION_ERROR` |
+| `GET/PUT/DELETE` | `/api/v1/admin/email-sync` | Mailbox settings (Issue #108). `PUT` body: `host`, `port`, `username`, `password` (empty keeps the stored one), `folder`, `syncFromDate`, `intervalMinutes`, `isEnabled`. `DELETE` soft-deletes and wipes the encrypted password | `200 OK` with `hasPassword`, `passwordNeedsReentry`, `credentialStoreReady` (never the password or ciphertext); `204` on delete (`ADMIN` only). `400 EMAIL_SYNC_PASSWORD_REQUIRED` (new row, or host/port/username changed without a password), `409 EMAIL_SYNC_PASSWORD_REENTRY_REQUIRED`, `503 EMAIL_CREDENTIAL_KEY_NOT_CONFIGURED`, `404 EMAIL_SYNC_NOT_CONFIGURED` |
+| `POST` | `/api/v1/admin/email-sync/test-connection` | Same connection fields; without a password the stored one is used only for the stored host, port and username | `200 OK` `{ success, errorCode, messageCount }`; `errorCode` is `EMAIL_IMAP_AUTH_FAILED`, `EMAIL_IMAP_CONNECT_FAILED`, `EMAIL_IMAP_CERTIFICATE_INVALID`, `EMAIL_IMAP_FOLDER_NOT_FOUND` or `EMAIL_IMAP_HOST_NOT_ALLOWED` (`ADMIN` only) |
 | `GET/POST/PATCH` | `/api/v1/admin/users` | User CRUD + Role assignment | `200 OK` (`ADMIN` only) |
 | `DELETE` | `/api/v1/admin/users/{id}` | `{ "reason": "..." }` soft-deletes the user (`deleted = true`, `is_active = false`) and revokes all sessions | `204 No Content` (`ADMIN` only) |
 | `GET` | `/api/v1/admin/audit-logs` | Query: `action`, `userId`, `fromDate`, `toDate`, `page` | `200 OK` Paginated immutable logs (`ADMIN` only) |
+
+**Mailbox settings (Issue #108).**
+* `ISecretProtector` (Application) / `AesGcmSecretProtector` (Infrastructure, .NET `AesGcm`): 32-byte key from `EMAIL_CREDENTIAL_KEY` (base64), random 12-byte nonce per encryption, 16-byte tag, associated data `email_sync_configs:{company_id}:{id}:password`, so a ciphertext copied to another row or company does not decrypt. AES-GCM was chosen over ASP.NET Data Protection because Data Protection needs a persisted key ring and the backend container has no volume for one.
+* Missing, wrong-length, all-same-byte or placeholder keys leave the protector in `KEY_MISSING` / `KEY_INVALID`: the API starts, `GET` reports `credentialStoreReady: false`, and storing a password answers `503`. A changed key gives another `password_key_id`, so the row reads `passwordNeedsReentry: true`.
+* `audit_logs` get `CONFIG_UPDATE` / `EmailSyncConfig` with the host, port, username, folder, schedule and `passwordChanged`, never the password or ciphertext. `ImapConnectionSettings.ToString()` leaves the password out, MailKit's protocol logger is not enabled and failures are logged as a category and exception type only.
+* `MailKitImapMailboxClient` (behind `IImapMailboxClient`): resolves the host, refuses it when any address is loopback, private, CGNAT, link-local, multicast, documentation or reserved (IPv4-mapped, 6to4 and NAT64 forms included) unless `EMAIL_SYNC_ALLOW_PRIVATE_HOSTS=true`, connects a socket to the checked address and then runs `SslOnConnect` with the original host name for SNI and certificate validation. `XOAUTH2` is removed from the offered mechanisms. Connect timeout `EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS` (15 s), command timeout 60 s, one attempt per test.
+* Certificates: any TLS error fails, except that `EMAIL_SYNC_EXTRA_CA_PATH` (PEM, mounted from `certs/mail-ca`) may supply an internal root when the only error is an unknown issuer; the host name must still match.
+* Tests never reach a mail server: integration tests replace `IImapMailboxClient`, and unit tests use loopback sockets.
 
 **Excel export formats (Issue #107).** `ReportExportService` builds three workbooks with `ClosedXML`:
 * `STANDARD`: the earlier statement, one row per invoice, unchanged.

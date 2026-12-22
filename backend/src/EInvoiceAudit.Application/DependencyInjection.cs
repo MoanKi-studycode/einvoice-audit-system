@@ -1,5 +1,6 @@
 using EInvoiceAudit.Application.Features.Admin;
 using EInvoiceAudit.Application.Features.Auth;
+using EInvoiceAudit.Application.Features.EmailSync;
 using EInvoiceAudit.Application.Features.Evidence;
 using EInvoiceAudit.Application.Features.Invoices;
 using EInvoiceAudit.Application.Features.PaymentConfirmations;
@@ -28,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<IReportExportService, ReportExportService>();
         services.AddScoped<InvoiceLineLoader>();
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IEmailSyncConfigService, EmailSyncConfigService>();
         services.AddScoped<ITaxRiskScanner, TaxRiskScanner>();
         services.AddScoped<ITaxRiskRadarService, TaxRiskRadarService>();
         services.AddScoped<IVatEstimateService, VatEstimateService>();

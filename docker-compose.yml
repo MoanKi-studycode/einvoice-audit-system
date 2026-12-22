@@ -64,6 +64,10 @@ services:
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-ChangeMe@123}
       VIETQR_API_BASE_URL: ${VIETQR_API_BASE_URL:-https://api.vietqr.io/v2/business}
       VIETQR_TIMEOUT_SECONDS: ${VIETQR_TIMEOUT_SECONDS:-5}
+      EMAIL_CREDENTIAL_KEY: ${EMAIL_CREDENTIAL_KEY:-}
+      EMAIL_SYNC_ALLOW_PRIVATE_HOSTS: ${EMAIL_SYNC_ALLOW_PRIVATE_HOSTS:-false}
+      EMAIL_SYNC_EXTRA_CA_PATH: ${EMAIL_SYNC_EXTRA_CA_PATH:-}
+      EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS: ${EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS:-15}
       VN_CA_CERTS_PATH: ${VN_CA_CERTS_PATH:-/app/certs/vn-ca}
       CA_CRL_PINNED_PATH: ${CA_CRL_PINNED_PATH:-/app/certs/crl}
       CA_CRL_ARCHIVE_PATH: ${CA_CRL_ARCHIVE_PATH:-/app/data/crl-archive}
@@ -92,6 +96,7 @@ services:
       - ./certs/vn-ca:/app/certs/vn-ca:ro
       - ./certs/cqt-ca:/app/certs/cqt-ca:ro
       - ./certs/crl:/app/certs/crl:ro
+      - ./certs/mail-ca:/app/certs/mail-ca:ro
       - crl_archive:/app/data/crl-archive
     networks:
       - default

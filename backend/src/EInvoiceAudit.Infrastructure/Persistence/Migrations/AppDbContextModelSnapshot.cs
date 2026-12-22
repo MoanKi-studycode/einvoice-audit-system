@@ -237,6 +237,215 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                     b.ToTable("companies", (string)null);
                 });
 
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.EmailSyncConfig", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("Folder")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("INBOX")
+                        .HasColumnName("folder");
+
+                    b.Property<string>("Host")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("host");
+
+                    b.Property<int>("IntervalMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30)
+                        .HasColumnName("interval_minutes");
+
+                    b.Property<bool>("IsEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_enabled");
+
+                    b.Property<string>("PasswordCiphertext")
+                        .HasColumnType("text")
+                        .HasColumnName("password_ciphertext");
+
+                    b.Property<string>("PasswordKeyId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("password_key_id");
+
+                    b.Property<int>("Port")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(993)
+                        .HasColumnName("port");
+
+                    b.Property<DateOnly>("SyncFromDate")
+                        .HasColumnType("date")
+                        .HasColumnName("sync_from_date");
+
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("username");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_sync_configs");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_email_sync_configs_company_active")
+                        .HasFilter("deleted = FALSE");
+
+                    b.ToTable("email_sync_configs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_email_sync_configs_interval_minutes", "interval_minutes BETWEEN 5 AND 1440");
+
+                            t.HasCheckConstraint("ck_email_sync_configs_password_key", "(password_ciphertext IS NULL) = (password_key_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_email_sync_configs_port", "port BETWEEN 1 AND 65535");
+                        });
+                });
+
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.EmailSyncLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<Guid>("ConfigId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("config_id");
+
+                    b.Property<DateTimeOffset>("CreatedDate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("created_date")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<Guid?>("CreatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_user");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("deleted");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error_code");
+
+                    b.Property<int>("FilesDuplicate")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_duplicate");
+
+                    b.Property<int>("FilesImported")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_imported");
+
+                    b.Property<int>("FilesRejected")
+                        .HasColumnType("integer")
+                        .HasColumnName("files_rejected");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("finished_at");
+
+                    b.Property<int>("MessagesFailed")
+                        .HasColumnType("integer")
+                        .HasColumnName("messages_failed");
+
+                    b.Property<int>("MessagesScanned")
+                        .HasColumnType("integer")
+                        .HasColumnName("messages_scanned");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("trigger");
+
+                    b.Property<DateTimeOffset?>("UpdatedDate")
+                        .HasColumnType("timestamptz")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UpdatedUser")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_user");
+
+                    b.HasKey("Id")
+                        .HasName("pk_email_sync_logs");
+
+                    b.HasIndex("ConfigId")
+                        .HasDatabaseName("ix_email_sync_logs_config_id");
+
+                    b.HasIndex("CompanyId", "StartedAt")
+                        .HasDatabaseName("ix_email_sync_logs_company_started_at");
+
+                    b.ToTable("email_sync_logs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_email_sync_logs_counters", "messages_scanned >= 0 AND files_imported >= 0 AND files_duplicate >= 0 AND files_rejected >= 0 AND messages_failed >= 0");
+
+                            t.HasCheckConstraint("ck_email_sync_logs_status", "status IN ('RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')");
+
+                            t.HasCheckConstraint("ck_email_sync_logs_trigger", "trigger IN ('SCHEDULED', 'MANUAL')");
+                        });
+                });
+
             modelBuilder.Entity("EInvoiceAudit.Domain.Entities.Invoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1092,6 +1301,39 @@ namespace EInvoiceAudit.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_audit_checks_invoices_invoice_id");
 
                     b.Navigation("Invoice");
+                });
+
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.EmailSyncConfig", b =>
+                {
+                    b.HasOne("EInvoiceAudit.Domain.Entities.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_sync_configs_companies_company_id");
+
+                    b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("EInvoiceAudit.Domain.Entities.EmailSyncLog", b =>
+                {
+                    b.HasOne("EInvoiceAudit.Domain.Entities.Company", "Company")
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_sync_logs_companies_company_id");
+
+                    b.HasOne("EInvoiceAudit.Domain.Entities.EmailSyncConfig", "Config")
+                        .WithMany()
+                        .HasForeignKey("ConfigId")
+                        .OnDelete(DeleteBehavior.ClientNoAction)
+                        .IsRequired()
+                        .HasConstraintName("fk_email_sync_logs_email_sync_configs_config_id");
+
+                    b.Navigation("Company");
+
+                    b.Navigation("Config");
                 });
 
             modelBuilder.Entity("EInvoiceAudit.Domain.Entities.Invoice", b =>

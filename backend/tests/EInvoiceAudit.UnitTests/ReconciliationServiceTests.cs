@@ -223,6 +223,8 @@ public class ReconciliationServiceTests
         public DbSet<ReconciliationSession> ReconciliationSessions => new InMemoryDbSet<ReconciliationSession>(SessionsList);
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens => throw new NotImplementedException();
+        public DbSet<EmailSyncConfig> EmailSyncConfigs => throw new NotImplementedException();
+        public DbSet<EmailSyncLog> EmailSyncLogs => throw new NotImplementedException();
 
         public void ClearTracking()
         {

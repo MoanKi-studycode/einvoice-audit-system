@@ -16,6 +16,8 @@ public interface IAppDbContext
     DbSet<ReconciliationSession> ReconciliationSessions { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<RevokedRefreshToken> RevokedRefreshTokens { get; }
+    DbSet<EmailSyncConfig> EmailSyncConfigs { get; }
+    DbSet<EmailSyncLog> EmailSyncLogs { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

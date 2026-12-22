@@ -749,3 +749,46 @@ export interface VatEstimateResponse {
   limitations: string[];
   legalBases: LegalBasisDto[];
 }
+
+export type CredentialStoreIssue = 'KEY_MISSING' | 'KEY_INVALID';
+
+export interface EmailSyncConfigDto {
+  configured: boolean;
+  credentialStoreReady: boolean;
+  credentialStoreIssue: CredentialStoreIssue | null;
+  host: string | null;
+  port: number;
+  username: string | null;
+  hasPassword: boolean;
+  passwordNeedsReentry: boolean;
+  folder: string;
+  syncFromDate: string | null;
+  intervalMinutes: number;
+  isEnabled: boolean;
+  updatedAt: string | null;
+}
+
+export interface UpdateEmailSyncConfigRequest {
+  host: string;
+  port: number;
+  username: string;
+  password: string | null;
+  folder: string;
+  syncFromDate: string;
+  intervalMinutes: number;
+  isEnabled: boolean;
+}
+
+export interface TestEmailSyncConnectionRequest {
+  host: string;
+  port: number;
+  username: string;
+  password: string | null;
+  folder: string;
+}
+
+export interface EmailSyncConnectionTestResult {
+  success: boolean;
+  errorCode: string | null;
+  messageCount: number | null;
+}
