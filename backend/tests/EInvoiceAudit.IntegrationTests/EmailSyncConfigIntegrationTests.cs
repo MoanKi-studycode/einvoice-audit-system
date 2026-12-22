@@ -54,6 +54,12 @@ public sealed class RecordingImapClient : IImapMailboxClient
             ? new ImapConnectionTestResult(ImapFailure.AUTHENTICATION_FAILED, null)
             : new ImapConnectionTestResult(ImapFailure.NONE, 7));
     }
+
+    public Task<IImapMailboxSession> OpenSessionAsync(ImapConnectionSettings settings, CancellationToken cancellationToken = default)
+    {
+        Calls.Enqueue(settings);
+        return Task.FromException<IImapMailboxSession>(new ImapSessionException(ImapFailure.CONNECTION_FAILED));
+    }
 }
 
 public sealed class CapturingLoggerProvider : ILoggerProvider
@@ -270,7 +276,7 @@ public class EmailSyncConfigIntegrationTests : IClassFixture<EmailSyncApiFactory
         return await UploadTestTenant.LoginAsync(client, email);
     }
 
-    private static async Task<HttpResponseMessage> SendRawAsync(HttpClient client, string token, HttpMethod method, string path, object? body)
+    internal static async Task<HttpResponseMessage> SendRawAsync(HttpClient client, string token, HttpMethod method, string path, object? body)
     {
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -282,7 +288,7 @@ public class EmailSyncConfigIntegrationTests : IClassFixture<EmailSyncApiFactory
         return await client.SendAsync(request);
     }
 
-    private static async Task<JsonElement> SendAsync(HttpClient client, string token, HttpMethod method, string path, object? body = null)
+    internal static async Task<JsonElement> SendAsync(HttpClient client, string token, HttpMethod method, string path, object? body = null)
     {
         var response = await SendRawAsync(client, token, method, path, body);
         var text = await response.Content.ReadAsStringAsync();
@@ -290,7 +296,7 @@ public class EmailSyncConfigIntegrationTests : IClassFixture<EmailSyncApiFactory
         return JsonDocument.Parse(text).RootElement.Clone();
     }
 
-    private static async Task ExpectProblemAsync(HttpClient client, string token, HttpMethod method, string path, object? body, HttpStatusCode status, string errorCode)
+    internal static async Task ExpectProblemAsync(HttpClient client, string token, HttpMethod method, string path, object? body, HttpStatusCode status, string errorCode)
     {
         var response = await SendRawAsync(client, token, method, path, body);
         var text = await response.Content.ReadAsStringAsync();

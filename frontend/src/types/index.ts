@@ -792,3 +792,85 @@ export interface EmailSyncConnectionTestResult {
   errorCode: string | null;
   messageCount: number | null;
 }
+
+export type EmailSyncTrigger = 'SCHEDULED' | 'MANUAL';
+
+export type EmailSyncRunStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'INTERRUPTED';
+
+export type EmailSyncMessageStatus = 'IMPORTED' | 'DUPLICATE' | 'NO_ATTACHMENTS' | 'REJECTED' | 'TOO_LARGE' | 'FAILED';
+
+export type EmailSyncBlockedReason =
+  | 'NOT_CONFIGURED'
+  | 'CREDENTIAL_KEY_NOT_READY'
+  | 'PASSWORD_REENTRY_REQUIRED'
+  | 'PAUSED_AFTER_AUTH_FAILURE';
+
+export type EmailSyncFileOutcome = 'IMPORTED' | 'DUPLICATE' | 'REJECTED';
+
+export interface EmailSyncRunStartedDto {
+  logId: string;
+  status: EmailSyncRunStatus;
+}
+
+export interface EmailSyncLogDto {
+  id: string;
+  trigger: EmailSyncTrigger;
+  status: EmailSyncRunStatus;
+  startedAt: string;
+  finishedAt: string | null;
+  messagesScanned: number;
+  filesImported: number;
+  filesDuplicate: number;
+  filesRejected: number;
+  filesIgnored: number;
+  messagesFailed: number;
+  messagesWithoutAttachments: number;
+  errorCode: string | null;
+  requestedByName: string | null;
+}
+
+export interface EmailSyncStatusDto {
+  configured: boolean;
+  isEnabled: boolean;
+  schedulerEnabled: boolean;
+  intervalMinutes: number;
+  mailbox: string | null;
+  blockedReason: EmailSyncBlockedReason | null;
+  lastRun: EmailSyncLogDto | null;
+}
+
+export interface EmailSyncLogListResponse {
+  items: EmailSyncLogDto[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface EmailSyncFileResultDto {
+  fileName: string;
+  outcome: EmailSyncFileOutcome;
+  errorCode: string | null;
+  invoiceId: string | null;
+}
+
+export interface EmailSyncMessageDto {
+  id: string;
+  uid: number;
+  sender: string | null;
+  subject: string | null;
+  sentAt: string | null;
+  sizeBytes: number;
+  status: EmailSyncMessageStatus;
+  attempts: number;
+  errorCode: string | null;
+  filesImported: number;
+  filesDuplicate: number;
+  filesRejected: number;
+  filesIgnored: number;
+  files: EmailSyncFileResultDto[];
+}
+
+export interface EmailSyncLogDetailDto {
+  log: EmailSyncLogDto;
+  messages: EmailSyncMessageDto[];
+}

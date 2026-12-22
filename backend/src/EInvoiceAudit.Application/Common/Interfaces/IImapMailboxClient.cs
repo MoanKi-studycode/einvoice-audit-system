@@ -20,7 +20,31 @@ public sealed record ImapConnectionTestResult(ImapFailure Failure, int? MessageC
     public bool Succeeded => Failure == ImapFailure.NONE;
 }
 
+public sealed record ImapMessageInfo(long Uid, long SizeBytes, string? MessageId, string? Sender, string? Subject, DateTimeOffset? SentAt);
+
+public sealed class ImapSessionException : Exception
+{
+    public ImapSessionException(ImapFailure failure)
+        : base(failure.ToString())
+    {
+        Failure = failure;
+    }
+
+    public ImapFailure Failure { get; }
+}
+
+public interface IImapMailboxSession : IAsyncDisposable
+{
+    long UidValidity { get; }
+
+    Task<IReadOnlyList<ImapMessageInfo>> ListSinceAsync(DateOnly since, CancellationToken cancellationToken = default);
+
+    Task<byte[]> FetchRawAsync(long uid, long maxBytes, CancellationToken cancellationToken = default);
+}
+
 public interface IImapMailboxClient
 {
     Task<ImapConnectionTestResult> TestConnectionAsync(ImapConnectionSettings settings, CancellationToken cancellationToken = default);
+
+    Task<IImapMailboxSession> OpenSessionAsync(ImapConnectionSettings settings, CancellationToken cancellationToken = default);
 }

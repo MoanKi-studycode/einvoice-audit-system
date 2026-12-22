@@ -18,6 +18,7 @@ public interface IAppDbContext
     DbSet<RevokedRefreshToken> RevokedRefreshTokens { get; }
     DbSet<EmailSyncConfig> EmailSyncConfigs { get; }
     DbSet<EmailSyncLog> EmailSyncLogs { get; }
+    DbSet<EmailSyncMessage> EmailSyncMessages { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 

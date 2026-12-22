@@ -7,6 +7,7 @@ import {
   CloudUploadOutlined,
   FileTextOutlined,
   HistoryOutlined,
+  InboxOutlined,
   LogoutOutlined,
   MailOutlined,
   RadarChartOutlined,
@@ -58,6 +59,11 @@ export function AppLayout() {
         key: '/upload',
         icon: <CloudUploadOutlined />,
         label: 'Tải lên hóa đơn',
+      });
+      items.push({
+        key: '/email-sync',
+        icon: <InboxOutlined />,
+        label: 'Hóa đơn từ email',
       });
     }
 
@@ -113,6 +119,9 @@ export function AppLayout() {
     }
     if (path.startsWith('/upload')) {
       return '/upload';
+    }
+    if (path.startsWith('/email-sync')) {
+      return '/email-sync';
     }
     if (path.startsWith('/reconciliation')) {
       return '/reconciliation';

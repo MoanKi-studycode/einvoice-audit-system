@@ -45,6 +45,8 @@ const ACTION_LABELS: Record<string, string> = {
   CONFIG_UPDATE: 'Cập nhật cấu hình',
   SECURITY_REJECTED: 'Tệp không an toàn',
   REFRESH_TOKEN_REUSE: 'Phát hiện dùng lại phiên đăng nhập',
+  EMAIL_SYNC: 'Đồng bộ email',
+  EMAIL_IMPORT: 'Nạp thư từ email',
 };
 
 const ACTION_OPTIONS = Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label }));
@@ -57,6 +59,9 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   ReconciliationSession: 'Phiên đối chiếu CQT',
   Company: 'Thông tin doanh nghiệp',
   User: 'Tài khoản người dùng',
+  EmailSyncConfig: 'Cấu hình hộp thư',
+  EmailSyncLog: 'Lượt đồng bộ email',
+  EmailSyncMessage: 'Thư đã đồng bộ',
 };
 
 function formatPayloadPreview(payloadJson: string | null): string {

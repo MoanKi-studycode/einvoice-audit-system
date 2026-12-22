@@ -115,7 +115,7 @@ public sealed class AuthService : IAuthService
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == claims.UserId && u.CompanyId == claims.CompanyId, cancellationToken);
 
-        if (user is null || !user.IsActive)
+        if (user is null || !user.IsActive || user.IsSystemAccount)
         {
             throw new UnauthorizedDomainException("User account is inactive or no longer exists.", "USER_INACTIVE");
         }
@@ -188,7 +188,7 @@ public sealed class AuthService : IAuthService
             return false;
         }
 
-        return _passwordHasher.Verify(password, user.PasswordHash) && user.IsActive;
+        return _passwordHasher.Verify(password, user.PasswordHash) && user.IsActive && !user.IsSystemAccount;
     }
 
     private static TooManyRequestsDomainException LoginLockedException(LoginLockout lockout)

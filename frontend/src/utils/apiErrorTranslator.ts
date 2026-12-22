@@ -40,12 +40,26 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
     'Không tìm thấy thư mục đã khai báo trong hộp thư. Kiểm tra lại tên thư mục (mặc định INBOX).',
   EMAIL_IMAP_HOST_NOT_ALLOWED:
     'Máy chủ mail trỏ tới địa chỉ mạng nội bộ nên bị chặn. Nếu đây là mail server nội bộ của công ty, quản trị viên hệ thống cần bật EMAIL_SYNC_ALLOW_PRIVATE_HOSTS.',
+  EMAIL_MESSAGE_TOO_COMPLEX:
+    'Thư có cấu trúc lồng nhau quá sâu (nhiều lớp chuyển tiếp/đính kèm) nên hệ thống không đọc để đảm bảo an toàn.',
+  EMAIL_MESSAGE_TOO_LARGE:
+    'Thư vượt quá dung lượng tối đa cho phép (EMAIL_SYNC_MAX_MESSAGE_MB) nên không được tải về. Vui lòng tải tệp hóa đơn lên thủ công.',
+  EMAIL_MESSAGE_UNREADABLE: 'Không đọc được nội dung thư (định dạng MIME bị hỏng).',
+  EMAIL_SYNC_ALREADY_RUNNING:
+    'Hộp thư này đang có một lượt đồng bộ chờ chạy hoặc đang chạy. Vui lòng đợi lượt đó hoàn tất.',
+  EMAIL_SYNC_IMPORT_FAILED:
+    'Có lỗi tạm thời khi nạp tệp từ thư. Hệ thống sẽ tự thử lại thư này ở lượt đồng bộ sau (tối đa 3 lần).',
+  EMAIL_SYNC_INTERRUPTED:
+    'Lượt đồng bộ bị gián đoạn (máy chủ khởi động lại hoặc mất kết nối). Các thư chưa xử lý sẽ được lấy ở lượt sau.',
+  EMAIL_SYNC_LOG_NOT_FOUND: 'Không tìm thấy lượt đồng bộ này.',
   EMAIL_SYNC_NOT_CONFIGURED:
-    'Chưa có cấu hình hộp thư nào để xóa.',
+    'Chưa cấu hình hộp thư nhận hóa đơn. Quản trị viên cần khai báo hộp thư tại mục Đồng bộ email.',
   EMAIL_SYNC_PASSWORD_REENTRY_REQUIRED:
     'Mật khẩu hộp thư đã lưu không còn giải mã được (khóa mã hóa đã đổi hoặc dữ liệu bị sao chép). Vui lòng nhập lại mật khẩu.',
   EMAIL_SYNC_PASSWORD_REQUIRED:
     'Vui lòng nhập mật khẩu hộp thư. Khi tạo mới hoặc đổi máy chủ, cổng hay tên đăng nhập, hệ thống bắt buộc nhập lại mật khẩu.',
+  EMAIL_TOO_MANY_ATTACHMENTS:
+    'Thư có quá nhiều tệp hóa đơn đính kèm (tối đa 50 tệp mỗi thư). Vui lòng tải các tệp lên thủ công theo từng lô.',
   DUPLICATE_INVOICE_FILE: 'Tệp này đã được đính kèm vào hóa đơn.',
   EMPTY_FILE: 'Tệp tải lên rỗng (0 byte). Vui lòng kiểm tra lại tệp.',
   EMPTY_GDT_ZIP: 'Gói ZIP tải từ cổng Thuế không chứa tệp XML hóa đơn hợp lệ nào.',
@@ -223,6 +237,11 @@ export function translateFieldName(field: string): string {
 
 export function hasProblemTranslation(errorCode: string): boolean {
   return Object.prototype.hasOwnProperty.call(problemDetailTranslations, errorCode);
+}
+
+export function translateErrorCode(errorCode: string): string {
+  const translation = problemDetailTranslations[errorCode];
+  return typeof translation === 'string' ? translation : errorCode;
 }
 
 export function translateProblemDetail(problem: ProblemDetails): string {

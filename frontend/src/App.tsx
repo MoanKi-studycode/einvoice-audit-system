@@ -6,6 +6,7 @@ import { PageLoading } from './components/PageLoading';
 import { AuthProvider } from './context/AuthContext';
 
 const AuditLogsPage = lazy(() => import('./features/admin/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })));
+const EmailSyncHistoryPage = lazy(() => import('./features/emailSync/EmailSyncHistoryPage').then((module) => ({ default: module.EmailSyncHistoryPage })));
 const EmailSyncPage = lazy(() => import('./features/admin/EmailSyncPage').then((module) => ({ default: module.EmailSyncPage })));
 const CompanySettingsPage = lazy(() => import('./features/admin/CompanySettingsPage').then((module) => ({ default: module.CompanySettingsPage })));
 const UsersPage = lazy(() => import('./features/admin/UsersPage').then((module) => ({ default: module.UsersPage })));
@@ -51,6 +52,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT']}>
                   <UploadDropzonePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/email-sync"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT']}>
+                  <EmailSyncHistoryPage />
                 </ProtectedRoute>
               }
             />

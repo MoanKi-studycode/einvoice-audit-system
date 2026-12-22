@@ -13,6 +13,14 @@ public static class EmailSyncErrorCodes
     public const string ImapCertificateInvalidErrorCode = "EMAIL_IMAP_CERTIFICATE_INVALID";
     public const string ImapFolderNotFoundErrorCode = "EMAIL_IMAP_FOLDER_NOT_FOUND";
     public const string ImapHostNotAllowedErrorCode = "EMAIL_IMAP_HOST_NOT_ALLOWED";
+    public const string AlreadyRunningErrorCode = "EMAIL_SYNC_ALREADY_RUNNING";
+    public const string LogNotFoundErrorCode = "EMAIL_SYNC_LOG_NOT_FOUND";
+    public const string InterruptedErrorCode = "EMAIL_SYNC_INTERRUPTED";
+    public const string MessageTooLargeErrorCode = "EMAIL_MESSAGE_TOO_LARGE";
+    public const string MessageTooComplexErrorCode = "EMAIL_MESSAGE_TOO_COMPLEX";
+    public const string TooManyAttachmentsErrorCode = "EMAIL_TOO_MANY_ATTACHMENTS";
+    public const string MessageUnreadableErrorCode = "EMAIL_MESSAGE_UNREADABLE";
+    public const string ImportFailedErrorCode = "EMAIL_SYNC_IMPORT_FAILED";
 
     public static string? From(ImapFailure failure) => failure switch
     {

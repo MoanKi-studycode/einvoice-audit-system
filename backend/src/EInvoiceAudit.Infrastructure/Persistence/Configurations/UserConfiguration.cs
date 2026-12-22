@@ -48,6 +48,10 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasDefaultValue(true)
             .IsRequired();
 
+        builder.Property(x => x.IsSystemAccount)
+            .HasDefaultValue(false)
+            .IsRequired();
+
         builder.Property(x => x.SessionVersion)
             .HasDefaultValue(0)
             .IsRequired();
