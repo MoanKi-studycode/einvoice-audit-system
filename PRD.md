@@ -13,6 +13,8 @@
 * **In-Scope (Phase 2 — Tax Risk Radar, approved 2026-12-20):**
   * Read-only risk review on top of the stored invoices: tax rules 2025–2026, cross-invoice anomalies, a radar screen and per-company thresholds (Issues #93–#96), then a long-term evidence pack (Issue #97).
   * The radar never changes `audit_status` and never re-runs the 5-layer audit. Its results are items to review, not findings of violation.
+* **In-Scope (Phase 3A — VAT deduction support, approved 2026-12-22):**
+  * Payment voucher confirmation and the company's VAT method (Issue #105), a VAT deduction estimate per month/quarter/year (Issue #106), internal Excel listings by tax rate and by line item (Issue #107). These are review aids, not official tax returns.
 * **Strictly Out-of-Scope (Do NOT Implement in Phase 1):**
   * Issuing/signing outgoing e-invoices (creating XML or calling USB Token/HSM to sign).
   * Email IMAP auto-sync background worker.
@@ -142,7 +144,7 @@
 * Roles: `ADMIN` (full access + settings + users + audit logs), `ACCOUNTANT` (upload, audit, reconcile, export, soft-delete), `OWNER` (read-only dashboard, reports, invoices and past GDT reconciliation results; cannot upload, run reconciliation, delete or restore; masked sensitive fields if configured, including 12-digit tax codes inside audit check messages, `detailsJson`, the audit history and certificate alerts). The UI hides every action a role cannot perform instead of letting it fail with 403.
 * **Original file access (Issue #40):** Downloading an original XML/PDF (`GET /invoices/{id}/files/{fileId}/download`, which also backs the in-app PDF preview) the bulk ZIP export (`POST /invoices/export-zip`) and the evidence pack (`GET /invoices/{id}/evidence-pack`) are restricted to `ADMIN` and `ACCOUNTANT`. Original files carry the unmasked 12-digit personal tax codes (CCCD) and bank accounts, so serving them to `OWNER` would bypass data masking. `OWNER` always receives `403 FORBIDDEN` (`application/problem+json`), regardless of `maskSensitiveFieldsForOwner`, and a refused request writes no `DOWNLOAD` audit log row. The UI hides "Tải tệp gốc", "Xem trước PDF", "Tải ZIP đã chọn", "Xuất hồ sơ chứng cứ" and the row selection for `OWNER`, showing a Vietnamese note instead.
 * **Default secrets in production (Issue #42):** Outside the `Development` and `Testing` environments the API refuses to start (critical log naming the variables, never their values) while `JWT_SECRET` is missing, shorter than 32 bytes or a published placeholder, or while `SEED_ADMIN_PASSWORD`, the effective `POSTGRES_PASSWORD` or `MINIO_SECRET_KEY` is a placeholder (`change_me…`, `ChangeMe@123`, `minioadmin`, …). The initial `ADMIN` is never seeded with the fallback `ChangeMe@123` there: `SEED_ADMIN_PASSWORD` must be set to a strong value while no admin exists. `Development`/`Testing` keep the sample values and only log warnings.
-* `audit_logs` records `UPLOAD`, `VERIFY`, `SOFT_DELETE`, `DOWNLOAD`, `RECONCILE`, `CONFIG_UPDATE`, `LOGIN` with no update/delete endpoints.
+* `audit_logs` records `UPLOAD`, `VERIFY`, `SOFT_DELETE`, `DOWNLOAD`, `RECONCILE`, `CONFIG_UPDATE`, `LOGIN`, `PAYMENT_CONFIRM` with no update/delete endpoints.
 
 ---
 
@@ -199,3 +201,17 @@
 * **Missing evidence** is listed in both the report and the manifest: `PDF_NOT_AVAILABLE`, `CRL_USAGE_NOT_RECORDED`, `CRL_USED_NOT_ARCHIVED`, `CRL_NOT_AVAILABLE`, `SIGNER_REVOCATION_DATA_NOT_STORED`. The last one is normal: only CRLs that cover CA certificates are archived, not the CRL or OCSP response for the signer's own certificate.
 * **Integrity:** each original is re-hashed against `invoice_files.sha256_hash`. A mismatch stops the export with `409 STORED_FILE_HASH_MISMATCH`. An invoice without XML returns `409 EVIDENCE_PACK_XML_REQUIRED`; a deleted invoice or another company's invoice returns `404`.
 * **Limits stated in the report:** hashes detect changes against the manifest but do not prove when the pack was made; there is no independent timestamp, PAdES or XAdES long-term signature; it is not a notarized or certified document. `IEvidenceTimestampProvider` is the extension point for an RFC 3161 timestamp and currently returns nothing without any network call.
+
+---
+
+### Module VII — VAT Deduction Support (Phase 3A)
+
+#### UC-23: Payment Voucher Confirmation & VAT Method (Issue #105)
+* **Why:** Article 26 of Decree 181/2025/NĐ-CP requires a non-cash payment voucher for purchases from 5,000,000 VND (VAT included) before input VAT can be deducted. `payment_method` only says what the seller wrote on the invoice; it is not proof of payment.
+* **Actor:** `ADMIN`, `ACCOUNTANT` confirm; `OWNER` only views (`403` on save).
+* **Statuses:** `UNVERIFIED` (default, nothing stored), `CONFIRMED_NON_CASH` (voucher number and payment date required, date not after today in Vietnam time), `CONFIRMED_CASH`. Only `INPUT` invoices that are not deleted and belong to the user's company can be confirmed.
+* **One save, many invoices:** `PUT /invoices/payment-confirmations` takes 1–200 invoices, e.g. a same-day split. One invalid invoice rejects the whole request; nothing is saved.
+* **History:** each change keeps the previous confirmation (soft-deleted) and writes one `PAYMENT_CONFIRM` audit row per invoice with the status before and after. Several payments or a mixed cash/transfer payment are recorded as one status per invoice with the details in the note.
+* **No side effects:** confirming never changes `audit_status`, never re-runs the audit and never writes to `invoices`.
+* **Invoice detail** shows "Hình thức ghi trên hóa đơn" (from the XML) and "Xác nhận của kế toán" separately. For `OWNER` with masking on, long digit runs (bank accounts, CCCD) in the voucher number and note are masked.
+* **VAT method:** `companies.settings_json.vatMethod` is `DEDUCTION` or `DIRECT`. A company that has not chosen is treated as `DEDUCTION` and the settings page shows a reminder until an ADMIN saves a method. Existing company rows are not rewritten.

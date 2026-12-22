@@ -12,6 +12,8 @@ import type {
   RestoreInvoiceResponse,
   SoftDeleteInvoiceRequest,
   SoftDeleteInvoiceResponse,
+  UpdatePaymentConfirmationsRequest,
+  UpdatePaymentConfirmationsResponse,
   UploadLimitsDto,
 } from '../../types';
 
@@ -49,6 +51,16 @@ export const invoicesApi = {
 
   async getById(id: string): Promise<InvoiceDetailDto> {
     const { data } = await apiClient.get<InvoiceDetailDto>(`/invoices/${id}`);
+    return data;
+  },
+
+  async updatePaymentConfirmations(
+    payload: UpdatePaymentConfirmationsRequest,
+  ): Promise<UpdatePaymentConfirmationsResponse> {
+    const { data } = await apiClient.put<UpdatePaymentConfirmationsResponse>(
+      '/invoices/payment-confirmations',
+      payload,
+    );
     return data;
   },
 

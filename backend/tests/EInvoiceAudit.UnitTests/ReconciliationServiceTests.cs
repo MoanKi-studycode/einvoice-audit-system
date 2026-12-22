@@ -218,6 +218,7 @@ public class ReconciliationServiceTests
         public DbSet<InvoiceItem> InvoiceItems => throw new NotImplementedException();
         public DbSet<InvoiceFile> InvoiceFiles => throw new NotImplementedException();
         public DbSet<AuditCheck> AuditChecks => throw new NotImplementedException();
+        public DbSet<InvoicePaymentConfirmation> InvoicePaymentConfirmations => throw new NotImplementedException();
         public DbSet<PartnerTaxCache> PartnerTaxCaches => throw new NotImplementedException();
         public DbSet<ReconciliationSession> ReconciliationSessions => new InMemoryDbSet<ReconciliationSession>(SessionsList);
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();

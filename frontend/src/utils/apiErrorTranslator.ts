@@ -69,6 +69,14 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   NOT_FOUND: 'Không tìm thấy dữ liệu yêu cầu hoặc dữ liệu đã bị xóa.',
   NO_FILES_PROVIDED: 'Chưa có tệp nào được chọn để tải lên.',
   PAYLOAD_TOO_LARGE: payloadTooLargeDetail,
+  PAYMENT_CONFIRMATION_CONFLICT:
+    'Người khác vừa cập nhật chứng từ thanh toán của hóa đơn này cùng lúc. Vui lòng tải lại trang và thử lại nếu cần.',
+  PAYMENT_CONFIRMATION_INVOICE_NOT_FOUND:
+    'Có hóa đơn không tồn tại, đã bị xóa hoặc không thuộc công ty của bạn nên chưa lưu xác nhận nào. Vui lòng tải lại danh sách và chọn lại.',
+  PAYMENT_CONFIRMATION_OUTPUT_INVOICE:
+    'Chỉ xác nhận chứng từ thanh toán cho hóa đơn mua vào. Vui lòng bỏ các hóa đơn bán ra khỏi danh sách đã chọn.',
+  PAYMENT_DATE_IN_FUTURE:
+    'Ngày thanh toán không được sau ngày hôm nay (giờ Việt Nam).',
   PDF_UNREADABLE:
     'Tệp PDF bị hỏng hoặc không phải là tài liệu PDF thật nên không mở được. Vui lòng lấy lại tệp gốc và tải lên lại.',
   RATE_LIMITED: keepServerDetail,

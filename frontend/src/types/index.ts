@@ -248,6 +248,7 @@ export interface InvoiceDetailDto {
   items: InvoiceItemDto[];
   files: InvoiceFileDto[];
   auditChecks: AuditCheckDto[];
+  paymentConfirmation: PaymentConfirmationDto | null;
 }
 
 export interface ManualKeyRequest {
@@ -530,11 +531,41 @@ export interface ReportSummaryResponse {
   expiringCertAlerts: ExpiringCertAlertDto[];
 }
 
+export type VatMethod = 'DEDUCTION' | 'DIRECT';
+
 export interface CompanySettingsDto {
   roundingTolerance: number;
   priceSpikeThresholdPct: number;
   certExpiryAlertDays: number[];
   maskSensitiveFieldsForOwner: boolean;
+  vatMethod?: VatMethod | null;
+  vatMethodConfigured?: boolean;
+}
+
+export type PaymentConfirmationStatus = 'UNVERIFIED' | 'CONFIRMED_NON_CASH' | 'CONFIRMED_CASH';
+
+export interface PaymentConfirmationDto {
+  status: PaymentConfirmationStatus;
+  reference: string | null;
+  paymentDate: string | null;
+  note: string | null;
+  confirmedBy: string | null;
+  confirmedByName: string | null;
+  confirmedAt: string | null;
+}
+
+export interface UpdatePaymentConfirmationsRequest {
+  invoiceIds: string[];
+  status: PaymentConfirmationStatus;
+  reference: string | null;
+  paymentDate: string | null;
+  note: string | null;
+}
+
+export interface UpdatePaymentConfirmationsResponse {
+  invoiceIds: string[];
+  status: PaymentConfirmationStatus;
+  changedCount: number;
 }
 
 export interface CompanyProfileDto {

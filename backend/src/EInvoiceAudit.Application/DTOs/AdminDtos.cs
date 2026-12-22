@@ -6,7 +6,9 @@ public sealed record CompanySettingsDto(
     decimal RoundingTolerance,
     decimal PriceSpikeThresholdPct,
     IReadOnlyList<int> CertExpiryAlertDays,
-    bool MaskSensitiveFieldsForOwner = true);
+    bool MaskSensitiveFieldsForOwner = true,
+    string? VatMethod = null,
+    bool VatMethodConfigured = false);
 
 public sealed record CompanyProfileDto(
     Guid Id,

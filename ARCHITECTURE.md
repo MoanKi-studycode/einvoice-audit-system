@@ -304,6 +304,24 @@ CREATE TABLE reconciliation_sessions (
 CREATE INDEX ix_reconciliation_sessions_company_id ON reconciliation_sessions (company_id);
 CREATE INDEX ix_reconciliation_sessions_created_by ON reconciliation_sessions (created_by);
 
+CREATE TABLE invoice_payment_confirmations (    -- Issue #105: accountant's record of the actual payment voucher
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    company_id UUID NOT NULL,                   -- -> companies.id (application-enforced)
+    invoice_id UUID NOT NULL,                   -- -> invoices.id (application-enforced, INPUT only)
+    status VARCHAR(30) NOT NULL CHECK (status IN ('CONFIRMED_NON_CASH', 'CONFIRMED_CASH')),
+    reference VARCHAR(100),                     -- voucher / payment order number; required for CONFIRMED_NON_CASH
+    payment_date DATE,                          -- required for CONFIRMED_NON_CASH, never after today (Vietnam time)
+    note VARCHAR(500),
+    deleted BOOLEAN NOT NULL DEFAULT FALSE,
+    created_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_user UUID,                          -- who confirmed
+    updated_date TIMESTAMPTZ,
+    updated_user UUID
+);
+
+CREATE UNIQUE INDEX ux_invoice_payment_confirmations_active ON invoice_payment_confirmations (invoice_id) WHERE deleted = FALSE;
+CREATE INDEX ix_invoice_payment_confirmations_company_invoice ON invoice_payment_confirmations (company_id, invoice_id);
+
 CREATE TABLE revoked_refresh_tokens (           -- exception: TTL deny-list, purged after expires_at
     jti VARCHAR(64) PRIMARY KEY,
     user_id UUID NOT NULL,
@@ -342,7 +360,7 @@ CREATE TABLE audit_logs (                       -- exception: append-only, never
 CREATE INDEX ix_audit_logs_company_time ON audit_logs (company_id, created_at DESC);
 ```
 
-**`companies.settings_json` keys.** A missing or unusable key falls back to its default, so rows written by older versions stay readable. `PUT /admin/company` changes only the first four keys and keeps the risk keys.
+**`companies.settings_json` keys.** A missing or unusable key falls back to its default, so rows written by older versions stay readable. `PUT /admin/company` changes only the first four keys and `vatMethod`, and keeps the risk keys. A request without `vatMethod` (older clients) keeps the saved method.
 
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
@@ -356,6 +374,9 @@ CREATE INDEX ix_audit_logs_company_time ON audit_logs (company_id, created_at DE
 | `replacedAdjustedRatioThresholdPct` | `25` | Share of replaced/adjusted invoices per vendor |
 | `officeHoursStart` / `officeHoursEnd` | `08:00` / `17:30` | Office hours, Vietnam time |
 | `offHoursRatioThresholdPct` | `50` | Share of invoices signed outside office hours |
+| `vatMethod` | not set (read as `DEDUCTION`) | `DEDUCTION` or `DIRECT` (Issue #105). While it is not set, `GET /admin/company` returns `vatMethod: "DEDUCTION"` with `vatMethodConfigured: false` and the settings page asks an ADMIN to choose |
+
+**Payment confirmations (Issue #105).** An invoice without an active row is `UNVERIFIED`; nothing is written for existing invoices. Each change soft-deletes the active row and inserts a new one in one transaction, so earlier confirmations stay as history, and writes one `audit_logs` row `PAYMENT_CONFIRM` per invoice with `before`/`after`. The partial unique index keeps at most one active row per invoice; two simultaneous saves end with one `409 PAYMENT_CONFIRMATION_CONFLICT`. Confirmations never change `audit_status`, `invoices` or the audit checks. For `OWNER` with masking on, digit runs of 8 or more in `reference` and `note` are masked (last 4 digits kept).
 
 ## 3. Environment Configuration (`.env.example`)
 
@@ -462,7 +483,8 @@ FRONTEND_HOST_PORT=3000
 | `GET` | `/api/v1/invoices/upload-limits` | **`ADMIN` or `ACCOUNTANT` only** | `200 OK` `{ "maxFileMegabytes": 10, "maxZipUncompressedMegabytes": 50, "maxZipEntries": 200, "maxBatchFiles": 500, "maxBatchUncompressedMegabytes": 200, "maxRequestMegabytes": 60 }` (effective values from `UPLOAD_MAX_*`) | `403` for `OWNER` |
 | `POST` | `/api/v1/invoices/upload` | `multipart/form-data`: `files[]` (`.xml`, `.pdf`, `.zip`), `direction` (`INPUT`/`OUTPUT`); at most `60 MB` per request | `200 OK` Batch result summary (see JSON sample below) | `400` Invalid Magic Bytes / Zip Slip / Size limit, `413 PAYLOAD_TOO_LARGE` |
 | `GET` | `/api/v1/invoices` | Query: `direction`, `status`, `fromDate`, `toDate`, `search` (accent- and case-insensitive substring over tax codes, partner names, invoice number, serial, MCCQT, lookup code; a term shaped like the printed serial, e.g. `2C26MGL` or `2C26M`, also matches template code + serial prefix; `đ` = `d`), `page`, `pageSize` | `200 OK` `{ "items": [...], "totalCount": 42, "totalAmountSum": 15400000 }` | `401`, `403` |
-| `GET` | `/api/v1/invoices/{id}` | Path: `id` (UUID) | `200 OK` Full invoice + `items[]` + `files[]` + `auditChecks[]` | `404` |
+| `GET` | `/api/v1/invoices/{id}` | Path: `id` (UUID) | `200 OK` Full invoice + `items[]` + `files[]` + `auditChecks[]` + `paymentConfirmation` (`status`, `reference`, `paymentDate`, `note`, `confirmedByName`, `confirmedAt`) | `404` |
+| `PUT` | `/api/v1/invoices/payment-confirmations` | **`ADMIN` or `ACCOUNTANT`**; `{ "invoiceIds": [...1–200], "status": "CONFIRMED_NON_CASH" \| "CONFIRMED_CASH" \| "UNVERIFIED", "reference", "paymentDate": "yyyy-MM-dd", "note" }`. `UNVERIFIED` cancels the confirmation | `200 OK` `{ invoiceIds, status, changedCount }`. All or nothing | `400 VALIDATION_ERROR`, `400 PAYMENT_DATE_IN_FUTURE`, `400 PAYMENT_CONFIRMATION_OUTPUT_INVOICE`, `404 PAYMENT_CONFIRMATION_INVOICE_NOT_FOUND` (missing, deleted or other company), `409 PAYMENT_CONFIRMATION_CONFLICT`, `403` |
 | `POST` | `/api/v1/invoices/{id}/attach-xml` | `multipart/form-data`: `file` (`.xml`) | `200 OK` Updated invoice + re-run audit results | `400` Key mismatch, `404`, `413 PAYLOAD_TOO_LARGE` |
 | `PATCH` | `/api/v1/invoices/{id}/manual-key` | `{ "sellerTaxCode", "templateCode", "serialCode", "invoiceNumber", "issueDate", "totalAmount" }` | `200 OK` Updates `MANUAL_REVIEW` record & attempts auto-pair | `400`, `409` Duplicate |
 | `POST` | `/api/v1/invoices/{id}/retry-checks` | Empty body | `200 OK` Re-runs all checks as a new `run_no`; the previous run is kept with `deleted=true` | `404`, `409 AUDIT_RUN_CONFLICT` |

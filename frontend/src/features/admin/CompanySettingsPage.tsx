@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SaveOutlined, SettingOutlined } from '@ant-design/icons';
 import {
+  Alert,
   Button,
   Card,
   Col,
@@ -18,7 +19,7 @@ import {
   message,
 } from 'antd';
 import { adminApi } from '../../api/endpoints/admin';
-import type { UpdateCompanyRequest } from '../../types';
+import type { UpdateCompanyRequest, VatMethod } from '../../types';
 import { formatDateTimeVn } from '../../utils/format';
 import { RiskThresholdsCard } from './RiskThresholdsCard';
 
@@ -31,7 +32,13 @@ interface CompanyFormValues {
   priceSpikeThresholdPct: number;
   certExpiryAlertDays: string[];
   maskSensitiveFieldsForOwner: boolean;
+  vatMethod: VatMethod;
 }
+
+const VAT_METHOD_OPTIONS: { value: VatMethod; label: string }[] = [
+  { value: 'DEDUCTION', label: 'Phương pháp khấu trừ' },
+  { value: 'DIRECT', label: 'Phương pháp trực tiếp' },
+];
 
 export function CompanySettingsPage() {
   const queryClient = useQueryClient();
@@ -53,6 +60,7 @@ export function CompanySettingsPage() {
         priceSpikeThresholdPct: company.settings.priceSpikeThresholdPct,
         certExpiryAlertDays: company.settings.certExpiryAlertDays.map(String),
         maskSensitiveFieldsForOwner: company.settings.maskSensitiveFieldsForOwner,
+        vatMethod: company.settings.vatMethod ?? 'DEDUCTION',
       });
     }
   }, [company, form]);
@@ -80,6 +88,7 @@ export function CompanySettingsPage() {
         priceSpikeThresholdPct: values.priceSpikeThresholdPct,
         certExpiryAlertDays: parsedDays.length > 0 ? parsedDays : [30, 14, 7],
         maskSensitiveFieldsForOwner: values.maskSensitiveFieldsForOwner,
+        vatMethod: values.vatMethod,
       },
     };
 
@@ -148,7 +157,32 @@ export function CompanySettingsPage() {
 
           <Divider />
 
-          <Typography.Title level={5}>2. Quy tắc kiểm tra &amp; Bảo mật dữ liệu</Typography.Title>
+          <Typography.Title level={5}>2. Phương pháp tính thuế GTGT</Typography.Title>
+          {!company.settings.vatMethodConfigured && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="Công ty chưa chọn phương pháp tính thuế GTGT"
+              description="Hệ thống đang tạm coi là phương pháp khấu trừ. Vui lòng chọn đúng phương pháp đã đăng ký với cơ quan thuế rồi bấm Lưu cấu hình."
+            />
+          )}
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item
+                label="Phương pháp tính thuế GTGT"
+                name="vatMethod"
+                tooltip="Chỉ phương pháp khấu trừ mới được trừ thuế GTGT đầu vào. Dùng cho Bảng ước tính khấu trừ GTGT."
+                rules={[{ required: true, message: 'Vui lòng chọn phương pháp tính thuế' }]}
+              >
+                <Select options={VAT_METHOD_OPTIONS} />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Divider />
+
+          <Typography.Title level={5}>3. Quy tắc kiểm tra &amp; Bảo mật dữ liệu</Typography.Title>
           <Row gutter={16}>
             <Col xs={24} sm={12} md={6}>
               <Form.Item

@@ -168,6 +168,13 @@ public sealed class GlobalExceptionMiddleware
                 "AUDIT_RUN_CONFLICT",
                 null),
 
+            "ux_invoice_payment_confirmations_active" => (
+                StatusCodes.Status409Conflict,
+                "Conflict",
+                "Another payment confirmation for this invoice was saved at the same time. Reload and retry if needed.",
+                "PAYMENT_CONFIRMATION_CONFLICT",
+                null),
+
             "ux_users_email" => (
                 StatusCodes.Status409Conflict,
                 "Conflict",

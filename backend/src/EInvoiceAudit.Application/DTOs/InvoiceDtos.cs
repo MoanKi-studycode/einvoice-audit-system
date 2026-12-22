@@ -169,7 +169,8 @@ public sealed record InvoiceDetailDto(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<InvoiceItemDto> Items,
     IReadOnlyList<InvoiceFileDto> Files,
-    IReadOnlyList<AuditCheckDto> AuditChecks);
+    IReadOnlyList<AuditCheckDto> AuditChecks,
+    PaymentConfirmationDto? PaymentConfirmation = null);
 
 public sealed record ManualKeyRequest(
     string SellerTaxCode,

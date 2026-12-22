@@ -1,3 +1,4 @@
+using EInvoiceAudit.Application.Common.Models;
 using EInvoiceAudit.Application.Common.Text;
 using EInvoiceAudit.Application.DTOs;
 using EInvoiceAudit.Domain.Common;
@@ -101,6 +102,10 @@ public sealed class UpdateCompanyRequestValidator : AbstractValidator<UpdateComp
                 .NotEmpty().WithMessage("Vui lòng nhập ít nhất một mốc cảnh báo hết hạn chứng thư số.")
                 .Must(days => days.All(d => d > 0 && d <= 365))
                 .WithMessage("Mốc cảnh báo hết hạn chứng thư số phải từ 1 đến 365 ngày.");
+
+            RuleFor(x => x.Settings.VatMethod)
+                .Must(method => method is null || CompanySettings.TryParseVatMethod(method).HasValue)
+                .WithMessage("Phương pháp tính thuế GTGT không hợp lệ.");
         });
     }
 }

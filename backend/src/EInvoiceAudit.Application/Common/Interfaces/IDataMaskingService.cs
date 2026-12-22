@@ -13,5 +13,7 @@ public interface IDataMaskingService
 
     string? MaskText(string? text, bool shouldMask);
 
+    string? MaskFreeText(string? text, bool shouldMask);
+
     string? MaskDetailsJson(string? detailsJson, bool shouldMask);
 }
