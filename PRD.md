@@ -15,9 +15,11 @@
   * The radar never changes `audit_status` and never re-runs the 5-layer audit. Its results are items to review, not findings of violation.
 * **In-Scope (Phase 3A — VAT deduction support, approved 2026-12-22):**
   * Payment voucher confirmation and the company's VAT method (Issue #105), a VAT deduction estimate per month/quarter/year (Issue #106), internal Excel listings by tax rate and by line item (Issue #107). These are review aids, not official tax returns.
+* **In-Scope (Phase 3B — Email invoice import, approved 2026-12-22):**
+  * Encrypted IMAP mailbox settings (Issue #108), then a read-only sync worker that feeds attachments through the normal upload pipeline (Issue #109). Only Gmail with 2-Step Verification + App Password and company mailboxes with IMAP over TLS and a password. Microsoft 365 / Outlook.com need OAuth2 and stay out of scope.
 * **Strictly Out-of-Scope (Do NOT Implement in Phase 1):**
   * Issuing/signing outgoing e-invoices (creating XML or calling USB Token/HSM to sign).
-  * Email IMAP auto-sync background worker.
+  * Email IMAP auto-sync before Phase 3B; OAuth2 mail login (Microsoft 365, Outlook.com).
   * Zalo Mini App / Zalo OA / ZNS notifications.
   * AI Vision / OCR for scanned image PDFs or bank transfer screenshots.
 
@@ -244,3 +246,16 @@
 * **Formula:** difference = output VAT − (eligible + confirmed) − VAT carried forward (optional input, not stored). Above 0: estimated payable; otherwise: credit carried forward. A second figure shows the result if every pending voucher were supplied. `WARNING` invoices are counted, and their number is shown for review.
 * **`DIRECT` companies:** no deduction figures (`applicable: false`) and the screen explains why.
 * **Screen:** period selector, carried-forward input, cards, tabs per group with server-side paging, and batch confirmation of pending invoices with the dialog of UC-23.
+
+### Module VIII — Email Invoice Import (Phase 3B)
+
+#### UC-25: Mailbox Settings (Issue #108)
+* **Actors:** Admin only (`ACCOUNTANT` and `OWNER` get `403`).
+* **Settings:** one active mailbox per company: IMAP host, port (default 993), username, password, folder (default `INBOX`), first day to read, sync interval (5–1440 minutes), automatic sync on/off (off by default).
+* **Password:**
+  * Encrypted with AES-256-GCM before it is stored. The key comes from `EMAIL_CREDENTIAL_KEY` and the encrypted value is bound to the company and the settings row, so it cannot be copied to another row.
+  * Never returned by the API (only `hasPassword`), never written to `audit_logs` or application logs.
+  * An empty password on update keeps the stored one. Changing the host, port or username requires the password again, also for the connection test, so a stored password is never sent to another server.
+  * If the key is missing or invalid the system still starts; only this screen reports that it is not ready and refuses to store a password (`503 EMAIL_CREDENTIAL_KEY_NOT_CONFIGURED`). If the key changed, the screen asks for the password again (`409 EMAIL_SYNC_PASSWORD_REENTRY_REQUIRED`).
+* **Connection test:** TLS from the first byte (no plain or STARTTLS mode, certificate errors are never ignored), host names resolving to loopback, private or link-local addresses are refused unless `EMAIL_SYNC_ALLOW_PRIVATE_HOSTS=true`, the folder is opened read-only. Failures are reported as wrong login, cannot connect, invalid certificate, folder not found or host not allowed.
+* **Delete:** soft delete; the encrypted password is wiped and automatic sync is turned off.

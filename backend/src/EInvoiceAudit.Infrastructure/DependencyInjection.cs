@@ -1,5 +1,6 @@
 using EInvoiceAudit.Application.Common.Interfaces;
 using EInvoiceAudit.Application.Common.Security;
+using EInvoiceAudit.Infrastructure.Email;
 using EInvoiceAudit.Infrastructure.Excel;
 using EInvoiceAudit.Infrastructure.External;
 using EInvoiceAudit.Infrastructure.Pdf;
@@ -159,6 +160,18 @@ public static class DependencyInjection
             options.TimeoutSeconds = int.TryParse(configuration["VIETQR_TIMEOUT_SECONDS"], out var timeout) ? timeout : 5;
         });
         services.AddHttpClient<IVietQrClient, VietQrTaxCodeClient>();
+
+        services.AddSingleton<ISecretProtector>(_ => new AesGcmSecretProtector(new EmailCredentialOptions
+        {
+            Key = configuration["EMAIL_CREDENTIAL_KEY"]
+        }));
+        services.AddSingleton(new EmailSyncOptions
+        {
+            AllowPrivateHosts = bool.TryParse(configuration["EMAIL_SYNC_ALLOW_PRIVATE_HOSTS"], out var allowPrivateHosts) && allowPrivateHosts,
+            ExtraCaPath = configuration["EMAIL_SYNC_EXTRA_CA_PATH"],
+            ConnectTimeoutSeconds = int.TryParse(configuration["EMAIL_SYNC_CONNECT_TIMEOUT_SECONDS"], out var connectTimeout) ? connectTimeout : 15
+        });
+        services.AddSingleton<IImapMailboxClient, MailKitImapMailboxClient>();
 
         services.AddSingleton<IPdfParser, PdfPigInvoiceExtractor>();
         services.AddSingleton<IPdfXmlCrossChecker, PdfXmlCrossChecker>();

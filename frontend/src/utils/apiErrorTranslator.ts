@@ -28,6 +28,24 @@ export const problemDetailTranslations: Readonly<Record<string, ProblemTranslati
   DUPLICATE_EMAIL: 'Email này đã được dùng cho một tài khoản khác.',
   DUPLICATE_INVOICE:
     'Hóa đơn có cùng MST người bán, ký hiệu mẫu số, ký hiệu và số hóa đơn đã tồn tại trong hệ thống.',
+  EMAIL_CREDENTIAL_KEY_NOT_CONFIGURED:
+    'Máy chủ chưa được cấu hình khóa mã hóa EMAIL_CREDENTIAL_KEY nên chưa thể lưu mật khẩu hộp thư. Vui lòng liên hệ quản trị viên hệ thống.',
+  EMAIL_IMAP_AUTH_FAILED:
+    'Máy chủ mail từ chối đăng nhập. Kiểm tra lại tên đăng nhập và mật khẩu; với Gmail cần bật xác minh 2 bước và dùng Mật khẩu ứng dụng.',
+  EMAIL_IMAP_CERTIFICATE_INVALID:
+    'Chứng thư bảo mật (TLS) của máy chủ mail không hợp lệ hoặc không khớp tên máy chủ nên hệ thống không kết nối.',
+  EMAIL_IMAP_CONNECT_FAILED:
+    'Không kết nối được tới máy chủ mail. Kiểm tra tên máy chủ, cổng (thường là 993) và kết nối mạng.',
+  EMAIL_IMAP_FOLDER_NOT_FOUND:
+    'Không tìm thấy thư mục đã khai báo trong hộp thư. Kiểm tra lại tên thư mục (mặc định INBOX).',
+  EMAIL_IMAP_HOST_NOT_ALLOWED:
+    'Máy chủ mail trỏ tới địa chỉ mạng nội bộ nên bị chặn. Nếu đây là mail server nội bộ của công ty, quản trị viên hệ thống cần bật EMAIL_SYNC_ALLOW_PRIVATE_HOSTS.',
+  EMAIL_SYNC_NOT_CONFIGURED:
+    'Chưa có cấu hình hộp thư nào để xóa.',
+  EMAIL_SYNC_PASSWORD_REENTRY_REQUIRED:
+    'Mật khẩu hộp thư đã lưu không còn giải mã được (khóa mã hóa đã đổi hoặc dữ liệu bị sao chép). Vui lòng nhập lại mật khẩu.',
+  EMAIL_SYNC_PASSWORD_REQUIRED:
+    'Vui lòng nhập mật khẩu hộp thư. Khi tạo mới hoặc đổi máy chủ, cổng hay tên đăng nhập, hệ thống bắt buộc nhập lại mật khẩu.',
   DUPLICATE_INVOICE_FILE: 'Tệp này đã được đính kèm vào hóa đơn.',
   EMPTY_FILE: 'Tệp tải lên rỗng (0 byte). Vui lòng kiểm tra lại tệp.',
   EMPTY_GDT_ZIP: 'Gói ZIP tải từ cổng Thuế không chứa tệp XML hóa đơn hợp lệ nào.',
@@ -176,6 +194,12 @@ const fieldLabels: Readonly<Record<string, string>> = {
   fromdate: 'Từ ngày',
   todate: 'Đến ngày',
   request: 'Dữ liệu gửi lên',
+  host: 'Máy chủ IMAP',
+  port: 'Cổng',
+  username: 'Tên đăng nhập',
+  folder: 'Thư mục',
+  syncfromdate: 'Lấy thư từ ngày',
+  intervalminutes: 'Chu kỳ đồng bộ',
 };
 
 export function problemTitle(status: number): string {

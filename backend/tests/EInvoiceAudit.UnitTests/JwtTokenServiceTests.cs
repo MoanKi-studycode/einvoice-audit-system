@@ -167,6 +167,8 @@ public class JwtTokenServiceTests
         public DbSet<AuditLog> AuditLogs => throw new NotImplementedException();
         public DbSet<RevokedRefreshToken> RevokedRefreshTokens =>
             new InMemoryDbSet<RevokedRefreshToken>(RevokedRefreshTokensList);
+        public DbSet<EmailSyncConfig> EmailSyncConfigs => throw new NotImplementedException();
+        public DbSet<EmailSyncLog> EmailSyncLogs => throw new NotImplementedException();
 
         public void ClearTracking()
         {

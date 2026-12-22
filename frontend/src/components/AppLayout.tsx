@@ -8,6 +8,7 @@ import {
   FileTextOutlined,
   HistoryOutlined,
   LogoutOutlined,
+  MailOutlined,
   RadarChartOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
@@ -83,6 +84,11 @@ export function AppLayout() {
             label: 'Người dùng & Phân quyền',
           },
           {
+            key: '/admin/email-sync',
+            icon: <MailOutlined />,
+            label: 'Đồng bộ email',
+          },
+          {
             key: '/admin/audit-logs',
             icon: <HistoryOutlined />,
             label: 'Nhật ký hệ thống',
@@ -116,6 +122,9 @@ export function AppLayout() {
     }
     if (path.startsWith('/admin/users')) {
       return '/admin/users';
+    }
+    if (path.startsWith('/admin/email-sync')) {
+      return '/admin/email-sync';
     }
     if (path.startsWith('/admin/audit-logs')) {
       return '/admin/audit-logs';

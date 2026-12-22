@@ -5,8 +5,12 @@ import type {
   CompanyProfileDto,
   CreateUserRequest,
   DeleteUserRequest,
+  EmailSyncConfigDto,
+  EmailSyncConnectionTestResult,
   RiskThresholdsDto,
+  TestEmailSyncConnectionRequest,
   UpdateCompanyRequest,
+  UpdateEmailSyncConfigRequest,
   UpdateUserRequest,
   UserDto,
 } from '../../types';
@@ -29,6 +33,25 @@ export const adminApi = {
 
   async updateRiskThresholds(payload: RiskThresholdsDto): Promise<RiskThresholdsDto> {
     const { data } = await apiClient.put<RiskThresholdsDto>('/admin/risk-thresholds', payload);
+    return data;
+  },
+
+  async getEmailSync(): Promise<EmailSyncConfigDto> {
+    const { data } = await apiClient.get<EmailSyncConfigDto>('/admin/email-sync');
+    return data;
+  },
+
+  async updateEmailSync(payload: UpdateEmailSyncConfigRequest): Promise<EmailSyncConfigDto> {
+    const { data } = await apiClient.put<EmailSyncConfigDto>('/admin/email-sync', payload);
+    return data;
+  },
+
+  async deleteEmailSync(): Promise<void> {
+    await apiClient.delete('/admin/email-sync');
+  },
+
+  async testEmailSync(payload: TestEmailSyncConnectionRequest): Promise<EmailSyncConnectionTestResult> {
+    const { data } = await apiClient.post<EmailSyncConnectionTestResult>('/admin/email-sync/test-connection', payload);
     return data;
   },
 

@@ -6,6 +6,7 @@ import { PageLoading } from './components/PageLoading';
 import { AuthProvider } from './context/AuthContext';
 
 const AuditLogsPage = lazy(() => import('./features/admin/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })));
+const EmailSyncPage = lazy(() => import('./features/admin/EmailSyncPage').then((module) => ({ default: module.EmailSyncPage })));
 const CompanySettingsPage = lazy(() => import('./features/admin/CompanySettingsPage').then((module) => ({ default: module.CompanySettingsPage })));
 const UsersPage = lazy(() => import('./features/admin/UsersPage').then((module) => ({ default: module.UsersPage })));
 const LoginPage = lazy(() => import('./features/auth/LoginPage').then((module) => ({ default: module.LoginPage })));
@@ -75,6 +76,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={['ADMIN']}>
                   <UsersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/email-sync"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN']}>
+                  <EmailSyncPage />
                 </ProtectedRoute>
               }
             />

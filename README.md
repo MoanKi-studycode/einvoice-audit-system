@@ -78,9 +78,15 @@ Mỗi tệp XML hợp lệ được đi qua 5 bước kiểm tra độc lập k�
   - *Giới hạn:* đây là hồ sơ kỹ thuật nội bộ, chưa có dấu thời gian độc lập, không phải văn bản công chứng hoặc chứng thực.
   - *Tự kiểm tra:* giải nén, tính SHA-256 của từng tệp (ví dụ `sha256sum`) rồi so với `manifest.json`. Mã băm của chính `manifest.json` nằm trong nhật ký hệ thống, mục `DOWNLOAD`.
 
+### 3b. Nhận hóa đơn qua email (Phase 3B)
+- **Cấu hình hộp thư (Issue #108, chỉ `ADMIN`, menu *Quản trị hệ thống → Đồng bộ email*):** hỗ trợ **Gmail** (bật xác minh 2 bước, dùng *Mật khẩu ứng dụng*) và **mail doanh nghiệp** dùng IMAP qua TLS (cổng 993) bằng mật khẩu. Microsoft 365 và Outlook.com không hỗ trợ vì cần OAuth2.
+- **Mật khẩu hộp thư được mã hóa AES-256-GCM** bằng khóa `EMAIL_CREDENTIAL_KEY` trước khi lưu vào `email_sync_configs`. Bản mã gắn với đúng công ty và dòng cấu hình nên chép sang dòng khác không giải mã được. API không bao giờ trả mật khẩu hay bản mã (chỉ `hasPassword`), `audit_logs` và log ứng dụng không chứa mật khẩu. Đổi máy chủ, cổng hoặc tên đăng nhập bắt buộc nhập lại mật khẩu.
+- **Kết nối an toàn:** chỉ TLS ngay từ đầu, không có tùy chọn bỏ qua lỗi chứng thư, chặn máy chủ trỏ về địa chỉ nội bộ (loopback, IP riêng, link-local) trừ khi bật `EMAIL_SYNC_ALLOW_PRIVATE_HOSTS`, mở thư mục ở chế độ chỉ đọc. Nút **Kiểm tra kết nối** báo rõ sai đăng nhập, không kết nối được, chứng thư không hợp lệ, không thấy thư mục hoặc máy chủ bị chặn.
+- Chưa khai báo khóa thì hệ thống vẫn chạy bình thường, chỉ màn hình đồng bộ email báo chưa sẵn sàng.
+
 ### 4. Cơ sở dữ liệu, Xóa mềm & Nhật ký
 - **Không có khóa ngoại vật lý:** cơ sở dữ liệu có **0** ràng buộc `FOREIGN KEY` và không có `ON DELETE CASCADE`. Quan hệ vẫn được mô hình hóa trong EF Core; toàn vẹn tham chiếu được kiểm tra ở tầng ứng dụng (`ApplicationReferentialIntegrityInterceptor`, lỗi `409 REFERENCED_RECORD_NOT_FOUND`) và các luồng ghi nhiều bước chạy trong một giao dịch.
-- **Bộ 5 cột log thao tác** trên mọi bảng nghiệp vụ (`companies`, `users`, `invoices`, `invoice_items`, `invoice_files`, `audit_checks`, `partner_tax_cache`, `reconciliation_sessions`): `deleted`, `created_date`, `created_user`, `updated_date`, `updated_user`. Giá trị chỉ do `AuditableEntitySaveChangesInterceptor` gán từ JWT và đồng hồ máy chủ; giá trị client gửi lên bị ghi đè.
+- **Bộ 5 cột log thao tác** trên mọi bảng nghiệp vụ (`companies`, `users`, `invoices`, `invoice_items`, `invoice_files`, `audit_checks`, `partner_tax_cache`, `reconciliation_sessions`, `email_sync_configs`, `email_sync_logs`): `deleted`, `created_date`, `created_user`, `updated_date`, `updated_user`. Giá trị chỉ do `AuditableEntitySaveChangesInterceptor` gán từ JWT và đồng hồ máy chủ; giá trị client gửi lên bị ghi đè.
 - **Không xóa cứng (Immutable Archival):** mọi lệnh xóa trở thành `deleted = true`. Xóa hóa đơn bắt buộc nhập lý do (`deleted_reason`, `deleted_by`, `deleted_at`) và không bao giờ xóa tệp gốc trong MinIO. Admin xem và khôi phục hóa đơn đã xóa mềm (`POST /api/v1/invoices/{id}/restore`, `409` nếu đã có hóa đơn trùng khóa đang hoạt động). Ngoại lệ duy nhất là dữ liệu bảo mật không mang lịch sử nghiệp vụ: `revoked_refresh_tokens` (xóa khi token hết hạn) và `login_throttles` (xóa sau 1 ngày không hoạt động).
 - **Cho phép tải lên lại sau khi xóa mềm:** mọi chỉ mục duy nhất là Partial Unique Index `WHERE deleted = false` (ví dụ `ux_invoices_unique_active`), kết hợp lưu trữ định danh theo nội dung trên MinIO (`{companyId}/{yyyy}/{MM}/{sha256}.{ext}`) và chỉ mục duy nhất `(invoice_id, object_key)` trên `invoice_files`, nên có thể xóa hóa đơn tải nhầm chiều rồi tải lại đúng cặp XML/PDF mà vẫn giữ dấu vết cũ.
 - **Nhật ký hệ thống (`audit_logs`):** chỉ ghi thêm (append-only) mọi sự kiện đăng nhập, tải lên, xác minh, xóa/khôi phục hóa đơn, tải tệp, đối chiếu CQT, thay đổi cấu hình/người dùng, cảnh báo tệp không an toàn và phát hiện dùng lại refresh token.
@@ -148,6 +154,7 @@ flowchart LR
 | **XML & Digital Signature** | .NET Native Cryptography (`System.Security.Cryptography.Xml`, `SignedXml`, `X509Chain`) | `8.0.5` |
 | **PDF Extraction** | `PdfPig` (`UglyToad.PdfPig`) | `0.1.16` |
 | **Excel Read / Write** | `ClosedXML` | `0.104.2` |
+| **Email (IMAP)** | `MailKit` (chỉ TLS, Phase 3B) | `4.18.2` |
 | **Object Storage** | MinIO S3-compatible (`Minio` .NET SDK) | `6.0.4` |
 | **Validation & Auth** | `FluentValidation.AspNetCore`, `JwtBearer` + HttpOnly Refresh Cookie | `11.3.0` / `8.0.11` |
 | **Frontend** | React, TypeScript (`strict: true`), Vite, Ant Design v5 | `18.3.1` / `5.6.3` / `5.4.11` / `5.22.2` |
@@ -214,6 +221,8 @@ cp .env.example .env
 > *(PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))`)*
 >
 > Chỉ khi thử nghiệm trên máy cá nhân mới đặt `ASPNETCORE_ENVIRONMENT=Development` trong `.env` để dùng tạm giá trị mẫu (backend chỉ ghi cảnh báo).
+
+> **Khóa mã hóa mật khẩu hộp thư (tùy chọn, Phase 3B):** chỉ cần khi dùng chức năng nhận hóa đơn qua email. Sinh khóa bằng `openssl rand -base64 32` và đặt vào `EMAIL_CREDENTIAL_KEY`. **Sao lưu khóa này tách riêng khỏi bản sao lưu cơ sở dữ liệu**: mất hoặc đổi khóa thì phải nhập lại mật khẩu mọi hộp thư. Mail server nội bộ dùng CA riêng: đặt chứng thư CA công khai vào `certs/mail-ca/` và khai báo `EMAIL_SYNC_EXTRA_CA_PATH` (xem `certs/mail-ca/README.md`).
 
 > **Cổng PostgreSQL trên máy host:** `POSTGRES_HOST_PORT` (mặc định `5432`) là cổng Docker mở ra máy host; `POSTGRES_PORT` là cổng mà backend dùng bên trong mạng Docker và luôn giữ `5432`. Nếu máy đã có PostgreSQL cài sẵn chiếm cổng `5432`, đặt `POSTGRES_HOST_PORT=5433` trong `.env` (chỉ cổng host thay đổi) và dùng `POSTGRES_PORT=5433` khi chạy Integration Tests hoặc `dotnet ef` từ máy host.
 

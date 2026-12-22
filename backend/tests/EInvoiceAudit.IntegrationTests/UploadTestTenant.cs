@@ -206,6 +206,8 @@ internal sealed class UploadTestTenant : IAsyncDisposable
 
         var cacheTaxCodes = _seededCacheTaxCodes.ToArray();
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM invoice_payment_confirmations WHERE company_id = {CompanyId}");
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM email_sync_logs WHERE company_id = {CompanyId}");
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM email_sync_configs WHERE company_id = {CompanyId}");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM audit_checks WHERE invoice_id = ANY({invoiceIds.ToArray()})");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM invoice_items WHERE invoice_id = ANY({invoiceIds.ToArray()})");
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM invoice_files WHERE invoice_id = ANY({invoiceIds.ToArray()})");

@@ -25,6 +25,8 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<RevokedRefreshToken> RevokedRefreshTokens => Set<RevokedRefreshToken>();
     public DbSet<LoginThrottle> LoginThrottles => Set<LoginThrottle>();
+    public DbSet<EmailSyncConfig> EmailSyncConfigs => Set<EmailSyncConfig>();
+    public DbSet<EmailSyncLog> EmailSyncLogs => Set<EmailSyncLog>();
 
     public void ClearTracking() => ChangeTracker.Clear();
 
